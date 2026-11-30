@@ -1,0 +1,49 @@
+--- a/script_host.py
++++ b/script_host.py
+@@ -2477,15 +2477,17 @@
+         return {"ok": True, "package": package, "user": selected_user, "uid_verified": True,
+                 "cache_only": True, "data_cleared": False}
+ 
+-    def native_display_exec(self, manager, args, *, data=None, deadline=None, check=True, stopping=True):
++    def native_display_exec(self, manager, args, *, data=None, deadline=None, check=True, stopping=True, user=None):
+         """Use the pinned native Docker context; ADB runs as shell, not Android root."""
++        if user is not None and re.fullmatch(r"[0-9]+:[0-9]+", user) is None:
++            raise ValueError("docker_exec_user_invalid")
+         if stopping and self.stopping.is_set():
+             raise RuntimeError("Device script is stopping")
+         remaining = None if deadline is None else deadline - time.monotonic()
+         if remaining is not None and remaining <= 0:
+             raise TransportUnavailable("Display configuration timed out")
+         command = [*manager.docker_base_cmd(), "exec", *(["-i"] if data is not None else []),
+-                   self.container_id, *args]
++                   *(["--user", user] if user else []), self.container_id, *args]
+         try:
+             result = subprocess.run(command, input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     timeout=remaining, env=manager.docker_env(), check=False)
+@@ -2577,7 +2579,9 @@
+         absent = object()
+         previous = vars(manager).get("docker_exec", absent)
+ 
+-        def raw(args, timeout=15):
++        def raw(args, timeout=15, user=None):
++            if user is not None and re.fullmatch(r"[0-9]+:[0-9]+", user) is None:
++                return {"ok": False, "error": "docker_exec_user_invalid"}
+             local_deadline = None if timeout is None else time.monotonic() + max(0, timeout)
+             if deadline is not None:
+                 local_deadline = deadline if local_deadline is None else min(deadline, local_deadline)
+@@ -2589,13 +2593,13 @@
+                 raise RuntimeIdentityError(reason or "The assigned Android runtime changed during display setup")
+             try:
+                 result = self.native_display_exec(manager, args, deadline=local_deadline,
+-                                                  check=False, stopping=stopping)
++                                                  check=False, stopping=stopping, user=user)
+             except (TransportUnavailable, OSError) as error:
+                 return {"ok": False, "error": str(error)}
+             return {"ok": result.returncode == 0, "returncode": result.returncode,
+                     "stdout": result.stdout.decode(errors="replace"),
+                     "stderr": result.stderr.decode(errors="replace"),
+-                    "command": [*manager.docker_base_cmd(), "exec", self.container_id, *args]}
++                    "command": [*manager.docker_base_cmd(), "exec", *(["--user", user] if user else []), self.container_id, *args]}
+ 
+         manager.docker_exec = raw
+         try:

@@ -1,0 +1,1071 @@
+{
+  "artifact_descriptor": "artifacts.json",
+  "canonical_profile": "examples/fingerprints/pixel-bluejay-android13.json",
+  "excluded_managed_outputs": [
+    "native/xenoid-proxy-sandbox/xenoid-proxy-sandbox"
+  ],
+  "files": [
+    {
+      "before_sha256": [
+        null,
+        "f78aa0e6ec25fc6d41d55b990fb41a3ff0c7d6a86d9767695938e035e131fd79",
+        "2ea573360345ea257658bba72a5b32ebb249004af329b180de9d2c52bd2fccc5"
+      ],
+      "bytes": 1580,
+      "mode": "0644",
+      "path": "daemon/app/src/main/java/dev/xenoid/daemon/BluetoothIdentity.java",
+      "sha256": "6f69289eb3fa755e21f6f6c47475b016137887063b41b3ad2002ca42f10ea441"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 2643,
+      "mode": "0644",
+      "path": "daemon/app/src/main/java/dev/xenoid/daemon/BuildMetadata.java",
+      "sha256": "dcdeabd538e9eb0c680646dad63a86011cebaa48c7118a35e75c73a694886d62"
+    },
+    {
+      "before_sha256": [
+        "2606c505fe265c7aba731e6ea7bd5c8e9678ca742d17de27315f471c993087f1",
+        "66a2980ce1143bbade7a952b1b4c6aefb571a05c8eb75412b8eec35a5edba046",
+        "c84fdad5938098d2bbb93cf66f1da959e726ee09a01b5db74723da32b030268a"
+      ],
+      "bytes": 50324,
+      "mode": "0644",
+      "path": "daemon/app/src/main/java/dev/xenoid/daemon/DeviceProfileManager.java",
+      "sha256": "6a0a62a438df79b5f94fb182ebd1fd178a4b01ffdf28b90bbeb17e85805b59e8"
+    },
+    {
+      "before_sha256": [
+        "b4b2bdb25d1c9ac46fa4ec155fd62ce5cc956e399911596d600dd2db28a17dd8"
+      ],
+      "bytes": 58592,
+      "mode": "0644",
+      "path": "daemon/app/src/main/java/dev/xenoid/daemon/LocationIdentityManager.java",
+      "sha256": "057fb0656fe0443a4c70aa9fb3cf17563cd90f35ee6440e7f0a6d82676a56842"
+    },
+    {
+      "before_sha256": [
+        null,
+        "5715462be3ee1dd6aebe53e7bb59666f60e1b626fab6ece8962a154f6ca79b36"
+      ],
+      "bytes": 4437,
+      "mode": "0644",
+      "path": "daemon/app/src/main/java/dev/xenoid/daemon/ProxyFailurePolicy.java",
+      "sha256": "e4c3c39970b0a45e25457f521d81b9a16a1637c0e95a01b068b434bc47ad4cb4"
+    },
+    {
+      "before_sha256": [
+        "a5188f175d43e0dd801ae03c5404a11aa666d64de4181d258ec6a9150f567ccc",
+        "55639722ad17a0693e536839e2154024e5cc7920acc9034482b9ff06d372f2b9"
+      ],
+      "bytes": 67925,
+      "mode": "0644",
+      "path": "daemon/app/src/main/java/dev/xenoid/daemon/ProxyManager.java",
+      "sha256": "ff05892518d421feaf4344396e1dfa1bdd278c0ffb6d1ed51a4b323f477ee91d"
+    },
+    {
+      "before_sha256": [
+        "1a151e3076e8d7859752504b415f48e65aae3fae4aa931620c653c5edcc5fa47"
+      ],
+      "bytes": 97720,
+      "mode": "0644",
+      "path": "daemon/app/src/main/java/dev/xenoid/daemon/ProxyStateStore.java",
+      "sha256": "612af11c9cfc0d610b46b343bd4efedc6ee054df4548433c9de3edb2805af94a"
+    },
+    {
+      "before_sha256": [
+        "49b6831f2be08c2a5b5117c6ac5b66cfe8daae0d846cf89fb1a5617b92a46a23"
+      ],
+      "bytes": 43176,
+      "mode": "0644",
+      "path": "daemon/app/src/main/java/dev/xenoid/daemon/RootHelper.java",
+      "sha256": "92c066186cc0d4e4e5ecb6095af86703d1b0277713c6516da0f1dbd0a4a12ffe"
+    },
+    {
+      "before_sha256": [
+        null,
+        "fcb0bfc3ccdb14d4cb223bb43f315f784b0c2e16c8aa2eda762529cc13fea58c",
+        "7333e9ba8c44164c275ca1df0eef8adf41cac168726ea6008be12b77550cd3e2"
+      ],
+      "bytes": 24885,
+      "mode": "0644",
+      "path": "daemon/app/src/main/java/dev/xenoid/daemon/UserUiPreferences.java",
+      "sha256": "a4641afb83bbd5bd987c4a18429950c764c7f68ed86a04c3831dc13d7263d7fd"
+    },
+    {
+      "before_sha256": [
+        "345a24eaead312e130803e61e93164fa410b93a28ed15d5b913810c10ddf50cd",
+        "2fdcfebcb49adfe9522992e08499615d1081f95fe55ff70e5829816c4b9660ed",
+        "b2aa36179cb67becdd10b838016bc6ef0de4973780dffb380aa56d1002cac8ea"
+      ],
+      "bytes": 59844,
+      "mode": "0644",
+      "path": "daemon/app/src/test/java/dev/xenoid/daemon/ProxyStateStoreTest.java",
+      "sha256": "0e155a3c25a645c898c6688954dc1ac7fa077c17d48670eb3c6077e87da5c2c4"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 6226,
+      "mode": "0644",
+      "path": "daemon/app/src/test/resources/proxy-retained-lkg.json",
+      "sha256": "69ab313e99d381d99c816ff1f119e71b08b19241139f1904445f50f6650ab187"
+    },
+    {
+      "before_sha256": [
+        "3aa19173c09f91921b51ebb78b5a46a2319573d06cb68b2918e83ef1b84df8f1",
+        "5fc88430266ae0d386fef9ab531307c47f0ae97f7afabffe8f2fe6e4e4aa013d"
+      ],
+      "bytes": 7515,
+      "mode": "0644",
+      "path": "data/cellular/carriers.json",
+      "sha256": "150a5ac6d2c987f60fb0a203e0dd3e632986ae0d9e8db7d5d303a2e0ef0ec4d6"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 7790,
+      "mode": "0644",
+      "path": "data/google-services/microg-0.3.15.250932-phonesky-30.4.17-gsfproxy-0.1.0-bluejay.json",
+      "sha256": "26af903266f861ca2335e0c87991996495d398d1ceac6829484d15dc82acce69"
+    },
+    {
+      "before_sha256": [
+        null,
+        "202da9a4836195c79340a16eb47eeb50d45b037a3aa7ec31ee80936789e6a39d",
+        "0e1026d97c1b1401a8c159aa77c809ddd02c91703fddc0af630bd5d1622a5508"
+      ],
+      "bytes": 6230,
+      "mode": "0644",
+      "path": "data/graphics/rootfs-patch.json",
+      "sha256": "0e1026d97c1b1401a8c159aa77c809ddd02c91703fddc0af630bd5d1622a5508"
+    },
+    {
+      "before_sha256": [
+        "b74018e3447420b189247b90bbd136bb09d1ecd222f1090c9f7013e6995b4ef8"
+      ],
+      "bytes": 31761,
+      "mode": "0644",
+      "path": "docs/architecture.md",
+      "sha256": "812266f3e97ead5b807a07554a8400c0d8de1763d211f3cab3d3e35d555cb01b"
+    },
+    {
+      "before_sha256": [
+        "9b8f131ad1d4d3b983adfe1d33c6c99bc18524e030262ce7916d504f5e890b71"
+      ],
+      "bytes": 45093,
+      "mode": "0644",
+      "path": "docs/operations.md",
+      "sha256": "172931553558012f9d3b02152d582ef20f9f07f1f813dee2d42482faaead171d"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 13577,
+      "mode": "0644",
+      "path": "examples/fingerprints/pixel-bluejay-android13.json",
+      "sha256": "81cbb51c545b57f955d68a6dbd728a92f721ea263387f2c05f3eefd4eae16702"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 1847,
+      "mode": "0644",
+      "path": "native/xenoid-frame-pacer/mock_gui.cpp",
+      "sha256": "07073ea7875f81e06d84eaa104c0c47740f191a7a65e4faec9a54d0c2c6a6c13"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 9612,
+      "mode": "0644",
+      "path": "native/xenoid-frame-pacer/pacer.cpp",
+      "sha256": "aa8b8fc2002a95a71fc686299afa8fb08975b24b614db248aee061f7a0f6e76a"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 415,
+      "mode": "0755",
+      "path": "native/xenoid-frame-pacer/test.sh",
+      "sha256": "3cbffeef59587ea1a7c6860ebcc29d2aa08dcc5cfa38969226b5b7f68d67b2d0"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 2814,
+      "mode": "0644",
+      "path": "native/xenoid-frame-pacer/test_pacer.cpp",
+      "sha256": "1d1728b294feeccaba6dac52590b058291bf7368493dae83e8ba95fe053eaa7b"
+    },
+    {
+      "before_sha256": [
+        "44f224e19bc8a622858bce113cbfa3f8b45924d6449fce591210fdfa774db478"
+      ],
+      "bytes": 82761,
+      "mode": "0644",
+      "path": "native/xenoid-hide/xenoid_overlay.c",
+      "sha256": "36657a30fb6319a361310eee5fa293754bb5340f17b80aff8dcc7c42ce1ba890"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 854,
+      "mode": "0755",
+      "path": "native/xenoid-pivot/test.sh",
+      "sha256": "1e1557869d4ce974318f6f0e841152c7b79174a58e667e82de73431d8eac9f98"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 2456,
+      "mode": "0644",
+      "path": "native/xenoid-pivot/test_loop_direct_io.c",
+      "sha256": "1c8e31ced9da67d43816a4fd463b50550d33fe17c7a76b9fe7ee4f6da3ea1af9"
+    },
+    {
+      "before_sha256": [
+        "87456a417fc7ee2f3e3dfa2a002cdbe5c49d4e0189149788175a158138541143"
+      ],
+      "bytes": 8304,
+      "mode": "0644",
+      "path": "native/xenoid-pivot/xenoid_pivot.c",
+      "sha256": "974918e4951c673bbd8ce0c1cd67c52b8f028d4a7766fe272f6ce9ebdd84454b"
+    },
+    {
+      "before_sha256": [
+        null,
+        "e456bfb60b0299108814207470791ac8a091c252981efc4b2f7a810b8dc11b89"
+      ],
+      "bytes": 19653,
+      "mode": "0644",
+      "path": "native/xenoid-profile-runtime/cold_seed.c",
+      "sha256": "2585b3012950e0ae718a191b9a254953d00d0d98485a8becdb85a2c196f48d5c"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 25724,
+      "mode": "0644",
+      "path": "native/xenoid-profile-runtime/hwcomposer_wrapper.c",
+      "sha256": "a1f20b4c141cf1498e08afcf7671099271b7bb853562f0669b1e9b740dbeddab"
+    },
+    {
+      "before_sha256": [
+        null,
+        "4fdb7c907101700b5321adfb1ccede8028267a04841b70360928d4e67f9d39da"
+      ],
+      "bytes": 53185,
+      "mode": "0644",
+      "path": "native/xenoid-profile-runtime/xenoid_shim.c",
+      "sha256": "760d14679994068d888a47d5398c6b163482ddfc81906ef5b65b0d33d4143e20"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 14657,
+      "mode": "0644",
+      "path": "native/xenoid-profile-runtime/xenoid_zygote.c",
+      "sha256": "03c93b84862415bb28e655f1c2228afe0c43851b7a7e2cffef197cd5317f1e8c"
+    },
+    {
+      "before_sha256": [
+        "ce78a0e4a3b49a54ecba71bdbef3a9f05229695b90bf35e28dfa197c2af659ce",
+        "5676e7433314e7f936f0893ead3da02312ecc94ea50881f5dfb16f8d9ea2a144"
+      ],
+      "bytes": 8575,
+      "mode": "0644",
+      "path": "native/xenoid-profile/xenoid_profile.c",
+      "sha256": "2feb7797fe2e2d3009b92a278170d0017fed91a0d9ed03665b97c1be81345d73"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 3789,
+      "mode": "0644",
+      "path": "native/xenoid-renderer/README.md",
+      "sha256": "51e2655df830c6647370b288b44a53c323f9e71dea51ecdcf762303370c60242"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 10311,
+      "mode": "0644",
+      "path": "native/xenoid-renderer/xenoid_renderer.c",
+      "sha256": "8ac3f204037c1d3abc6460b28dc8316e25b8adfb48387db0c4544fa3e25448fd"
+    },
+    {
+      "before_sha256": [
+        "8fd896bc7834963dfbcc284a2b5cae1fa2f495002f0460d05e064a47994a59ea"
+      ],
+      "bytes": 38135,
+      "mode": "0644",
+      "path": "native/xenoid-ril/xenoid_ril.c",
+      "sha256": "ac7b97f82e81bb1ca5f940146c12de0b19d76760783fe18c8637bcd59c26576b"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 46843,
+      "mode": "0755",
+      "path": "profiles/runtime-v1/scripts/make-runtime-context.sh",
+      "sha256": "6e0df372dba0f9d08b8750af0d96580f8e2dd4ea0afd3f764d8a41543f8789e3"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 8430,
+      "mode": "0755",
+      "path": "profiles/runtime-v1/scripts/patch-runtime-props.py",
+      "sha256": "b745c5422160c6f5af9b469045639341ea685f20f30a3f4f2ec16be8a652a782"
+    },
+    {
+      "before_sha256": [
+        null,
+        "d3ec8ae799a577a6076df9093a1cad97d060387c239990dc2e064b39541811d3"
+      ],
+      "bytes": 6715,
+      "mode": "0755",
+      "path": "runtime/redroid/fresh-bluejay-render.py",
+      "sha256": "0fc3592ca3bc8ee8fc4ef2d914024ee7a57dff17411691bb5d607c6a25b8f3db"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 4149,
+      "mode": "0755",
+      "path": "runtime/redroid/profile-gui-dependency.py",
+      "sha256": "f2374eba64935ca36f71f73447c4a43d8d0804a41a245e90f811924be3ce0f95"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 13303,
+      "mode": "0644",
+      "path": "runtime/redroid/source-built-bluetooth.py",
+      "sha256": "54591960e0dd7259aa1a9804e1b31275c8fb6b2b06437f93d91887fc8871a2d8"
+    },
+    {
+      "before_sha256": [
+        null,
+        "7edba1cc2bb69ffc5b6f6724ec016c6cba7b6d3a87f293409003f40176aab305",
+        "17818b142a69b5c0e2947627187487cb0044af63468090af01fffa8bbe6fcc74"
+      ],
+      "bytes": 1784,
+      "mode": "0755",
+      "path": "runtime/redroid/xenoid-bluetooth-address.sh",
+      "sha256": "c76da05e806bc855d64cb1fbd686ef417dd3dc0b37d2b6b72f6e2f067f88c87f"
+    },
+    {
+      "before_sha256": [
+        "631a3bbde36aa1649b59e3c442747ae2856bd6fe727dd4c87d19da98477b4310",
+        "6b9b997dfb7ee24a36a5a9accf51754cf501258d4e4626047955873c4e16ee25",
+        "7adc0a6ae1a73fb9c23b8d7653e1d956dbb0a47c5b0b47515db4e4d69376b663"
+      ],
+      "bytes": 3165,
+      "mode": "0755",
+      "path": "scripts/build-daemon-standalone.sh",
+      "sha256": "6b9b997dfb7ee24a36a5a9accf51754cf501258d4e4626047955873c4e16ee25"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 494,
+      "mode": "0755",
+      "path": "scripts/build-gles-renderer.sh",
+      "sha256": "e5290fa46970b0aee409f9ca0738819392359686f189d9c63313c0efdfaf7fe0"
+    },
+    {
+      "before_sha256": [
+        "0fc5ae8f0700b0f1185d7708fc86eac900bd947abdb433626506585c296a8efd",
+        "1c2d04373b676de7df2df80a49455b88eb328db989ba19bf5bbd6cd4b5c01b40"
+      ],
+      "bytes": 10196,
+      "mode": "0755",
+      "path": "scripts/build-keymint.sh",
+      "sha256": "1c2d04373b676de7df2df80a49455b88eb328db989ba19bf5bbd6cd4b5c01b40"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 272,
+      "mode": "0755",
+      "path": "scripts/build-native-renderer.sh",
+      "sha256": "e755d964d2fe93befe927db12ce8afd4ba07488a9d7942c2ceb99dc1986d6fd2"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 1877,
+      "mode": "0755",
+      "path": "scripts/build-profile-hwcomposer.sh",
+      "sha256": "b4c58de2205b1b38a2846616823d1a3f174b4cf2d14e1ce4b536d61f2bd3c403"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 1102,
+      "mode": "0755",
+      "path": "scripts/build-profile-pacer.sh",
+      "sha256": "9d493bfea08b628eb4800ad35fd31597f257136fc7bc43712dc62e2d5396d5c0"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 1383,
+      "mode": "0755",
+      "path": "scripts/build-profile-zygote.sh",
+      "sha256": "dede1f37d5344761e0aabbee385aa5bb37dfa915f9f24fbeff33bd75e0cc67de"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 8067,
+      "mode": "0644",
+      "path": "scripts/ensure-android-tun.py",
+      "sha256": "e2839ad8c785a4b83d5f3216f99475e897046afd74d2838b58cb8ac4492a62da"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 10097,
+      "mode": "0755",
+      "path": "scripts/profile-gles-renderer.py",
+      "sha256": "48c41ac7fbca6fb98c79e9f1f2ce09ac9e4a89071b6aa95314fb27af1c3e1934"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 3929,
+      "mode": "0755",
+      "path": "scripts/renderer-platform-library.py",
+      "sha256": "93d7763db640fae2cdcfa562b8ee401bb3f823b3a0c4c53eac0a47d87b8971ca"
+    },
+    {
+      "before_sha256": [
+        null,
+        "d6a2d3547574c436305fd17fcf1d9a076992aa872064cdb1465c96925c39b17b",
+        "234f0a9ba75e9076b1a26e08277ae670d967348a94cfa90bd76a76d42024da07",
+        "6beb351b9516da11c51aa5f7f43f99d050f2f05f589f69b6d87fad19ec099afd",
+        "f601ae8a2f19dd46b5581f1e21d9c5b5a34738d882016fe54141cda5e03680b9"
+      ],
+      "bytes": 21341,
+      "mode": "0755",
+      "path": "scripts/seed-cold-profile.py",
+      "sha256": "6454e0bd4af2a13c37cf42703dff507e6b295c27b60ff42293c515140cecd0fb"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 8037,
+      "mode": "0755",
+      "path": "scripts/seed-profile-boot-id.py",
+      "sha256": "d5a963bf5852c4dc13360a515f0b5f38f787e3a3da3718f41169e6ba43e161e8"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 6368,
+      "mode": "0644",
+      "path": "scripts/test-android-tun.py",
+      "sha256": "6de1da4480e91874e8ea3642f35484794cdae2aa1dfe9d84d89e0531a7c17b3f"
+    },
+    {
+      "before_sha256": [
+        null,
+        "73825f6c474623477b991681127e3ad5f873296bbeafc9686d5b6673d9cfec2e",
+        "09c6d4950e59d12bdd390c46a3a79712c61aabe88a1f661269ed85e894b9a72a",
+        "b4479f300f7861c9e932fd9ff91c0d62ae3e147afc6f09e7f4dd3dbb91e7b354"
+      ],
+      "bytes": 14908,
+      "mode": "0755",
+      "path": "scripts/test-bluetooth-identity.py",
+      "sha256": "4f81284b6edfccce82cfa1126941483d4773f174962d8395b2cf915cef7a7a23"
+    },
+    {
+      "before_sha256": [
+        "fbdfb6c9ba90a938501a69093d307e01bbc3a315ff83998f919ff9d178b9db0c",
+        "a790a9ce0cc7df54013bdcdff0571838d3c7b25a3b6e0446351dada4bf570eef"
+      ],
+      "bytes": 41512,
+      "mode": "0755",
+      "path": "scripts/test-bootstrap-contract.py",
+      "sha256": "9e099a00b30a32c5e7c2767c684cad889d63e7e4848a5d6bf5e373e5b7807411"
+    },
+    {
+      "before_sha256": [
+        "584292ac26762512229100cb001c57fa70a9d1bc847bae88e85e5ca662fda183"
+      ],
+      "bytes": 45374,
+      "mode": "0755",
+      "path": "scripts/test-build-contract.py",
+      "sha256": "9bd5709d7513b79f5b30ab71902f66341c5e260ffc8a154552ab69dcea4f5d56"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 6836,
+      "mode": "0755",
+      "path": "scripts/test-build-metadata.py",
+      "sha256": "e0b9a402f0c2dc27abae3c283dd4c12fb03fa1868219376f009417f58f4db8ec"
+    },
+    {
+      "before_sha256": [
+        null,
+        "ae3cf039b788e4479fa7d7b0464c4b1ab64aa65da1c45c9cb81575e6999a1e95",
+        "b81ccc6f3b52ea5a09c84a003796bb62483cee85646c6789cc04fa1e3ba48452",
+        "0ad026c0de7468127b14cc7613685f4a5786bd49efd7ab4e5cdc924333e9fccf",
+        "ca41e3bb31f72cb07b370036634bb766ac42503bcb0c76401d39633454030b14"
+      ],
+      "bytes": 16144,
+      "mode": "0755",
+      "path": "scripts/test-cold-profile-defaults.py",
+      "sha256": "678a51ce470c7501db4679eecfdfe6b3e3d67bcc4b67bd03088fb48379c4d626"
+    },
+    {
+      "before_sha256": [
+        null,
+        "a36576be4376e6e4e4bf70fce3f3413b96c97cc93aeaf965ec5ed7f2c9cbd35c",
+        "78a944d9878a9c9c21332727c8cba906c302cfe3ce7615517e695e8a64df51e2"
+      ],
+      "bytes": 13944,
+      "mode": "0755",
+      "path": "scripts/test-cold-profile.py",
+      "sha256": "49f291fb1c98bbba56e428d5d7c5db663a7d9df86f9e50d04765f606aede6b6a"
+    },
+    {
+      "before_sha256": [
+        null,
+        "599e40c4523e9ac06708255b065a39a4201fb33b8524717e00b8da0b9c2515f7"
+      ],
+      "bytes": 11626,
+      "mode": "0644",
+      "path": "scripts/test-cold-seed-native.py",
+      "sha256": "706ffa43317052b51440311056b4ba142192226b8183bb1f1a17c717f94cebbc"
+    },
+    {
+      "before_sha256": [
+        "dc40e79806de84f9ec9929487df56aa0bc342dfd62f9166d9d39a8962a4aa1a3",
+        "6c1e5a26c25c7beecb234703b87f8bdab3a014f3477169f0f6b26ba584b8bbfe"
+      ],
+      "bytes": 118941,
+      "mode": "0755",
+      "path": "scripts/test-convergence.py",
+      "sha256": "eab8a07bfd59403a32d1c967b06823f69d71d7daace6fe6bb0f71cfa7594837b"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 10491,
+      "mode": "0755",
+      "path": "scripts/test-gles-renderer.py",
+      "sha256": "cf4c112ec7593efbaf3fe2756233d5c391df4b602d5daff76ec0e63e9b757833"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 12328,
+      "mode": "0644",
+      "path": "scripts/test-google-bluejay.py",
+      "sha256": "723743b850e9dae00a2c8ceb176cdd3d6767fee6ed865450079ce32ccbfc4bf3"
+    },
+    {
+      "before_sha256": [
+        "22ac84a94519185155cb72ade72e323a3738f3428adee6a484ef36d420eb9e77"
+      ],
+      "bytes": 18435,
+      "mode": "0755",
+      "path": "scripts/test-google-provider-cutover.py",
+      "sha256": "55662b7cad5f00d321d5013846dcb73ddd0087937e1edcbae03e29dac8ae7e69"
+    },
+    {
+      "before_sha256": [
+        "0bbe56b804f4e50ee7c595a3b4d577ec8b1027dbfb9e5caf900ac4efed2f6803"
+      ],
+      "bytes": 60280,
+      "mode": "0755",
+      "path": "scripts/test-google-services.py",
+      "sha256": "1665fa94fd0f01e203c2a0af48efc228dfd1569d9a03b9855965e6336874f0c5"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 8277,
+      "mode": "0755",
+      "path": "scripts/test-keybox-reconcile.py",
+      "sha256": "2b291c6e3404045bcd865fa23cc9a8fafadd8775892636613d68906fb7e83995"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 3534,
+      "mode": "0755",
+      "path": "scripts/test-profile-boot-id.py",
+      "sha256": "eeaffa5e0752c2c3281ad5ce4a20aa4a63745e5e21a9ec00fb05b167cabc1ebd"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 12583,
+      "mode": "0644",
+      "path": "scripts/test-proxy-android-underlay.py",
+      "sha256": "53efe08e65b419a5fd225f10682b3f8de515a49ac773cf6f50628ac81b890465"
+    },
+    {
+      "before_sha256": [
+        null,
+        "1fa09a22d6511c6de3c16e2904e8fd981c05890dc7f02975b174c45106b039a2",
+        "b5b2ff7c4293a46825482d9ad3bf79f4c1eef480a3af574e8a44af44318ed9a7"
+      ],
+      "bytes": 22699,
+      "mode": "0755",
+      "path": "scripts/test-proxy-bootstrap.py",
+      "sha256": "bd91728fe417ccf76bdc6a949854e515f0e5cfc90e135584b7ef1dff10d4bd10"
+    },
+    {
+      "before_sha256": [
+        null,
+        "bb646f49ab879506655d4dbcb31bb039ef1380d181b14aadb33ce99ad4f4b414"
+      ],
+      "bytes": 28510,
+      "mode": "0755",
+      "path": "scripts/test-proxy-continuity-engine.py",
+      "sha256": "8fca2c54241d9a4cf06fb12af5dbf09337a0050c8d0f3445c7d6bed86922693c"
+    },
+    {
+      "before_sha256": [
+        null,
+        "9751de1b14eabb26b340e133bd0e842e5020364060e6db92c0c0d9cb691e77f6",
+        "5d0b5df31cd159f646b6b8e481ac97559cace89ea36a52f9e68e00a83e1bd5f4"
+      ],
+      "bytes": 19812,
+      "mode": "0755",
+      "path": "scripts/test-proxy-continuity.py",
+      "sha256": "d6910ff39f4458987fe4723741202f64a58697c89d3ff38b4e02c75b0692ca32"
+    },
+    {
+      "before_sha256": [
+        "d40e3a3771af1a726f128cdd373a89d0734beaefe5c6240bde440e16d6980979"
+      ],
+      "bytes": 15829,
+      "mode": "0755",
+      "path": "scripts/test-proxy-control.py",
+      "sha256": "b749f8fabd23a6957dbc7991d6ce3aa2ee029d430c6da254af03d3155465b70e"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 10004,
+      "mode": "0755",
+      "path": "scripts/test-proxy-diagnostic-dispatch.py",
+      "sha256": "e5183ead3dcd2822ffcfb517d702e1ee4a2e0c457f52f2037d4738571a2631f1"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 2139,
+      "mode": "0644",
+      "path": "scripts/test-regeneration-device-name.py",
+      "sha256": "1dfed88f43e14c6839ea03d678e392aaa6085df4bed54953b03217b2e33e8a11"
+    },
+    {
+      "before_sha256": [
+        null,
+        "273054cb6328a846ec1ac9774681718d3b0453e7461a0a29c150f4f758d3269e",
+        "66428b681fbebe852e573a7455d43f87582ddcc3a277486917837580e438786e"
+      ],
+      "bytes": 35329,
+      "mode": "0644",
+      "path": "scripts/test-rootfs-graphics-integration.py",
+      "sha256": "fc54c263c0a48c1e4af6cf4d9629f6d0ccab07fb453cb5b036b4c9bdebd5fdb2"
+    },
+    {
+      "before_sha256": [
+        null,
+        "8e054b3db887e116d342d6cd2e564b8b37ec7e53dbeb508d41e69059f9b5c075"
+      ],
+      "bytes": 13674,
+      "mode": "0755",
+      "path": "scripts/test-soft-reboot.py",
+      "sha256": "aa2a4b9f80ec11be16c4a1489bc2719fe3ce4db4ba1df97d5ed5e4964d7ab5f4"
+    },
+    {
+      "before_sha256": [
+        "24d05ead62f1fbfdd9cb91481c5d07fd51ac5468116775d375efacf98331bb5b",
+        "cdac3ca5c1446d814a8d7ed283ace3a0933c4d314156f03e1e06971adeae09f8",
+        "80433bfe6920c29782af958e6626b471167fe9faee54f849f1232fbe7afe0fe4"
+      ],
+      "bytes": 98216,
+      "mode": "0755",
+      "path": "scripts/xenoid-proxy-agent.py",
+      "sha256": "0ea144e92d22d1fa1f2397b13e01d14bccc68159f35d0bcd195a2140bec6d9eb"
+    },
+    {
+      "before_sha256": [
+        "775ad1d7506708b9f5e9f39932ae107486ed2d0789b9da7f464af091e96f17f1",
+        "9a3457d73560b557b265971867fdf685dcfb300960baeaec3308a396a59e65a7",
+        "9e24b7237b1d3d515205d8a0392174aba0cb017ad6f5686835e2d6eb5279b918",
+        "dc1a4123373420694f9abbb7bea1340de2f82b4560ec4e76984c47126c5d1798",
+        "44e8415ffd0a579843ff3afa3c5689a9052b3c05f3dc904645e7c9fc594b671c"
+      ],
+      "bytes": 137028,
+      "mode": "0755",
+      "path": "scripts/xenoid-proxy-engine.py",
+      "sha256": "6dd2758df035c657a38831a84a9a2a865d45b1288745209f246dd04cd1d7b436"
+    },
+    {
+      "before_sha256": [
+        "9fd9150a32c8e9373ded62a12e8696d9decbc2c8718919fb04df2991c891a4bc"
+      ],
+      "bytes": 17209,
+      "mode": "0644",
+      "path": "skills/xenoid/SKILL.md",
+      "sha256": "0cb77a8b50313ed3712ae09b300516a27e4d3229a87a65324be340e7b1d7575c"
+    },
+    {
+      "before_sha256": [
+        "917435af5976f243a4a33b3bff81a7ce55049be20b75fe1cb88259c336ae917e",
+        "dfea030abad4106df627a78fe2fdf454e1d9324479dd61afbfcb94e9fdd00053"
+      ],
+      "bytes": 97611,
+      "mode": "0644",
+      "path": "src/xenoid/artifacts.py",
+      "sha256": "aad2e70de322304ccbaab32253863f840c32cf8fcc9618f1a80d3a9f3642cb50"
+    },
+    {
+      "before_sha256": [
+        "058475fbda896302e89cd9904877a7c16ae8791ae918061cab154e109f18d864",
+        "46e5a44a328ef3d6e401d4f9f7e7a88e3082d3f5ef730f3e2b5926e8d029d74f",
+        "83918807ab247bae02ad7848b4d7bc2c0ed3788207201617aa1260895f2d0e9e",
+        "b376893a531eb54ad03e05ff419af55e0a4ea3ea5daaaab9f79affe6123e7e4c",
+        "b606554e66162113485d11c0841de038c6f290a9dc7c6e7c111956c512bc2d77",
+        "c090c9a4c3796d0a63d073d17cc33fabcc8b0ba831958dcb687004812ffc7acb",
+        "c42b8f7cc122e6c597a44fd0cd1969d5e2b5f728e0366f7f0aa80387dd5b0ebc",
+        "bde5de99741fcb1c0d40f683bfd55039960badd8fb310a78cdb5e1c73866c7ee",
+        "991cfc59aa976065aee21b2ebb05602e8b31f8e01f277c1b03220bfa35648452",
+        "61da636815884a47da938e201176cb440e38d7971d412157b829aae6c6128327",
+        "3de8128936bccd8dca4a0bbdc68264ccf7af72ff4da818a4ccb1682a7dfa918a",
+        "d796b9c3e527352d128c59a7c5e2f28eb97fcfa8914d008cf67e210d68ede0af",
+        "ec3b086bd3727813f4e10ee1c70cbc2cb9bca9d8e6c330c33c7d2c7265d0cc12",
+        "3eeff84bec5b61dd25294196006f8e58c53b3765001330638b7af279428bde7e",
+        "aa0e87b3f0eb0a53f7fd97bc429ba585084ba3bffab53a8847afbd215927bc3a",
+        "7e52bcec8b943a7a307d56336f2bb7a9c481f025a35baf8e916b0621e6eaa8cc",
+        "e0c5492c7dffcf297a903519f5608ff65ec338f16436e35fc8ae6e4acb0a69ef",
+        "1ffa4aa43d176d145a301158d1d574190cc65747def1e4cdae25ff942db40861",
+        "da2b99eb5cd84c6b73a990f7c2dba18c2264c6f3c68c56acfcf03dafda1f9874",
+        "eeb92f84ab3487319e8de9dd8148f7fe489df4edfa644a442249e3b8c144626f",
+        "7f8f707d7b51c6a4d97cfd93f1fae06869210856e7f81c525da48e14e287db50",
+        "78613aab9f84f63ef95082581031ebba28cca56d8ae5baf0c4c7dacd2abff120",
+        "60d6ced8e3ad5e5548e2bb2ca70208ed4b797ccf8e57f555e5cd1d4efe9d1edf",
+        "eded37c01c71576b6a5b2cc2840e612edd1130239c45bc9a429dde8ac25e9d9c",
+        "9adb066eafc5af64c78e7d51167d40ac46d006dd024f091af2becd5ecc81ce87"
+      ],
+      "bytes": 654874,
+      "mode": "0644",
+      "path": "src/xenoid/backend.py",
+      "sha256": "d6d4b73cfc6fe7d010a20392ed8e6dd527470c05b33f3971e4aef5acf225bf89"
+    },
+    {
+      "before_sha256": [
+        "2d6ff3a2331ff89851f1cbb8e060e7b6b4bd383406f504e75b582f4c571228ff",
+        "b392b23fb7647ee661a9ce8a1aaffbe8ac8202f641ab6bc93acff4816308a333"
+      ],
+      "bytes": 26455,
+      "mode": "0644",
+      "path": "src/xenoid/cellular.py",
+      "sha256": "21209c97d9ab867477b99475c5bda4e1559b93311799117a3abdac27009e3857"
+    },
+    {
+      "before_sha256": [
+        "3a3918eccce48cfdbbb1b075d0759227bed7d56b0ce83b928d7272974a16976f",
+        "f95001f6548551d9de8fe537b2349fc80c2d5e293262d380d03dbed4371bf5a7",
+        "2200f044b0ca27cf123ac024f3bbecddb794e42ee723ef868045be0c448604ef",
+        "9947933fa838454592e3621015ec3d22eed24a8aa7d2ee487888c4232bd245d5",
+        "bdd931a004a8a380285a2a35ca1f2e0a968732750286e86684cce593e905b21c",
+        "8c3332bb5eb23ce15352c43223fb1405479d1076ba1d0ee6b228dd0c546841e8",
+        "9c43830a21d77f376da12c5ae81dfd0dda80b1917a52d1f422b63acdbb458778"
+      ],
+      "bytes": 187096,
+      "mode": "0644",
+      "path": "src/xenoid/cli.py",
+      "sha256": "28cf8e0d1fff7e25578da06188e95a29920700c2655292801b65434b6c766efb"
+    },
+    {
+      "before_sha256": [
+        null,
+        "9b558d0ed7f2121af564ba0f9978f29f03bee1fc83abf6da2020e03514081296"
+      ],
+      "bytes": 23801,
+      "mode": "0644",
+      "path": "src/xenoid/cold_profile.py",
+      "sha256": "89b876063a212ccb55aa22c0d2929f2e21872b484418951dd1243acb6df64da7"
+    },
+    {
+      "before_sha256": [
+        "15b908abb0d53d71fc5228c701404722471a4afe91eabc946eeee017a17aa681",
+        "77d9fe801943151c2bb467de5301bba12a82e05dcf93df661a129f6cc134f1e6",
+        "c7699b255bf9134a91dc9676549f6f64403b0f517de9b098d931a0f8c5ae6c42"
+      ],
+      "bytes": 53455,
+      "mode": "0644",
+      "path": "src/xenoid/config.py",
+      "sha256": "875f68f7bc8a5f1a6b0c41c85dd88d2f9a12fe59aa32fd538f18a7303bd19137"
+    },
+    {
+      "before_sha256": [
+        "e5c0879ccfc96807fa95b54719d6c7e6255bbcfe6c3c88d6fa52016b8dfcf6ef",
+        "fe72ddb67164c4e96d39dde697436b10394570072cb8414915aa545715bda0f7",
+        "2f5a4cfb310e53fb709555dac701479aab828b3e5b9188cb0e7c7653dc8eb68a",
+        "1514703f7af813b8d4a31c1c9196efdb32c92bae4985051be21409bb7a5604a6",
+        "4eca8629ef48ca14ac7a299e4a377af9ad8fbd419429da6abbae49e2ad1ca24a",
+        "e8fb0a65d3ee3d74a821df8683fea4ed248013eec5a2c2c30a4ab5c10a0874d3",
+        "e66b69c00ed6c6804e04ba66c9cb6f011ac78fea01498689bed62e909b30565f",
+        "3e38f80f458cb12ce94f19542c5468989b508e33eda6e07aa5718825fc253b77",
+        "31dc5846e5aeb806c695e2dbb105d8a4efa9e5b0f03395bf7858872dda37bd08"
+      ],
+      "bytes": 150310,
+      "mode": "0644",
+      "path": "src/xenoid/convergence.py",
+      "sha256": "80ad7c7b59408b66894e5eb2dbac21cb9fbbd72be7cb5a76a759acece7342cfe"
+    },
+    {
+      "before_sha256": [
+        "e5468602420b740f900c997dda9cb9d29b9fe4dd03894f2122a5a80e71ca4d6d",
+        "9cd3654fa66527227cdaf1dc8f41630da6188f57e04f284bf34b29c830b5f73f"
+      ],
+      "bytes": 65254,
+      "mode": "0644",
+      "path": "src/xenoid/daemon_client.py",
+      "sha256": "234fc3412a1ffb145d18df3a35e4429c9bf9537126fbcc55e12e6fcc34a17c80"
+    },
+    {
+      "before_sha256": [
+        "f98138a1df5a637419538fb00bfd20bfa73a0d57b5975b0507499d6ff0762b33",
+        "4fa18d6cc3212e71bd2fcd3ffa42c355b965bfb8c2ae7dd5eab2ff76879591d0",
+        "2319a5105fec17cf4c9b0bb34c49bcf841fa8fd90a398885f3e55dd47fd09c7c"
+      ],
+      "bytes": 54679,
+      "mode": "0644",
+      "path": "src/xenoid/device_identity.py",
+      "sha256": "5ebf84ad25662708f684eed475bd67b73127b4618a40f8597308da1d4c692c97"
+    },
+    {
+      "before_sha256": [
+        "f62cf48fb2f0deea99a613abfe1b24180a55889872a3fb88bbadb6dc43a3a6c6"
+      ],
+      "bytes": 130881,
+      "mode": "0644",
+      "path": "src/xenoid/google_services.py",
+      "sha256": "e9f1e8492024c990b8d690c162bcb508a2d4ad1096fa30a8a78c58350e61eaa6"
+    },
+    {
+      "before_sha256": [
+        null,
+        "44123120ed53914a7c10c2c8093cbbc5b82be972409b941e786cd7386009a23a",
+        "c83f2d0a4d41be52327dd93c39cfea12c7e3fbe6588629c47f367af32d5be3b7",
+        "42a21741e7084cef61051617b03422084db55366e30fa09c89a3a0c751b1202b"
+      ],
+      "bytes": 23067,
+      "mode": "0644",
+      "path": "src/xenoid/graphics.py",
+      "sha256": "42a21741e7084cef61051617b03422084db55366e30fa09c89a3a0c751b1202b"
+    },
+    {
+      "before_sha256": [
+        null,
+        "57cd2947cc0c79e4a1c775d43afa67f954b5ab800381a5f279a5449e4c2f4817",
+        "91d5b868dde82812ba71b30e950b7fb9845bc0d9c19a4e54a5ebc7bd8a58fab3"
+      ],
+      "bytes": 29224,
+      "mode": "0644",
+      "path": "src/xenoid/graphics_patch.py",
+      "sha256": "f018a25953f16a9b22cd08f9b344e4cbbe92c7c66bcb388283faee2cfa449487"
+    },
+    {
+      "before_sha256": [
+        "12e5f659f17118ca7f9a4bb704c6d56aa69756bdd516706ca2c845a39a91b05b",
+        "3f359f93657f28f5b892005ecf69571c5522429b2399d768b35c0f403479546f",
+        "b8e409b67b2605c89dd451da233e9d1252fbb05df3ae0608c8b0cb153e91d868",
+        "d6e7d26129b2fda1bb15c9253415fb6af031e245a8944d04b0a406b797b158a2",
+        "d368756124ff01c16ade3ebd03b8c089319fb9383f2c86accf6720bf986354aa",
+        "80a49a2ab2d8db0df2494174ba54798258ce6118f3d00d8c2dfdc4c4fe781c8d"
+      ],
+      "bytes": 49203,
+      "mode": "0644",
+      "path": "src/xenoid/live_observe.py",
+      "sha256": "ea927f4f8d47eed30a3dc0198feebd9a18d4c752118122c646c19195f57f4e69"
+    },
+    {
+      "before_sha256": [
+        "d68867bc9c5f387165ed57d483b8fc39dd6677f46ffd45786bc6f6ed15c285f7",
+        "8abe0b2ce65978e62ac7d868e7224f795fdd4fcbddae9ba1d89bbdadf7422261"
+      ],
+      "bytes": 42086,
+      "mode": "0644",
+      "path": "src/xenoid/location.py",
+      "sha256": "965f7b82daa22001084b22e81066453a7fcce03d24f39cb607bba6992efec34f"
+    },
+    {
+      "before_sha256": [
+        "71dc557a9afe8828e518064ee3c7f99e529e2ffd609506c61312ee87d7e0dfca"
+      ],
+      "bytes": 55818,
+      "mode": "0644",
+      "path": "src/xenoid/mcp_server.py",
+      "sha256": "c1e40391c0387cb92cf85f32e449ffcbcc9df2791471e883930dcdb2a4e40bf0"
+    },
+    {
+      "before_sha256": [
+        "8b45354d2df8edbda24922437a0a7444b1b5ea49537eb48200731165e99c4ffc",
+        "dc63322c50768a8f21501669d55ea586e0329aae6a5f3a2cf769b97914768d1f"
+      ],
+      "bytes": 88445,
+      "mode": "0644",
+      "path": "src/xenoid/protection.py",
+      "sha256": "8b45354d2df8edbda24922437a0a7444b1b5ea49537eb48200731165e99c4ffc"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
+      "bytes": 7114,
+      "mode": "0644",
+      "path": "src/xenoid/proxy_bootstrap.py",
+      "sha256": "99f1401641759e6d267765b79831342e6de07a3e684a777d5202f43fde97b911"
+    },
+    {
+      "before_sha256": [
+        "4e7d0eb65a6efd777cca19cd504e2d610e5e3901d4c5b5942750886c04704ddb",
+        "1d61a33142edc289200a75f90598a267880029505b8609eb0ffd3eddc87ebfcd"
+      ],
+      "bytes": 24909,
+      "mode": "0644",
+      "path": "src/xenoid/proxy_controller.py",
+      "sha256": "502267b62d8dcb52c3bb2e8e1d085d1c5445514aee84474ba89c100fbbf2840a"
+    },
+    {
+      "before_sha256": [
+        "4c199ef4de2e26ef39990389b8d42127c662a6e0c19832f35f7508bae7a9707f",
+        "def4ca54910af27b3b913f53611c315e92de98258d4993fbc965c981d8d2e57d",
+        "e52b4603891adad4f27c4b2b996a7cf21615dffbe6f6e635bd89f6fe9b85ada0"
+      ],
+      "bytes": 91278,
+      "mode": "0644",
+      "path": "src/xenoid/proxy_source.py",
+      "sha256": "10a0c34f35ddbf68b44158a5753037b209baa25d62561738449e6b1bb1b0392d"
+    },
+    {
+      "before_sha256": [
+        "e50010177ce5b3f23fa336b2fccac815f668b9228af6cb6692e03b503d5c54f0"
+      ],
+      "bytes": 71841,
+      "mode": "0644",
+      "path": "src/xenoid/remote_service.py",
+      "sha256": "c0f7711b333f0fdcf82a6e7c03a8aab754a4f7c6024a5d990575274822bd5f61"
+    },
+    {
+      "before_sha256": [
+        "280e724c5bc47b8795bd67e0f694b8a215a414746fd4eb57f95b22430874baa7"
+      ],
+      "bytes": 113408,
+      "mode": "0644",
+      "path": "src/xenoid/runtime_image.py",
+      "sha256": "047874ffafdeca20e93f651b2082d00395d7cab87d517cdba10e75064a01b020"
+    },
+    {
+      "before_sha256": [
+        null,
+        "adfc577eee2734c9c765a3eeac1656b6ed626ba72e0b33880a8d5fab67b7e85d",
+        "c468356de817f71ce249b0a7465af7bc4918e676fa8ae68379d51f3bbd3b3d8c"
+      ],
+      "bytes": 24414,
+      "mode": "0644",
+      "path": "tests/test_graphics_patch.py",
+      "sha256": "e23066d62447abe67977ac2df69fbb26491f1a8f84d1b309ff127e29af28cb70"
+    },
+    {
+      "before_sha256": [
+        null,
+        "670b91a0d8e1aec5ed52c874c8542401000fd23bc208dfc48317053651a13394",
+        "dec53bfe0613b76016595da3147184d28fb9d430588b74257e896240e7426bdc"
+      ],
+      "bytes": 27121,
+      "mode": "0644",
+      "path": "tests/test_renderer_integration.py",
+      "sha256": "7266409c7f9ecf95f637ae94059c221aa4db4df257ea84b8c4c5c53eb75dbe28"
+    }
+  ],
+  "google_release": "microg-0.3.15.250932-phonesky-30.4.17-gsfproxy-0.1.0-bluejay",
+  "public_source_only": true,
+  "render_contract": "/system/etc/xenoid/fresh-bluejay-render.json",
+  "rootfs_graphics_addon": {
+    "before_sha256": [
+      "311aef17df2d13d20d8a1edb5155b3f1caa6565d7206e6fb0c288cf56d8eaefb"
+    ],
+    "bytes": 30718,
+    "mode": "0644",
+    "path": "manager-qa/qa_graphics.py",
+    "sha256": "3dde4657f65bb41f2c972666d9645db8c24ca2e50df242889e38515759f01dcc"
+  },
+  "rootfs_graphics_host_memory_addon": {
+    "before_sha256": [
+      "82d2606cded947ce4d9e7d3e57968e20323609e11769dbcd1d6f256958bbde04"
+    ],
+    "bytes": 38430,
+    "mode": "0644",
+    "path": "manager-qa/qa_host_memory.py",
+    "sha256": "edf6df324a6236a9bf94a349e746c97b428916616125da1d47c651821dea1c3d"
+  },
+  "rootfs_graphics_rollback": {
+    "bytes": 19534,
+    "mode": "0755",
+    "path": "rollback-instance.py",
+    "sha256": "eb58835aa762fa0b64f99bf526a22bce097d803e000bcdccfd8a81cfab4286dc"
+  },
+  "rootfs_graphics_source_tree": "1e632d71b9b35bfd616aa0361c491799ffccbf2a",
+  "runtime_limits": {
+    "cpus": 1,
+    "memory_bytes": 2147483648,
+    "swap_bytes": 536870912
+  },
+  "schema": "dev.xenoid.fleet.native-source-bundle/v1",
+  "upstream_repository": "https://github.com/Umiade/xenoid.git",
+  "upstream_revision": "c07e56b4aef8cd7e4d56eed11c84781369d29997"
+}
