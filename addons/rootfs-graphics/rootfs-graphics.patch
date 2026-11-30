@@ -1,0 +1,2691 @@
+diff --git a/data/graphics/rootfs-patch.json b/data/graphics/rootfs-patch.json
+new file mode 100644
+index 0000000..f8e5478
+--- /dev/null
++++ b/data/graphics/rootfs-patch.json
+@@ -0,0 +1,214 @@
++{
++  "baseImageIds": [],
++  "files": [
++    {
++      "beforeSha256": [
++        null
++      ],
++      "bytes": 29360,
++      "mode": "0755",
++      "path": "system/bin/xenoid-graphics-probe",
++      "sha256": "818b0951f7fc6781270a40f511413713165140f113aad26996bf5f8e52366c26"
++    },
++    {
++      "beforeSha256": [
++        null
++      ],
++      "bytes": 519,
++      "mode": "0755",
++      "path": "system/bin/xenoid-mesa-device-permissions",
++      "sha256": "24c74f848c6f1c0a85df4447330fab8979f833c8e58236c1b778bdb617f3000f"
++    },
++    {
++      "beforeSha256": [
++        null
++      ],
++      "bytes": 1232696,
++      "mode": "0755",
++      "path": "system/bin/xenoid-vulkan-ahb-image-probe",
++      "sha256": "940998de4b8139e58cbf0005ebc2b6b945876bd55dba4137b6acd5ac9d6f1350"
++    },
++    {
++      "beforeSha256": [
++        null
++      ],
++      "bytes": 1614088,
++      "mode": "0755",
++      "path": "system/bin/xenoid-vulkan-astc-sampling-probe",
++      "sha256": "ea7f797825b7c77ddb13f31371b6be6f369a33b5faf7566df636299daaf7daa1"
++    },
++    {
++      "beforeSha256": [
++        null
++      ],
++      "bytes": 1307432,
++      "mode": "0755",
++      "path": "system/bin/xenoid-vulkan-etc2-mip-probe",
++      "sha256": "e8bb78addc0f0dfdf872197870f13213aeb9e6b4fdc2f6faa070fa83237eb2c8"
++    },
++    {
++      "beforeSha256": [
++        null
++      ],
++      "bytes": 1300800,
++      "mode": "0755",
++      "path": "system/bin/xenoid-vulkan-etc2-sampling-probe",
++      "sha256": "ca2cfd4aef91ea65c5b13af37eb5079b0e7c147e40f1fa679f9947330435e866"
++    },
++    {
++      "beforeSha256": [
++        null
++      ],
++      "bytes": 1237424,
++      "mode": "0755",
++      "path": "system/bin/xenoid-vulkan-msaa8-probe",
++      "sha256": "c93e3c05a8c37ae5c8c94a67bf7306ba3ebbc1bb82a8b6fb5e0cd00cd652bdca"
++    },
++    {
++      "beforeSha256": [
++        null
++      ],
++      "bytes": 1272760,
++      "mode": "0755",
++      "path": "system/bin/xenoid-vulkan-probe",
++      "sha256": "ffa6cda8c28460a88d8569c7ae4183ccd9edb0b73b54d343896cf59395ffa8a9"
++    },
++    {
++      "beforeSha256": [
++        null
++      ],
++      "bytes": 1240672,
++      "mode": "0755",
++      "path": "system/bin/xenoid-vulkan-stage-readback-probe",
++      "sha256": "bb34e258b5cf5385e8a48c2d4659c2be31942386e2a3d1378251ff21168f2edc"
++    },
++    {
++      "beforeSha256": [
++        null
++      ],
++      "bytes": 1235752,
++      "mode": "0755",
++      "path": "system/bin/xenoid-vulkan-sync-fd-probe",
++      "sha256": "498fd9ee1b6e14879445661c44b3300ffdf36e9ac044fc4d163a96803c480020"
++    },
++    {
++      "beforeSha256": [
++        null
++      ],
++      "bytes": 303,
++      "mode": "0644",
++      "path": "system/etc/init/xenoid-mesa-device.rc",
++      "sha256": "86bbb528042166d5f00a19e69f463662974975ea26a4c202966e16dcd90ce74e"
++    },
++    {
++      "beforeSha256": [
++        "86812ee33d1fa09cde706593586cd56f2196f7a01b026ad67dd4f151bfe32718"
++      ],
++      "bytes": 2619,
++      "mode": "0755",
++      "path": "vendor/bin/gpu_config.sh",
++      "sha256": "9b661f2cd0e328fd4fdca6aa9c6ed31ac51a0e9dda36db678441588f1c4f4cd1"
++    },
++    {
++      "beforeSha256": [
++        "2ee2e4ca3d13b7527e880b2a72ccfc313cabe7e10fa89a355a1e19fc7c6a702d"
++      ],
++      "bytes": 327640,
++      "mode": "0644",
++      "path": "vendor/lib64/egl/libEGL_mesa.so",
++      "sha256": "bb9005737090f62a7048603f8c2d1d7b773176eb7983dcec3c6ad01953008b33"
++    },
++    {
++      "beforeSha256": [
++        "e7be74a99e409fb03e24f39913a8c99979ac8c5be686c0c54eee879c0f71df4d"
++      ],
++      "bytes": 25800,
++      "mode": "0644",
++      "path": "vendor/lib64/egl/libGLESv1_CM_mesa.so",
++      "sha256": "e42855f5be85491923ec483ec84ad661bbb58b84db9f8dc890620c8270f2e4e8"
++    },
++    {
++      "beforeSha256": [
++        "5f903d42462931385ed08e3f2ac94e6d1890bd581055ee824173ecc3ea027c28"
++      ],
++      "bytes": 60792,
++      "mode": "0644",
++      "path": "vendor/lib64/egl/libGLESv2_mesa.so",
++      "sha256": "18b77c0869a5ee9fb5e8340ab0c8cdbe4a886d5af5cb812716f72cdf776eabbd"
++    },
++    {
++      "beforeSha256": [
++        "3e00448402a81b60ceb18f4bd9c9dc63ac43fe5349b032d523434deb2062d242"
++      ],
++      "bytes": 231696,
++      "mode": "0644",
++      "path": "vendor/lib64/hw/gralloc.bluejay.so",
++      "sha256": "ef624bd7d33ed352c60d087ac307308db5062232e65ad6b007066f044cf9b7c4"
++    },
++    {
++      "beforeSha256": [
++        "3e00448402a81b60ceb18f4bd9c9dc63ac43fe5349b032d523434deb2062d242"
++      ],
++      "bytes": 231696,
++      "mode": "0644",
++      "path": "vendor/lib64/hw/gralloc.raven.so",
++      "sha256": "ef624bd7d33ed352c60d087ac307308db5062232e65ad6b007066f044cf9b7c4"
++    },
++    {
++      "beforeSha256": [
++        "3e00448402a81b60ceb18f4bd9c9dc63ac43fe5349b032d523434deb2062d242"
++      ],
++      "bytes": 231696,
++      "mode": "0644",
++      "path": "vendor/lib64/hw/gralloc.redroid.so",
++      "sha256": "ef624bd7d33ed352c60d087ac307308db5062232e65ad6b007066f044cf9b7c4"
++    },
++    {
++      "beforeSha256": [
++        "bc5d463b64d81c5a4880349fbc7281b274a4d4304f524e061d255b28af80d627"
++      ],
++      "bytes": 10699136,
++      "mode": "0644",
++      "path": "vendor/lib64/hw/vulkan.lvp.so",
++      "sha256": "979ac5e38bf93643f6c07ab9174c1bc07c44057673e1e7ea558746924e1932ef"
++    },
++    {
++      "beforeSha256": [
++        null
++      ],
++      "bytes": 58989992,
++      "mode": "0644",
++      "path": "vendor/lib64/libLLVM.so",
++      "sha256": "e81d1575f65dea213cead7d6ff11df57881da87aa23ef9b2a6c7a9869855cc9e"
++    },
++    {
++      "beforeSha256": [
++        "3fd7f30319c735d114d7be07b02e037277512321b50d52c916d1b02b9442303e"
++      ],
++      "bytes": 1794776,
++      "mode": "0644",
++      "path": "vendor/lib64/libc++_shared.so",
++      "sha256": "f9992c4ba6b7c5a716e3a202fceb1ce029d6a2b0605838ac6b3219f489dd7970"
++    },
++    {
++      "beforeSha256": [
++        null
++      ],
++      "bytes": 85128,
++      "mode": "0644",
++      "path": "vendor/lib64/libdrm.so",
++      "sha256": "9ee5f32da78116edcad976ff412e12f4646ed35d3e7ad662a6420d79ee80e4a0"
++    },
++    {
++      "beforeSha256": [
++        null
++      ],
++      "bytes": 13615736,
++      "mode": "0644",
++      "path": "vendor/lib64/libgallium_dri.so",
++      "sha256": "de68af098ffb539e169bf7d3c6f38618846686872431cb71456cccae4ebc7469"
++    }
++  ],
++  "id": "1aec66f5860acf46956cf604ff1a07cebe4b1dc34134abe505e222556eb31fd5",
++  "schema": "dev.xenoid.rootfs-graphics-patch/v1"
++}
+diff --git a/scripts/test-rootfs-graphics-integration.py b/scripts/test-rootfs-graphics-integration.py
+new file mode 100644
+index 0000000..84a2401
+--- /dev/null
++++ b/scripts/test-rootfs-graphics-integration.py
+@@ -0,0 +1,638 @@
++#!/usr/bin/env python3
++"""Regression contracts for optional graphics changes outside the Docker image."""
++from __future__ import annotations
++
++import copy
++from contextlib import nullcontext
++import json
++import os
++from pathlib import Path
++import runpy
++import stat
++import threading
++from types import SimpleNamespace
++import tempfile
++from unittest.mock import patch
++
++
++ROOT = Path(__file__).resolve().parents[1]
++contract = runpy.run_path(str(ROOT / "scripts/test-convergence.py"), run_name="graphics_contract")
++backend = contract["backend"]
++convergence = contract["convergence"]
++healthy_snapshot = contract["healthy_snapshot"]
++FakeManager = contract["FakeManager"]
++PATCH_ID = "a" * 64
++
++
++def plan_contract(root):
++    snapshot = healthy_snapshot()
++    baseline = convergence.ConvergencePlanner(FakeManager(root / "base", snapshot)).inspect()
++    assert "rootfsGraphicsPatchId" not in baseline.to_dict()
++    assert baseline.plan_digest == "9fb8bf32e2bdceceeec20f57792344dc56005b72e0c13e176926651b31c55c75"
++    assert convergence.ConvergencePlan.from_dict(baseline.to_dict()).to_dict() == baseline.to_dict()
++    snapshot["runtime"]["imageId"] = contract["IMAGE_ID"]
++    snapshot["rootfsGraphicsPatchId"] = PATCH_ID
++    snapshot["runtime"]["rootfsGraphicsPatchMatches"] = True
++    snapshot["runtime"]["rootfsGraphicsImageCompatible"] = True
++    manager = FakeManager(root / "selected", snapshot)
++    matched = convergence.ConvergencePlanner(manager).inspect()
++    assert matched.runtime_action == "reuse"
++    assert matched.desired_image_input_sha256 == baseline.desired_image_input_sha256
++    assert matched.desired_image_boot_input_sha256 == baseline.desired_image_boot_input_sha256
++    assert matched.selected_image_record == baseline.selected_image_record
++    assert matched.plan_digest != baseline.plan_digest
++    assert convergence.ConvergencePlan.from_dict(matched.to_dict()).to_dict() == matched.to_dict()
++    manager.snapshot["runtime"]["rootfsGraphicsPatchMatches"] = False
++    missing = convergence.ConvergencePlanner(manager).inspect()
++    assert missing.runtime_action == "recreate"
++    assert missing.image_action == "reuse-selected"
++    assert "rootfs_graphics_patch_required" in missing.recreate_reasons
++    assert missing.selected_image_record["imageId"] == contract["IMAGE_ID"]
++    manager.snapshot["desiredImageInputSha256"] = "f" * 64
++    manager.snapshot["runtime"]["rootfsGraphicsImageCompatible"] = False
++    try:
++        convergence.ConvergencePlanner(manager).inspect()
++    except convergence.ConvergenceError as error:
++        assert error.code == "graphics_patch_base_inputs_changed"
++    else:
++        raise AssertionError("changed image inputs accepted")
++    assert not any(name in {"remove", "storage", "create"} for name, _ in manager.calls)
++    manager.snapshot["runtime"]["rootfsGraphicsImageCompatible"] = True
++    compatible = convergence.ConvergencePlanner(manager).inspect()
++    assert compatible.image_action == "reuse-selected"
++    assert compatible.desired_image_input_sha256 == "f" * 64
++    assert compatible.selected_image_record["inputSha256"] != "f" * 64
++    manager.snapshot["runtime"]["state"] = "stopped"
++    manager.snapshot["runtime"]["createSpecMatches"] = False
++    stopped = convergence.ConvergencePlanner(manager).inspect()
++    assert stopped.runtime_action == "recreate" and stopped.image_action == "reuse-selected"
++    assert "runtime_image_input_mismatch" not in stopped.recreate_reasons
++    manager.snapshot["desiredImageBootInputSha256"] = "9" * 64
++    try:
++        convergence.ConvergencePlanner(manager).inspect()
++    except convergence.ConvergenceError as error:
++        assert error.code == "graphics_patch_base_inputs_changed"
++    else:
++        raise AssertionError("changed boot inputs accepted")
++
++
++def storage_contract(root):
++    recorded = []
++    fake = SimpleNamespace(
++        context=SimpleNamespace(project_root=root),
++        ensure_instance_storage=lambda **kwargs: recorded.append("storage") or {"ok": True},
++        _rootfs_graphics_patch=lambda action: recorded.append(action) or {"ok": True},
++        lease=object(),
++    )
++    state = {"state": "committed", "filesystemUuid": contract["DATA_UUID"],
++             "rootfsFilesystemUuid": contract["ROOTFS_UUID"]}
++    fake._committed_storage_uuids = backend.RuntimeManager._committed_storage_uuids
++    with patch.object(backend, "_rootfs_graphics_selected", return_value=True), \
++            patch.object(backend, "StorageStateStore") as store:
++        store.return_value.load.return_value = state
++        result = backend.RuntimeManager.converge_storage(fake)
++    assert result["ok"] is True and recorded == ["storage"]
++    assert result["dataUuid"] == contract["DATA_UUID"]
++    assert result["rootfsUuid"] == contract["ROOTFS_UUID"]
++    recorded.clear()
++    with patch.object(backend, "_rootfs_graphics_selected", return_value=False), \
++            patch.object(backend, "StorageStateStore") as store:
++        store.return_value.load.return_value = state
++        assert backend.RuntimeManager.converge_storage(fake)["ok"] is True
++    assert recorded == ["storage"]
++
++
++def start_order_contract():
++    """Capture a fresh rollback baseline only after the existing host guard."""
++    container_id = "b" * 64
++    stock = b"stock extra_free_kbytes producer\n"
++    guarded = b"existing manager host-memory guard\n"
++
++    def exercise(*, selected=True, running=False, fail=None):
++        events = []
++        rootfs = {"guard": guarded if running else stock,
++                  "graphics": "patched" if running else "original"}
++        backup = {}
++        owned = {"Id": container_id, "Image": contract["IMAGE_ID"],
++                 "State": {"Running": running}}
++
++        def host_guard(expected):
++            assert expected == container_id
++            events.append("guard")
++            if fail == "guard":
++                return {"ok": False, "error": "test_guard_failed"}
++            # The real Manager normalizes STOCK and leaves GUARD unchanged.
++            if rootfs["guard"] == stock:
++                assert not owned["State"]["Running"]
++                rootfs["guard"] = guarded
++            return {"ok": True}
++
++        def graphics(action="verify"):
++            events.append(action)
++            if fail == action:
++                return {"ok": False, "error": "test_" + action + "_failed"}
++            if action == "apply":
++                assert not owned["State"]["Running"]
++                backup.update(copy.deepcopy(rootfs))
++                rootfs["graphics"] = "patched"
++            elif action == "verify":
++                assert rootfs["graphics"] == "patched"
++            return {"ok": True}
++
++        def start(command, **kwargs):
++            assert "docker start " + container_id in command
++            events.append("start")
++            owned["State"]["Running"] = True
++            return SimpleNamespace(returncode=0, stderr="")
++
++        manager = SimpleNamespace(
++            ensure_instance_lease=lambda: None,
++            _owned_container_record=lambda: (owned, None),
++            _container_matches_lease=lambda value: value is owned,
++            _qa_host_vm_isolation=host_guard,
++            _rootfs_graphics_patch=graphics,
++            proxy_bootstrap_quarantine=lambda: {"ok": True},
++            _shared_protection_engine_lock=nullcontext,
++            shared_protection_manager=lambda: SimpleNamespace(status=lambda: {"ok": True}),
++            _shared_protection_engine_shell=start,
++            _qa_memory_headroom=lambda expected: {"ok": True},
++            _republish_statfs_fsid_after_start=lambda result: None,
++        )
++        with patch.object(backend, "_rootfs_graphics_selected", return_value=selected):
++            result = backend.RuntimeManager.start_owned_container(
++                manager, expected_container_id=container_id, wait=False)
++        return result, events, rootfs, backup, host_guard
++
++    result, events, rootfs, backup, host_guard = exercise()
++    assert result["ok"] is True
++    assert events == ["resume", "guard", "apply", "verify", "start"]
++    assert backup == {"guard": guarded, "graphics": "original"}
++    # A later cold rollback restores the already-normalized baseline; the
++    # ordinary Manager guard then leaves the exact saved content unchanged.
++    rootfs.clear()
++    rootfs.update(copy.deepcopy(backup))
++    before = copy.deepcopy(rootfs)
++    assert host_guard(container_id)["ok"] is True and rootfs == before
++
++    for failure, expected in (("resume", ["resume"]),
++                              ("guard", ["resume", "guard"]),
++                              ("apply", ["resume", "guard", "apply"]),
++                              ("verify", ["resume", "guard", "apply", "verify"])):
++        result, events, _, _, _ = exercise(fail=failure)
++        assert result["ok"] is False and events == expected
++        assert "start" not in events
++
++    result, events, rootfs, backup, _ = exercise(running=True)
++    assert result["ok"] is True and result["alreadyRunning"] is True
++    assert events == ["verify", "guard"] and backup == {}
++    assert rootfs == {"guard": guarded, "graphics": "patched"}
++    result, events, _, _, _ = exercise(running=True, fail="verify")
++    assert result["ok"] is False and events == ["verify"]
++
++    result, events, rootfs, backup, _ = exercise(selected=False)
++    assert result["ok"] is True and events == ["guard", "start"]
++    assert rootfs == {"guard": guarded, "graphics": "original"} and backup == {}
++
++
++def interrupted_start_contract():
++    """Resume real file publication before a host guard needs the rootfs path."""
++    from xenoid import graphics_patch
++
++    fixtures = runpy.run_path(str(ROOT / "tests/test_graphics_patch.py"), run_name="graphics_fixtures")
++    for corruption in (None, "invalid", "symlink"):
++        fixture = fixtures["GraphicsPatchTests"]()
++        fixture.setUp()
++        try:
++            image = fixture.directory / backend.ROOTFS_IMAGE_NAME
++            fixture.image.rename(image)
++            fixture.image = image
++            fixture.state = fixture.directory / "graphics-patch"
++            marker = fixture.directory / "xenoid-rootfs.img.sha256"
++            marker.write_text(fixtures["IMAGE"] + "\n")
++            inode = image.stat().st_ino
++            # The actual transaction renames original -> backup, then fails
++            # before stage -> original. Android's expected path is now absent.
++            fixture.interrupt_before_stage_publish()
++            assert not image.exists()
++            journal = fixture.state / graphics_patch.JOURNAL
++            if corruption == "invalid":
++                journal.write_text("{}")
++            elif corruption == "symlink":
++                journal.unlink()
++                journal.symlink_to(marker)
++            events = []
++            container_id = "b" * 64
++            owned = {"Id": container_id, "Image": fixtures["IMAGE"], "State": {"Running": False}}
++            volume = {"Mountpoint": str(fixture.directory)}
++
++            def guard(expected):
++                events.append("guard")
++                assert image.exists() and image.read_bytes() == fixtures["PATCHED"]
++                return {"ok": True}
++
++            def start(command, **kwargs):
++                events.append("start")
++                owned["State"]["Running"] = True
++                return SimpleNamespace(returncode=0, stderr="")
++
++            manager = SimpleNamespace(
++                context=SimpleNamespace(project_root=fixture.root, state_root=fixture.directory),
++                lease=SimpleNamespace(volume_name="owned-volume"),
++                ensure_instance_lease=lambda: None,
++                _owned_container_record=lambda: (owned, None),
++                _container_matches_lease=lambda value: value is owned,
++                rootfs_graphics_patch_identity=lambda: fixture.patch_id,
++                _inspect_docker_object=lambda kind, name: (volume, None),
++                _volume_matches_lease=lambda value: value is volume,
++                rootfs_graphics_image_selection=lambda: {"selected": {"imageId": fixtures["IMAGE"]}},
++                _qa_host_vm_isolation=guard,
++                proxy_bootstrap_quarantine=lambda: {"ok": True},
++                _shared_protection_engine_lock=nullcontext,
++                shared_protection_manager=lambda: SimpleNamespace(status=lambda: {"ok": True}),
++                _shared_protection_engine_shell=start,
++                _qa_memory_headroom=lambda expected: {"ok": True},
++                _republish_statfs_fsid_after_start=lambda result: None,
++            )
++
++            def graphics(action="verify"):
++                events.append(action)
++                return backend.RuntimeManager._rootfs_graphics_patch(manager, action)
++
++            manager._rootfs_graphics_patch = graphics
++            with patch.object(backend, "_rootfs_graphics_selected", return_value=True), \
++                    patch.object(backend, "StorageStateStore") as store:
++                store.return_value.load.return_value = {
++                    "state": "committed", "rootfsFilesystemUuid": fixtures["UUID"]}
++                result = backend.RuntimeManager.start_owned_container(
++                    manager, expected_container_id=container_id, wait=False)
++            if corruption is not None:
++                assert result["ok"] is False and events == ["resume"]
++                assert not image.exists()
++                continue
++            assert result["ok"] is True
++            assert events == ["resume", "guard", "apply", "verify", "start"]
++            assert fixture.verify()["ok"] is True
++            restored = graphics_patch.rollback(
++                fixture.root, image, fixtures["IMAGE"], fixtures["UUID"], fixture.state)
++            assert restored["ok"] is True and image.stat().st_ino == inode
++            assert image.read_bytes() == fixtures["ORIGINAL"]
++        finally:
++            fixture.doCleanups()
++
++
++def executor_recovery_contract():
++    """Explicit up recovers the real rename gap before its first observation."""
++    from xenoid import graphics_patch
++
++    fixtures = runpy.run_path(str(ROOT / "tests/test_graphics_patch.py"), run_name="executor_fixtures")
++    for failure in (None, "native-journal", "regeneration-journal", "data"):
++        fixture = fixtures["GraphicsPatchTests"]()
++        fixture.setUp()
++        fixture.enterContext(patch.object(os, "getuid", return_value=0))
++        try:
++            fixture.image.rename(fixture.directory / backend.ROOTFS_IMAGE_NAME)
++            fixture.image = fixture.directory / backend.ROOTFS_IMAGE_NAME
++            fixture.state = fixture.directory / "graphics-patch"
++            (fixture.directory / "xenoid-rootfs.img.sha256").write_text(fixtures["IMAGE"] + "\n")
++            data = fixture.directory / "data-sentinel"
++            data.write_bytes(b"same data and inode before and after recovery")
++            data_before = (data.stat().st_ino, data.read_bytes())
++            fixture.interrupt_before_stage_publish()
++            events = []
++            owned = {"Id": "b" * 64, "Image": fixtures["IMAGE"], "State": {"Running": False}}
++            volume = {"Mountpoint": str(fixture.directory)}
++            actual = SimpleNamespace(
++                context=SimpleNamespace(project_root=fixture.root, state_root=fixture.directory),
++                lease=SimpleNamespace(volume_name="owned-volume"),
++                _owned_container_record=lambda: (owned, None),
++                rootfs_graphics_patch_identity=lambda: fixture.patch_id,
++                _inspect_docker_object=lambda kind, name: (volume, None),
++                _volume_matches_lease=lambda value: value is volume,
++                _inspect_volume_image=lambda value: {"ok": failure != "data", "filesystemUuid": fixtures["UUID"]},
++                rootfs_graphics_image_selection=lambda: {"selected": {"imageId": fixtures["IMAGE"]}},
++            )
++            actual._rootfs_graphics_patch = lambda action, **kwargs: backend.RuntimeManager._rootfs_graphics_patch(actual, action, **kwargs)
++            snapshot = healthy_snapshot()
++            snapshot["runtime"]["storageValid"] = False
++            manager = FakeManager(fixture.directory, snapshot)
++
++            def recover(**kwargs):
++                assert manager.calls[-1] == ("lock", "enter")
++                events.append("recover")
++                result = backend.RuntimeManager.resume_rootfs_graphics_patch(actual, **kwargs)
++                if result.get("ok") is True:
++                    manager.snapshot["runtime"]["storageValid"] = True
++                return result
++
++            manager.resume_rootfs_graphics_patch = recover
++            executor = convergence.ConvergenceExecutor(
++                manager, live_acceptance=contract["FakeAcceptance"](manager),
++                artifact_builder=contract["FakeArtifacts"](manager))
++            with patch.object(backend, "StorageStateStore") as store, \
++                    patch.object(backend, "RegenerationJournal") as regeneration:
++                store.return_value.load.return_value = {
++                    "state": "committed", "filesystemUuid": fixtures["UUID"],
++                    "rootfsFilesystemUuid": fixtures["UUID"]}
++                regeneration.return_value.load.return_value = None
++                dry = executor.run(skip_build=True, dry_run=True)
++                assert dry["ok"] is False and events == [] and not fixture.image.exists()
++                if failure == "native-journal":
++                    executor.journal.path.write_text("{}")
++                    executor.journal.path.chmod(0o600)
++                if failure == "regeneration-journal":
++                    regeneration.return_value.load.side_effect = backend.IdentityError(
++                        "device_regeneration_state_invalid", "invalid fixture")
++                result = executor.run(skip_build=True)
++            if failure is not None:
++                assert result["ok"] is False and not fixture.image.exists()
++                assert events == ([] if failure == "native-journal" else ["recover"])
++            else:
++                assert result["ok"] is True and events == ["recover"]
++                assert result["before"] == result["after"]
++                assert fixture.verify()["ok"] is True
++            assert (data.stat().st_ino, data.read_bytes()) == data_before
++        finally:
++            fixture.doCleanups()
++
++
++def recovery_binding_contract(root):
++    from xenoid import graphics_patch
++
++    manager = SimpleNamespace(context=SimpleNamespace(project_root=root, state_root=root),
++                              lease=SimpleNamespace(volume_name="owned-volume"))
++    with patch.object(graphics_patch, "pending", return_value=False):
++        assert backend.RuntimeManager.resume_rootfs_graphics_patch(manager)["ok"] is True
++        assert backend.RuntimeManager._rootfs_graphics_patch(manager, "resume")["resumed"] is False
++    owned = {"Id": "b" * 64, "State": {"Running": False}}
++    selected = {"imageId": contract["IMAGE_ID"], "inputSha256": "c" * 64, "bootInputSha256": "d" * 64}
++    manager._owned_container_record = lambda: (owned, None)
++    manager._inspect_docker_object = lambda kind, name: ({}, None)
++    manager._volume_matches_lease = lambda value: True
++    manager._inspect_volume_image = lambda value: {"ok": True, "filesystemUuid": contract["DATA_UUID"]}
++    manager.rootfs_graphics_image_selection = lambda: {"selected": selected}
++    manager.rootfs_graphics_patch_identity = lambda: PATCH_ID
++    recovered = []
++    manager._rootfs_graphics_patch = lambda action, **kwargs: recovered.append(action) or {"ok": True}
++    journal = {"plan": {"rootfsGraphicsPatchId": PATCH_ID}, "oldContainerId": owned["Id"],
++               "selectedImageInputSha256": selected["inputSha256"],
++               "selectedImageBootInputSha256": selected["bootInputSha256"],
++               "observedDataUuid": contract["DATA_UUID"], "observedRootfsUuid": contract["ROOTFS_UUID"]}
++    with patch.object(graphics_patch, "pending", return_value=True), \
++            patch.object(backend, "RegenerationJournal") as regeneration, \
++            patch.object(backend, "StorageStateStore") as store:
++        regeneration.return_value.load.return_value = None
++        store.return_value.load.return_value = {"state": "committed", "filesystemUuid": contract["DATA_UUID"],
++                                                "rootfsFilesystemUuid": contract["ROOTFS_UUID"]}
++        assert backend.RuntimeManager.resume_rootfs_graphics_patch(manager, journal_state=journal)["ok"] is True
++        assert recovered == ["resume"]
++        for key in ("oldContainerId", "selectedImageInputSha256", "selectedImageBootInputSha256",
++                    "observedDataUuid", "observedRootfsUuid"):
++            recovered.clear()
++            changed = {**journal, key: "changed"}
++            result = backend.RuntimeManager.resume_rootfs_graphics_patch(manager, journal_state=changed)
++            assert result["ok"] is False and recovered == []
++        recovered.clear()
++        owned["State"]["Running"] = True
++        result = backend.RuntimeManager.resume_rootfs_graphics_patch(manager, journal_state=journal)
++        assert result["error"] == "graphics_patch_runtime_running" and recovered == []
++
++
++def recovery_heartbeat_contract(root):
++    manager = FakeManager(root / "heartbeat", healthy_snapshot())
++    signalled = threading.Event()
++    recovering = False
++
++    def recover(**kwargs):
++        nonlocal recovering
++        recovering = True
++        try:
++            assert signalled.wait(2), "no progress heartbeat during graphics recovery"
++        finally:
++            recovering = False
++        return {"ok": True}
++
++    def progress(record):
++        if recovering and record.get("state") == "running":
++            signalled.set()
++
++    manager.resume_rootfs_graphics_patch = recover
++    with patch.object(convergence, "HEARTBEAT_SECONDS", 0.01):
++        result = convergence.ConvergenceExecutor(
++            manager, live_acceptance=contract["FakeAcceptance"](manager),
++            artifact_builder=contract["FakeArtifacts"](manager)).run(progress=progress, skip_build=True)
++    assert result["ok"] is True and signalled.is_set()
++
++
++def live_contract():
++    from xenoid import graphics, graphics_patch
++
++    identity = {"event": "gl_identity", "major": 3, "minor": 2, "vendor": "Mesa",
++                "renderer": "llvmpipe", "version": "OpenGL ES 3.2"}
++    summary = {"event": "summary", "schema": "dev.xenoid.graphics-capabilities/v1", "passed": True,
++               "real_es32_context": True, "essl320_geometry_and_tessellation": True,
++               "native_fence_export_import_wait_readback": True, "completed_iterations": 4, "no_fd_growth": True}
++    gl = "\n".join(map(json.dumps, [{"event": "process_identity", "uid": 2000, "euid": 2000}, identity, summary]))
++    vk = {"schema": "dev.xenoid.vulkan-capabilities/v1", "status": "PASS", "uid": 2000, "euid": 2000,
++          "driver_path": "/system/lib64/libvulkan.so", "devices": [{"device_name": "llvmpipe",
++          "command_buffer_fence_readback": {"status": "PASS", "verified_words": 1024, "mismatches": 0,
++                                             "fence_unsignaled_signaled_reset_reuse_verified": True}}]}
++    owned = {"Id": "b" * 64, "Image": contract["IMAGE_ID"],
++             "State": {"Running": True, "Pid": 101, "StartedAt": "one"}}
++    manager = SimpleNamespace(context=SimpleNamespace(project_root=ROOT),
++                              _rootfs_graphics_patch=lambda: {"ok": True},
++                              _owned_container_record=lambda: (copy.deepcopy(owned), None))
++    calls = []
++
++    def execute(args, **kwargs):
++        calls.append((args, kwargs))
++        return {"ok": True, "stdout": gl if "graphics-probe" in args[0] else json.dumps(vk)}
++
++    manager.docker_exec = execute
++    descriptor = {"id": PATCH_ID, "files": [{"path": "system/bin/xenoid-graphics-probe"},
++                                               {"path": "system/bin/xenoid-vulkan-probe"}]}
++    with patch.object(graphics_patch, "manifest", return_value=descriptor):
++        result = graphics.RootfsGraphicsOverlay(manager).observe()
++        assert result["ok"] is True and result["backend"] == "mesa-rootfs"
++        assert result["baseImageId"] == contract["IMAGE_ID"]
++        assert all(kwargs["user"] == "2000:2000" for _, kwargs in calls)
++        vk["devices"][0]["command_buffer_fence_readback"]["mismatches"] = 1
++        assert graphics.RootfsGraphicsOverlay(manager).observe()["ok"] is False
++
++
++def local_engine_contract(root):
++    from xenoid import graphics_patch
++
++    manager = SimpleNamespace(
++        cfg=SimpleNamespace(docker_context="", graphics_backend="angle"),
++        context=SimpleNamespace(project_root=root, instance_name="phone-1"),
++        should_use_colima=lambda: False,
++    )
++    manager.effective_docker_context = lambda: backend.RuntimeManager.effective_docker_context(manager)
++    manager.docker_env = lambda: backend.RuntimeManager.docker_env(manager)
++    manager.docker_base_cmd = lambda: backend.RuntimeManager.docker_base_cmd(manager)
++    with patch.dict(os.environ, {"DOCKER_HOST": "tcp://example.invalid:2375", "DOCKER_CONTEXT": "remote"}), \
++            patch.object(backend, "_rootfs_graphics_selected", return_value=True), \
++            patch.object(backend, "host_info", return_value={"system": "Linux"}), \
++            patch.object(backend.os, "geteuid", return_value=0), \
++            patch.object(backend, "which", return_value="docker"), \
++            patch.object(backend, "run", return_value=SimpleNamespace(
++                returncode=0, stdout="unix:///var/run/docker.sock\n")) as execute, \
++            patch.object(backend.Path, "is_symlink", return_value=False), \
++            patch.object(backend.Path, "stat", return_value=SimpleNamespace(st_mode=stat.S_IFCHR)), \
++            patch.object(backend.os, "open", return_value=100) as opened, \
++            patch.object(backend.os, "close"), \
++            patch.object(graphics_patch, "preflight", return_value={"patchId": PATCH_ID}) as preflight:
++        assert backend.RuntimeManager.rootfs_graphics_patch_identity(manager) == PATCH_ID
++        assert execute.call_args.args[0][:3] == ["docker", "--context", "default"]
++        environment = execute.call_args.kwargs["env"]
++        assert "DOCKER_HOST" not in environment and environment["DOCKER_CONTEXT"] == "default"
++        opened.reset_mock()
++        preflight.reset_mock()
++        execute.return_value = SimpleNamespace(returncode=0, stdout="ssh://example.invalid\n")
++        try:
++            backend.RuntimeManager.rootfs_graphics_patch_identity(manager)
++        except graphics_patch.GraphicsPatchError as error:
++            assert error.code == "graphics_patch_engine_unsupported"
++        else:
++            raise AssertionError("remote engine accepted for local rootfs mutation")
++        opened.assert_not_called()
++        preflight.assert_not_called()
++
++
++def disabled_contract(root):
++    from xenoid import graphics_patch
++
++    manager = SimpleNamespace(context=SimpleNamespace(project_root=root, state_root=root / "state"))
++    with patch.object(graphics_patch, "enabled", return_value=False) as enabled, \
++            patch.object(backend, "run") as execute:
++        assert backend._rootfs_graphics_selected(manager) is False
++        assert backend.RuntimeManager.rootfs_graphics_patch_identity(manager) is None
++        enabled.assert_called_with(root, root / "state/graphics-patch")
++        execute.assert_not_called()
++
++
++def compatible_image_contract(root):
++    from xenoid import graphics_patch
++
++    selected = {"inputSha256": "1" * 64, "bootInputSha256": "2" * 64,
++                "imageId": contract["IMAGE_ID"], "baseImageId": "sha256:" + "3" * 64,
++                "derivedTag": "xenoid:test", "daemonSeedContract": {
++                    "packageName": "dev.xenoid.daemon", "sharedUserId": "android.uid.system",
++                    "signingLineageSha256": "4" * 64, "versionCode": 1}}
++    desired = copy.deepcopy(selected)
++    desired["inputSha256"] = "5" * 64
++    desired["daemonSeedContract"]["versionCode"] = 2
++    current = {"Id": "6" * 64, "Image": selected["imageId"]}
++    volume = {"Mountpoint": str(root / "volume")}
++    labels = {backend._RUNTIME_SCHEMA_LABEL: "1", backend._RUNTIME_INPUT_LABEL: selected["inputSha256"],
++              backend._RUNTIME_BOOT_INPUT_LABEL: selected["bootInputSha256"],
++              backend._RUNTIME_BASE_IMAGE_LABEL: selected["baseImageId"]}
++    image = {"Id": selected["imageId"], "Architecture": "arm64", "Config": {"Labels": labels}}
++    manager = SimpleNamespace(context=SimpleNamespace(project_root=root, state_root=root / "state"),
++                              lease=SimpleNamespace(volume_name="volume"), _selected_runtime_image=None,
++                              ensure_instance_lease=lambda: None,
++                              _owned_container_record=lambda: (current, "" if current else "instance container does not exist"),
++                              _volume_matches_lease=lambda value: value == volume,
++                              _inspect_docker_object=lambda kind, name: (volume if kind == "volume" else image,
++                                                                       SimpleNamespace(returncode=0)),
++                              _runtime_image_builder=lambda: SimpleNamespace(lookup=lambda key: selected if key == selected["inputSha256"] else None),
++                              _observe_artifact_records=lambda: ([], [], object()),
++                              _observe_desired_runtime_image=lambda *args, **kwargs: (desired, selected, None),
++                              _runtime_seed_incompatibility=backend.RuntimeManager._runtime_seed_incompatibility)
++    manager._select_convergence_image = lambda record: backend.RuntimeManager._select_convergence_image(manager, record)
++    invoke = lambda **kwargs: backend.RuntimeManager.rootfs_graphics_image_selection(manager, **kwargs)
++    storage = {"state": "committed", "filesystemUuid": contract["DATA_UUID"],
++               "rootfsFilesystemUuid": contract["ROOTFS_UUID"]}
++    with patch.object(backend, "StorageStateStore") as store, \
++            patch.object(graphics_patch, "_read", return_value=(selected["imageId"] + "\n").encode()):
++        store.return_value.load.return_value = storage
++        result = invoke()
++        assert result["selected"]["inputSha256"] == "1" * 64
++        assert result["desired"]["inputSha256"] == "5" * 64
++        desired["daemonSeedContract"]["versionCode"] = 0
++        try:
++            invoke()
++        except graphics_patch.GraphicsPatchError as error:
++            assert error.code == "graphics_patch_base_inputs_changed"
++        else:
++            raise AssertionError("daemon downgrade accepted")
++        desired["daemonSeedContract"]["versionCode"] = 2
++        desired["bootInputSha256"] = "7" * 64
++        try:
++            invoke()
++        except graphics_patch.GraphicsPatchError as error:
++            assert error.code == "graphics_patch_base_inputs_changed"
++        else:
++            raise AssertionError("boot drift accepted")
++        desired["bootInputSha256"] = selected["bootInputSha256"]
++        current = None
++        assert invoke()["selected"]["imageId"] == selected["imageId"]
++        manager._selected_runtime_image = None
++        pending = {"plan": {"rootfsGraphicsPatchId": PATCH_ID},
++                   "selectedImageInputSha256": selected["inputSha256"],
++                   "selectedImageBootInputSha256": selected["bootInputSha256"],
++                   "observedDataUuid": contract["DATA_UUID"], "observedRootfsUuid": contract["ROOTFS_UUID"]}
++        with patch.object(convergence.ConvergenceJournal, "for_manager") as journal, \
++                patch.object(graphics_patch, "manifest", return_value={"id": PATCH_ID}):
++            journal.return_value.load.return_value = pending
++            assert invoke()["selected"]["imageId"] == selected["imageId"]
++            manager._selected_runtime_image = None
++            pending["observedDataUuid"] = "different"
++            try:
++                invoke()
++            except graphics_patch.GraphicsPatchError as error:
++                assert error.code == "graphics_patch_image_binding_unavailable"
++            else:
++                raise AssertionError("detached journal data drift accepted")
++
++
++def preserve_image_contract(root):
++    retained = {"imageId": contract["IMAGE_ID"], "derivedTag": "xenoid:retained",
++                "inputSha256": "1" * 64, "bootInputSha256": "2" * 64}
++    calls = []
++    manager = SimpleNamespace(context=SimpleNamespace(project_root=root), lease=SimpleNamespace(volume_name="data"),
++                              cfg=SimpleNamespace(google_services_provider="none"), docker_env=lambda: {},
++                              remote_docker_ssh_cmd=lambda: [],
++                              selected_runtime_image=lambda **kwargs: (_ for _ in ()).throw(AssertionError("desired image lookup")))
++    manager.rootfs_graphics_image_selection = lambda record=None: calls.append(record) or {"selected": retained}
++    with patch.object(backend, "_rootfs_graphics_selected", return_value=True), \
++            patch.object(backend, "run", return_value=SimpleNamespace(returncode=0, stdout="geometry", stderr="")) as run, \
++            patch.object(backend, "parse_storage_result", return_value={"filesystemUuid": contract["DATA_UUID"]}):
++        result = backend.RuntimeManager._run_storage_image_action(manager, "preserve")
++        assert result["ok"] is True and calls == [None, retained]
++        assert run.call_args.args[0][1] == "xenoid:retained"
++        calls.clear()
++        manager.rootfs_graphics_image_selection = lambda record=None: {"selected": retained if record is None else {**retained, "imageId": "sha256:" + "9" * 64}}
++        result = backend.RuntimeManager._run_storage_image_action(manager, "preserve")
++        assert result["ok"] is False and result["error"] == "runtime_image_input_changed"
++
++
++def main():
++    with tempfile.TemporaryDirectory() as temporary:
++        root = Path(temporary)
++        plan_contract(root)
++        storage_contract(root)
++        start_order_contract()
++        interrupted_start_contract()
++        executor_recovery_contract()
++        recovery_binding_contract(root)
++        recovery_heartbeat_contract(root)
++        local_engine_contract(root)
++        disabled_contract(root)
++        compatible_image_contract(root)
++        preserve_image_contract(root)
++    live_contract()
++    print(json.dumps({"ok": True, "checks": ["legacy-plan-unchanged", "patch-plan-pinned", "same-image",
++                                               "storage-before-start", "fresh-guard-before-patch-backup",
++                                               "guard-and-patch-failure-block-start", "running-patch-verify-only",
++                                               "interrupted-publication-resumes-before-guard",
++                                               "explicit-up-recovery-before-storage-observation",
++                                               "recovery-binds-native-journal-and-storage",
++                                               "recovery-keeps-progress-heartbeat",
++                                               "public-live-probes", "local-engine-preflight",
++                                               "disabled-patch-retains-default", "compatible-retained-image-and-journal",
++                                               "preserve-retains-verified-image"]}))
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/src/xenoid/backend.py b/src/xenoid/backend.py
+index a77d00e..5b51ebb 100644
+--- a/src/xenoid/backend.py
++++ b/src/xenoid/backend.py
+@@ -94,7 +94,7 @@ from .storage import (
+     public_storage_state,
+ )
+ from .runtime_image import RuntimeImageBuilder
+-from .graphics import RendererOverlay, renderer_environment, CONTROL as _RENDERER_CONTROL, LIBRARY_OUTPUT as _RENDERER_LIBRARY_OUTPUT, MANIFEST_OUTPUT as _RENDERER_MANIFEST_OUTPUT
++from .graphics import RendererOverlay, RootfsGraphicsOverlay, renderer_environment, CONTROL as _RENDERER_CONTROL, LIBRARY_OUTPUT as _RENDERER_LIBRARY_OUTPUT, MANIFEST_OUTPUT as _RENDERER_MANIFEST_OUTPUT
+ from .cold_profile import apply_boot_command, selected_base_profile, normalize_cold_profile, expected_properties, profile_digest
+ from .protection import SharedProtectionManager
+ from .process import run_bounded
+@@ -107,6 +107,14 @@ _DAEMON_START_TRANSPORT_TIMEOUT_SECONDS = 120.0
+ _ROOTD_PROVISION_TIMEOUT_SECONDS = 30.0
+ _BOOTSTRAP_SEQUENCE_TIMEOUT_SECONDS = 300.0
+ _SOFT_REBOOT_TIMEOUT_SECONDS = 180.0
++
++
++def _rootfs_graphics_selected(manager: Any) -> bool:
++    from . import graphics_patch
++
++    root = getattr(getattr(manager, "context", None), "project_root", None)
++    state_root = getattr(getattr(manager, "context", None), "state_root", None)
++    return root is not None and state_root is not None and graphics_patch.enabled(root, state_root / "graphics-patch")
+ _ROOTD_REMOTE_PATH = "/data/local/tmp/xenoid-rootd"
+ _ROOTD_LEGACY_PATH = "/data/local/tmp/.netd-helper"
+ _ROOTD_RUN_DIRECTORY = "/data/local/tmp/xenoid-rootd-run"
+@@ -2081,8 +2089,12 @@ cat >/dev/null
+         backup_uuid: str = "",
+         expected_rootfs_uuid: str = "",
+     ) -> dict[str, Any]:
++        preserve_graphics_image = action == "preserve" and _rootfs_graphics_selected(self)
+         try:
+-            runtime_image = self.selected_runtime_image()
++            runtime_image = (
++                self.rootfs_graphics_image_selection()["selected"]
++                if preserve_graphics_image else self.selected_runtime_image()
++            )
+         except (GoogleServicesError, InstanceError, OSError, RuntimeError, ValueError) as exc:
+             return {
+                 "ok": False,
+@@ -2161,7 +2173,10 @@ cat >/dev/null
+         except StorageError as exc:
+             return {**result, **exc.as_dict(), "ok": False}
+         try:
+-            verified_runtime = self.selected_runtime_image(refresh=True)
++            verified_runtime = (
++                self.rootfs_graphics_image_selection(runtime_image)["selected"]
++                if preserve_graphics_image else self.selected_runtime_image(refresh=True)
++            )
+         except (GoogleServicesError, InstanceError, OSError, RuntimeError, ValueError) as exc:
+             return {
+                 **result,
+@@ -3206,6 +3221,7 @@ cat >/dev/null
+             self.lease.mac_address,
+             *dns_args,
+             *self.cfg.extra_docker_args,
++            *(["--device=/dev/udmabuf:/dev/udmabuf:rw"] if _rootfs_graphics_selected(self) else []),
+             *self.binder_volume_args(),
+             self.effective_image(),
+             *self._android_boot_command(),
+@@ -3215,7 +3231,10 @@ cat >/dev/null
+         self,
+         args: list[str],
+         timeout: float = 15,
++        user: Optional[str] = None,
+     ) -> dict[str, Any]:
++        if user is not None and re.fullmatch(r"[0-9]+:[0-9]+", user) is None:
++            return {"ok": False, "error": "docker_exec_user_invalid"}
+         if which("docker") is None:
+             return {"ok": False, "error": "docker not found"}
+         deadline = time.monotonic() + max(0.0, timeout)
+@@ -3229,7 +3248,7 @@ cat >/dev/null
+         remaining = deadline - time.monotonic()
+         if remaining <= 0:
+             return {"ok": False, "error": "docker_exec_timeout"}
+-        cmd = [*self.docker_base_cmd(), "exec", container["Id"], *args]
++        cmd = [*self.docker_base_cmd(), "exec", *(["--user", user] if user else []), container["Id"], *args]
+         try:
+             proc = run(cmd, timeout=remaining, env=self.docker_env())
+         except Exception as e:
+@@ -3681,6 +3700,12 @@ cat >/dev/null
+             and config.get("Cmd") == self._android_boot_command()
+             and host_config.get("AutoRemove") is False
+             and host_config.get("Privileged") is True
++            and (not _rootfs_graphics_selected(self) or any(
++                device.get("PathOnHost") == "/dev/udmabuf"
++                and device.get("PathInContainer") == "/dev/udmabuf"
++                and "r" in device.get("CgroupPermissions", "")
++                and "w" in device.get("CgroupPermissions", "")
++                for device in (host_config.get("Devices") or []) if isinstance(device, dict)))
+             and isinstance(restart_policy, dict)
+             and restart_policy.get("Name") == "no"
+             and host_config.get("NetworkMode") == self.lease.network_name
+@@ -5656,6 +5681,217 @@ cat >/dev/null
+             "rootfsUuid": rootfs_uuid,
+         }
+ 
++    def rootfs_graphics_patch_identity(self) -> Optional[str]:
++        from . import graphics_patch
++
++        if not _rootfs_graphics_selected(self):
++            return None
++        if (
++            host_info()["system"] != "Linux"
++            or os.geteuid() != 0
++            or self.should_use_colima()
++            or getattr(self.cfg, "graphics_backend", "angle") != "angle"
++        ):
++            raise graphics_patch.GraphicsPatchError("graphics_patch_engine_unsupported")
++        endpoint = run(
++            [*self.docker_base_cmd(), "context", "inspect", self.effective_docker_context(),
++             "--format", "{{.Endpoints.docker.Host}}"],
++            timeout=15, env=self.docker_env(),
++        )
++        if endpoint.returncode != 0 or endpoint.stdout.strip() != "unix:///var/run/docker.sock":
++            raise graphics_patch.GraphicsPatchError("graphics_patch_engine_unsupported")
++        node = Path("/dev/udmabuf")
++        try:
++            if node.is_symlink() or not stat.S_ISCHR(node.stat().st_mode):
++                raise OSError
++            descriptor = os.open(node, os.O_RDWR | os.O_CLOEXEC)
++            os.close(descriptor)
++        except OSError:
++            raise graphics_patch.GraphicsPatchError("graphics_patch_udmabuf_unavailable") from None
++        return str(graphics_patch.preflight(self.context.project_root)["patchId"])
++
++    def rootfs_graphics_image_selection(
++        self,
++        image_record: Optional[Mapping[str, Any]] = None,
++        *,
++        desired_record: Optional[Mapping[str, Any]] = None,
++    ) -> dict[str, Any]:
++        """Retain the verified current image when only compatible daemon bytes differ."""
++        from . import graphics_patch
++
++        self.ensure_instance_lease()
++        container, error = self._owned_container_record()
++        if container is None and error != "instance container does not exist":
++            raise graphics_patch.GraphicsPatchError("graphics_patch_image_ownership_conflict")
++        volume, _ = self._inspect_docker_object("volume", self.lease.volume_name)
++        state = StorageStateStore(self.context, self.lease).load()
++        if not isinstance(volume, Mapping) or not self._volume_matches_lease(volume) or not isinstance(state, Mapping) or state.get("state") != "committed":
++            raise graphics_patch.GraphicsPatchError("graphics_patch_storage_unavailable")
++        candidate = image_record
++        if candidate is None and container is not None:
++            image, inspected = self._inspect_docker_object("image", str(container.get("Image") or ""))
++            labels = ((image.get("Config") or {}).get("Labels") or {}) if isinstance(image, Mapping) else {}
++            current_input = labels.get(_RUNTIME_INPUT_LABEL)
++            if inspected.returncode != 0 or not isinstance(current_input, str):
++                raise graphics_patch.GraphicsPatchError("graphics_patch_image_binding_unavailable")
++        else:
++            candidate = candidate or self._selected_runtime_image
++            if candidate is None:
++                from .convergence import ConvergenceJournal
++
++                pending = ConvergenceJournal.for_manager(self).load()
++                plan = pending.get("plan") if isinstance(pending, Mapping) else None
++                seed = pending.get("bootSeedTarget") or {} if isinstance(pending, Mapping) else {}
++                if (
++                    not isinstance(plan, Mapping)
++                    or plan.get("rootfsGraphicsPatchId") != graphics_patch.manifest(self.context.project_root)["id"]
++                    or pending.get("regenerationTransactionId") is not None
++                    or (seed.get("dataUuid") or pending.get("observedDataUuid")) != state["filesystemUuid"]
++                    or (seed.get("rootfsUuid") or pending.get("observedRootfsUuid")) != state["rootfsFilesystemUuid"]
++                ):
++                    raise graphics_patch.GraphicsPatchError("graphics_patch_image_binding_unavailable")
++                candidate = {"inputSha256": pending.get("selectedImageInputSha256"),
++                             "bootInputSha256": pending.get("selectedImageBootInputSha256")}
++            current_input = candidate.get("inputSha256") if isinstance(candidate, Mapping) else None
++        if not isinstance(current_input, str) or _SHA256_PATTERN.fullmatch(current_input) is None:
++            raise graphics_patch.GraphicsPatchError("graphics_patch_image_binding_unavailable")
++        if desired_record is None:
++            targets, _records, snapshot = self._observe_artifact_records()
++            if targets or snapshot is None:
++                raise graphics_patch.GraphicsPatchError("graphics_patch_artifacts_unavailable")
++            desired, full_record, failure = self._observe_desired_runtime_image(
++                snapshot, selected_input_sha256=current_input,
++            )
++            if failure is not None:
++                raise graphics_patch.GraphicsPatchError("graphics_patch_image_binding_unavailable")
++        else:
++            desired = desired_record
++            full_record = self._runtime_image_builder().lookup(current_input)
++        if not isinstance(full_record, Mapping) or not isinstance(desired, Mapping):
++            raise graphics_patch.GraphicsPatchError("graphics_patch_image_binding_unavailable")
++        if isinstance(candidate, Mapping) and any(
++            key in candidate and candidate.get(key) != full_record.get(key)
++            for key in ("inputSha256", "bootInputSha256", "imageId", "baseImageId", "derivedTag")
++        ):
++            raise graphics_patch.GraphicsPatchError("graphics_patch_image_binding_changed")
++        if (
++            full_record.get("bootInputSha256") != desired.get("bootInputSha256")
++            or full_record.get("baseImageId") != desired.get("baseImageId")
++            or self._runtime_seed_incompatibility(full_record, desired) is not None
++        ):
++            raise graphics_patch.GraphicsPatchError("graphics_patch_base_inputs_changed")
++        selected = self._select_convergence_image(full_record)
++        if container is not None and container.get("Image") != selected.get("imageId"):
++            raise graphics_patch.GraphicsPatchError("graphics_patch_image_binding_changed")
++        directory = Path(str(volume.get("Mountpoint") or ""))
++        marker = directory / "xenoid-rootfs.img.sha256"
++        if not directory.is_absolute() or graphics_patch._read(marker, 256).decode().strip() != selected["imageId"]:
++            raise graphics_patch.GraphicsPatchError("graphics_patch_base_image_mismatch")
++        return {"selected": selected, "desired": dict(desired)}
++
++    def resume_rootfs_graphics_patch(
++        self, *, journal_state: Optional[Mapping[str, Any]] = None,
++        regeneration_capability: Any = None,
++    ) -> dict[str, Any]:
++        """Recover an existing publication before storage observation needs its path."""
++        from . import graphics_patch
++
++        try:
++            if not graphics_patch.pending(self.context.project_root, self.context.state_root / "graphics-patch"):
++                return {"ok": True, "resumed": False}
++            regeneration = RegenerationJournal(self.context).load()
++            transaction = (regeneration_capability.get("transactionId")
++                           if isinstance(regeneration_capability, Mapping)
++                           else getattr(regeneration_capability, "transaction_id", None))
++            if regeneration_capability is not None and (
++                not isinstance(transaction, str) or re.fullmatch(r"[0-9a-f]{32}", transaction) is None
++            ):
++                return {"ok": False, "error": "device_regeneration_state_invalid"}
++            if regeneration is not None or transaction is not None:
++                if regeneration is None or regeneration.get("transactionId") != transaction:
++                    return {"ok": False, "error": "device_regeneration_state_invalid"}
++            container, error = self._owned_container_record()
++            if container is None and error != "instance container does not exist":
++                return {"ok": False, "error": "graphics_patch_image_ownership_conflict"}
++            if container is not None and (container.get("State") or {}).get("Running") is True:
++                return {"ok": False, "error": "graphics_patch_runtime_running"}
++            state = StorageStateStore(self.context, self.lease).load()
++            volume, _ = self._inspect_docker_object("volume", self.lease.volume_name)
++            if (not isinstance(state, Mapping) or state.get("state") != "committed"
++                    or not isinstance(volume, Mapping) or not self._volume_matches_lease(volume)):
++                return {"ok": False, "error": "graphics_patch_storage_unavailable"}
++            data = self._inspect_volume_image(volume)
++            if data.get("ok") is not True or data.get("filesystemUuid") != state["filesystemUuid"]:
++                return {"ok": False, "error": "graphics_patch_storage_unavailable"}
++            selection = self.rootfs_graphics_image_selection()
++            if journal_state is not None:
++                plan = journal_state.get("plan") or {}
++                seed = journal_state.get("bootSeedTarget") or {}
++                expected_ids = {journal_state.get(key) for key in
++                                ("oldContainerId", "seedContainerId", "newContainerId")} - {None}
++                if (plan.get("rootfsGraphicsPatchId") != self.rootfs_graphics_patch_identity()
++                        or container is not None and container.get("Id") not in expected_ids
++                        or journal_state.get("selectedImageInputSha256") != selection["selected"]["inputSha256"]
++                        or journal_state.get("selectedImageBootInputSha256") != selection["selected"]["bootInputSha256"]
++                        or (seed.get("dataUuid") or journal_state.get("observedDataUuid")) != state["filesystemUuid"]
++                        or (seed.get("rootfsUuid") or journal_state.get("observedRootfsUuid")) != state["rootfsFilesystemUuid"]):
++                    return {"ok": False, "error": "graphics_patch_convergence_binding_mismatch"}
++            return self._rootfs_graphics_patch("resume", selection=selection)
++        except (graphics_patch.GraphicsPatchError, IdentityError, StorageError, InstanceError) as error:
++            return {"ok": False, "error": error.code}
++        except (KeyError, OSError, RuntimeError, ValueError, TypeError):
++            return {"ok": False, "error": "graphics_patch_observation_failed"}
++
++    def _rootfs_graphics_patch(
++        self, action: str = "verify", *, selection: Optional[Mapping[str, Any]] = None,
++    ) -> dict[str, Any]:
++        """Bind an optional offline graphics patch to this lease's stored rootfs."""
++        from . import graphics_patch
++
++        try:
++            if action == "resume" and not graphics_patch.pending(
++                self.context.project_root, self.context.state_root / "graphics-patch"
++            ):
++                return {"ok": True, "resumed": False}
++            patch_id = self.rootfs_graphics_patch_identity()
++            if patch_id is None:
++                return {"ok": True, "selected": False}
++            volume, _ = self._inspect_docker_object("volume", self.lease.volume_name)
++            state = StorageStateStore(self.context, self.lease).load()
++            if (
++                not isinstance(volume, Mapping)
++                or not self._volume_matches_lease(volume)
++                or not isinstance(state, Mapping)
++                or state.get("state") != "committed"
++            ):
++                return {"ok": False, "selected": True, "error": "graphics_patch_storage_unavailable"}
++            mountpoint = volume.get("Mountpoint")
++            if not isinstance(mountpoint, str) or not mountpoint.startswith("/"):
++                return {"ok": False, "selected": True, "error": "graphics_patch_storage_unavailable"}
++            directory = Path(mountpoint)
++            base_image = (directory / "xenoid-rootfs.img.sha256").read_text().strip()
++            selected = selection or self.rootfs_graphics_image_selection()
++            expected = selected["selected"]["imageId"]
++            if base_image != expected:
++                return {"ok": False, "selected": True, "error": "graphics_patch_base_image_mismatch"}
++            if action in {"apply", "resume"}:
++                container, _ = self._owned_container_record()
++                if container is not None and (container.get("State") or {}).get("Running") is True:
++                    return {"ok": False, "selected": True, "error": "graphics_patch_runtime_running"}
++            operation = {"apply": graphics_patch.apply, "resume": graphics_patch.apply,
++                         "verify": graphics_patch.verify}[action]
++            return operation(
++                self.context.project_root,
++                directory / ROOTFS_IMAGE_NAME,
++                base_image,
++                state["rootfsFilesystemUuid"],
++                self.context.state_root / "graphics-patch",
++            )
++        except graphics_patch.GraphicsPatchError as error:
++            return {"ok": False, "selected": True, "error": error.code}
++        except (KeyError, OSError, RuntimeError, ValueError, TypeError):
++            return {"ok": False, "selected": True, "error": "graphics_patch_observation_failed"}
++
+     def create_owned_container(
+         self,
+         image_record: Optional[Mapping[str, Any]] = None,
+@@ -5850,6 +6086,7 @@ cat >/dev/null
+     ) -> dict[str, Any]:
+         """Start one already-created container and establish bounded transports."""
+         self.ensure_instance_lease()
++        graphics_selected = _rootfs_graphics_selected(self)
+         container, error = self._owned_container_record()
+         if container is None:
+             return {
+@@ -5949,10 +6186,29 @@ cat >/dev/null
+             "containerId": container_id,
+             "alreadyRunning": running,
+         }
++        if graphics_selected and running:
++            patch = self._rootfs_graphics_patch()
++            if patch.get("ok") is not True:
++                return patch
++        if graphics_selected and not running:
++            # An interrupted graphics publication can leave the original at
++            # its backup path. Its owner must recover it before guard access.
++            patch = self._rootfs_graphics_patch("resume")
++            if patch.get("ok") is not True:
++                return patch
+         isolation = self._qa_host_vm_isolation(container_id)
+         result["hostMemoryIsolation"] = isolation
+         if isolation.get("ok") is not True:
+             return {**result, "ok": False, "error": isolation.get("error", "qa_host_vm_isolation_failed")}
++        if graphics_selected and not running:
++            # Normalize the original rootfs through the existing host guard
++            # before the graphics transaction captures its rollback image.
++            patch = self._rootfs_graphics_patch("apply")
++            if patch.get("ok") is not True:
++                return patch
++            patch = self._rootfs_graphics_patch()
++            if patch.get("ok") is not True:
++                return patch
+         if not running:
+             quarantine = self.proxy_bootstrap_quarantine()
+             result["proxyQuarantine"] = quarantine
+@@ -7654,6 +7910,7 @@ cat >/dev/null
+         desired_image, _selected_image, _image_error = (
+             self._observe_desired_runtime_image(artifact_snapshot)
+         )
++        patch_id = self.rootfs_graphics_patch_identity()
+         return {
+             "artifactTargets": artifact_targets,
+             "artifactRecords": artifact_records,
+@@ -7667,12 +7924,14 @@ cat >/dev/null
+                 if isinstance(desired_image, Mapping)
+                 else None
+             ),
++            **({"rootfsGraphicsPatchId": patch_id} if patch_id is not None else {}),
+         }
+ 
+ 
+     def observe_convergence(self, skip_build: bool = False) -> dict[str, Any]:
+         """Return the single read-only snapshot consumed by the planner."""
+         self.ensure_instance_lease()
++        patch_id = self.rootfs_graphics_patch_identity()
+         artifact_targets, artifact_records, artifact_snapshot = (
+             self._observe_artifact_records()
+         )
+@@ -7765,6 +8024,18 @@ cat >/dev/null
+         volume_matches = (
+             None if volume is None else bool(volume and self._volume_matches_lease(volume))
+         )
++        graphics_image_compatible = False
++        patch = None
++        if patch_id is not None:
++            selection = None
++            if container is not None and not artifact_targets:
++                try:
++                    selection = self.rootfs_graphics_image_selection(selected_image, desired_record=desired_image)
++                    selected_image = selection["selected"]
++                    graphics_image_compatible = True
++                except (InstanceError, OSError, RuntimeError, ValueError, TypeError) as exc:
++                    image_error = str(getattr(exc, "code", "graphics_patch_image_binding_unavailable"))
++            patch = self._rootfs_graphics_patch(selection=selection) if selection is not None or container is None else {"ok": False}
+         identity = self.device_identity_status()
+         identity_state = (
+             "unknown"
+@@ -8035,6 +8306,7 @@ cat >/dev/null
+         )
+         return {
+             "schema": "dev.xenoid.convergence-observation/v1",
++            **({"rootfsGraphicsPatchId": patch_id} if patch_id is not None else {}),
+             "instanceId": self.context.instance_id,
+             "controlPlane": {
+                 "ready": control_plane_ready,
+@@ -8065,6 +8337,10 @@ cat >/dev/null
+                 "state": state,
+                 "containerId": container_id,
+                 "imageId": image_id,
++                **({"rootfsGraphicsPatchMatches": patch.get("ok") is True}
++                   if patch is not None else {}),
++                **({"rootfsGraphicsImageCompatible": graphics_image_compatible}
++                   if patch_id is not None else {}),
+                 "startedAt": started_at,
+                 "ownershipValid": ownership_valid,
+                 "integrationIdentityValid": integration_valid,
+@@ -12581,7 +12857,8 @@ cat >/dev/null
+             return {"ok": False, "error": "graphics_runtime_unavailable"}
+         if artifact_records is None:
+             _, artifact_records, _ = self._observe_artifact_records()
+-        result = RendererOverlay(self).observe(artifact_records)
++        result = (RootfsGraphicsOverlay(self).observe() if self.rootfs_graphics_patch_identity() is not None
++                  else RendererOverlay(self).observe(artifact_records))
+         epoch = {"containerId": container.get("Id"), "initPid": state.get("Pid"), "startedAt": state.get("StartedAt")}
+         process = self.docker_exec(["cat", "/proc/1/stat"], timeout=10)
+         try:
+@@ -12594,10 +12871,14 @@ cat >/dev/null
+         return {**result, "runtime": epoch}
+ 
+     def reconcile_graphics(self, artifact_records: Any, expected_container_id: Optional[str] = None) -> dict[str, Any]:
++        if self.rootfs_graphics_patch_identity() is not None:
++            return RootfsGraphicsOverlay(self).observe()
+         return RendererOverlay(self).converge(artifact_records, expected_container_id)
+ 
+     def _stage_renderer(self, artifact_records: Any) -> dict[str, Any]:
+         """Import immutable artifact bytes into a private root-owned directory."""
++        if self.rootfs_graphics_patch_identity() is not None:
++            return RootfsGraphicsOverlay(self).observe()
+         overlay = RendererOverlay(self)
+         try:
+             output, descriptor = overlay._artifacts(artifact_records)
+diff --git a/src/xenoid/convergence.py b/src/xenoid/convergence.py
+index 2006e9f..98a826d 100644
+--- a/src/xenoid/convergence.py
++++ b/src/xenoid/convergence.py
+@@ -426,6 +426,7 @@ class ConvergencePlan:
+     desired_image_input_sha256: str | None = None
+     desired_image_boot_input_sha256: str | None = None
+     selected_image_record: Mapping[str, Any] | None = None
++    rootfs_graphics_patch_id: str | None = None
+     runtime_action: str = "reuse"
+     boot_seed_action: str = "none"
+     recreate_reasons: tuple[str, ...] = ()
+@@ -466,6 +467,7 @@ class ConvergencePlan:
+         _validate_action(self.image_action, _IMAGE_ACTIONS)
+         _require_sha256(self.desired_image_input_sha256, nullable=True)
+         _require_sha256(self.desired_image_boot_input_sha256, nullable=True)
++        _require_sha256(self.rootfs_graphics_patch_id, nullable=True)
+         _validate_action(self.runtime_action, _RUNTIME_ACTIONS)
+         _validate_action(self.boot_seed_action, _BOOT_SEED_ACTIONS)
+         reasons: list[str] = []
+@@ -501,7 +503,7 @@ class ConvergencePlan:
+         object.__setattr__(self, "plan_digest", calculated)
+ 
+     def _payload(self) -> dict[str, Any]:
+-        return {
++        result = {
+             "schema": PLAN_SCHEMA,
+             "resolution": self.resolution,
+             "artifactTargets": list(self.artifact_targets),
+@@ -525,6 +527,9 @@ class ConvergencePlan:
+             "protectionAction": self.protection_action,
+             "acceptanceChecks": list(self.acceptance_checks),
+         }
++        if self.rootfs_graphics_patch_id is not None:
++            result["rootfsGraphicsPatchId"] = self.rootfs_graphics_patch_id
++        return result
+ 
+     def to_dict(self) -> dict[str, Any]:
+         return self._payload() | {"planDigest": self.plan_digest}
+@@ -533,7 +538,9 @@ class ConvergencePlan:
+ 
+     @classmethod
+     def from_dict(cls, raw: Mapping[str, Any]) -> "ConvergencePlan":
+-        if not isinstance(raw, Mapping) or set(raw) != _PLAN_KEYS:
++        if not isinstance(raw, Mapping) or set(raw) not in (
++            _PLAN_KEYS, _PLAN_KEYS | {"rootfsGraphicsPatchId"}
++        ):
+             raise ConvergenceError("convergence_plan_invalid")
+         return cls(
+             resolution=raw["resolution"],
+@@ -543,6 +550,7 @@ class ConvergencePlan:
+             desired_image_input_sha256=raw["desiredImageInputSha256"],
+             desired_image_boot_input_sha256=raw["desiredImageBootInputSha256"],
+             selected_image_record=raw["selectedImageRecord"],
++            rootfs_graphics_patch_id=raw.get("rootfsGraphicsPatchId"),
+             runtime_action=raw["runtimeAction"],
+             boot_seed_action=raw["bootSeedAction"],
+             recreate_reasons=tuple(raw["recreateReasons"]),
+@@ -1137,6 +1145,8 @@ class ConvergencePlanner:
+         selected_record = observation.get("selectedImageRecord")
+         if selected_record is not None:
+             selected_record = _sanitize_selected_image_record(selected_record)
++        patch_id = observation.get("rootfsGraphicsPatchId")
++        _require_sha256(patch_id, nullable=True)
+ 
+         recreate_reasons: list[str] = []
+         runtime_input_mismatch = False
+@@ -1166,6 +1176,15 @@ class ConvergencePlanner:
+             current_boot = runtime.get("imageBootInputSha256")
+             if current_boot is not None:
+                 _require_sha256(current_boot)
++            if patch_id is not None and resolution == "complete" and (
++                current_boot != desired_boot
++                or not isinstance(selected_record, Mapping)
++                or selected_record.get("imageId") != runtime.get("imageId")
++                or selected_record.get("inputSha256") != current_input
++                or selected_record.get("bootInputSha256") != current_boot
++                or runtime.get("rootfsGraphicsImageCompatible") is not True
++            ):
++                raise ConvergenceError("graphics_patch_base_inputs_changed")
+             if desired_boot is not None and current_boot is not None and desired_boot != current_boot:
+                 recreate_reasons.append("runtime_boot_image_mismatch")
+             if recreate_reasons:
+@@ -1174,6 +1193,9 @@ class ConvergencePlanner:
+                 runtime_action = "start"
+             else:
+                 runtime_action = "reuse"
++            if patch_id is not None and runtime.get("rootfsGraphicsPatchMatches") is not True:
++                recreate_reasons.append("rootfs_graphics_patch_required")
++                runtime_action = "recreate"
+ 
+         daemon_state, _ = _component_state(components, "daemon")
+         if daemon_state == "incompatible":
+@@ -1199,11 +1221,15 @@ class ConvergencePlanner:
+             and desired_boot is not None
+             and current_boot is not None
+             and desired_boot == current_boot
+-            and not recreate_reasons
++            and (not recreate_reasons or patch_id is not None
++                 and runtime.get("rootfsGraphicsImageCompatible") is True
++                 and set(recreate_reasons) <= {"runtime_create_spec_mismatch", "rootfs_graphics_patch_required"})
+             and all(runtime.get(flag) is True for flag in (
+                 "ownershipValid", "integrationIdentityValid", "storageValid",
+-                "createSpecMatches", "networkMatches", "volumeMatches",
++                "networkMatches", "volumeMatches",
+             ))
++            and (runtime.get("createSpecMatches") is True or patch_id is not None
++                 and runtime.get("rootfsGraphicsImageCompatible") is True)
+         )
+         if runtime_input_mismatch and runtime_state == "stopped" and not cold_boot_compatible:
+             recreate_reasons.append("runtime_image_input_mismatch")
+@@ -1324,6 +1350,10 @@ class ConvergencePlanner:
+             if runtime_action in {"create", "recreate"} or boot_seed_action == "initialize_replace"
+             else "reuse-selected"
+         )
++        if patch_id is not None and runtime_state != "absent" and resolution == "complete":
++            # The selected image was matched above. Graphics are installed in
++            # the existing rootfs, so this replacement must reuse that image.
++            image_action = "reuse-selected"
+         if resolution == "complete" and (
+             desired_input is None or desired_boot is None
+         ):
+@@ -1397,6 +1427,7 @@ class ConvergencePlanner:
+             desired_image_input_sha256=desired_input,
+             desired_image_boot_input_sha256=desired_boot,
+             selected_image_record=selected_record,
++            rootfs_graphics_patch_id=patch_id,
+             runtime_action=runtime_action,
+             boot_seed_action=boot_seed_action,
+             recreate_reasons=tuple(recreate_reasons),
+@@ -1439,6 +1470,8 @@ class ConvergencePlanner:
+             _require_sha256(desired_input)
+         if desired_boot is not None:
+             _require_sha256(desired_boot)
++        patch_id = observation.get("rootfsGraphicsPatchId")
++        _require_sha256(patch_id, nullable=True)
+         return _digest(
+             {
+                 "artifactTargets": list(artifact_targets),
+@@ -1448,6 +1481,7 @@ class ConvergencePlanner:
+                 ],
+                 "desiredImageInputSha256": desired_input,
+                 "desiredImageBootInputSha256": desired_boot,
++                **({"rootfsGraphicsPatchId": patch_id} if patch_id is not None else {}),
+             }
+         )
+ 
+@@ -1665,6 +1699,22 @@ class ConvergenceExecutor:
+         resumed = retained is not None
+         result_context["resumed"] = resumed
+         with reporter.heartbeat(initial_phase, command_started, initial_phase):
++            if not dry_run:
++                if retained is not None:
++                    self._validate_regeneration_capability(retained, regeneration_capability)
++                else:
++                    _regeneration_transaction_id(regeneration_capability)
++                recover_graphics = getattr(self.manager, "resume_rootfs_graphics_patch", None)
++                if callable(recover_graphics):
++                    recovered = _call_supported(
++                        recover_graphics, journal_state=retained,
++                        regeneration_capability=regeneration_capability,
++                    )
++                    if not isinstance(recovered, Mapping) or recovered.get("ok") is not True:
++                        raise ConvergenceError(
++                            _safe_code(recovered.get("error") if isinstance(recovered, Mapping) else None,
++                                       "graphics_patch_recovery_failed"), phase=initial_phase,
++                        )
+             current_observation = self._observe(skip_build=skip_build)
+             if retained is not None and dry_run:
+                 # Dry-run is strictly read-only: validate the retained journal
+@@ -3322,6 +3372,8 @@ def _input_identity_digest(plan: ConvergencePlan) -> str:
+             "artifactRecords": [_thaw(record) for record in plan.artifact_records],
+             "desiredImageInputSha256": plan.desired_image_input_sha256,
+             "desiredImageBootInputSha256": plan.desired_image_boot_input_sha256,
++            **({"rootfsGraphicsPatchId": plan.rootfs_graphics_patch_id}
++               if plan.rootfs_graphics_patch_id is not None else {}),
+         }
+     )
+ 
+diff --git a/src/xenoid/graphics.py b/src/xenoid/graphics.py
+index 28c6c01..f7e3d32 100644
+--- a/src/xenoid/graphics.py
++++ b/src/xenoid/graphics.py
+@@ -26,6 +26,89 @@ RECORD_SCHEMA = "dev.xenoid.renderer-binding/v1"
+ _SHA = re.compile(r"^[0-9a-f]{64}$")
+ 
+ 
++class RootfsGraphicsOverlay:
++    """Observe a pinned graphics patch through ordinary Android loader probes."""
++
++    def __init__(self, manager: Any) -> None:
++        self.manager = manager
++
++    def observe(self) -> dict[str, Any]:
++        from . import graphics_patch
++
++        proof = self.manager._rootfs_graphics_patch()
++        if proof.get("ok") is not True:
++            return proof
++        descriptor = graphics_patch.manifest(self.manager.context.project_root)
++        paths = {item["path"] for item in descriptor["files"]}
++        required = {"system/bin/xenoid-graphics-probe", "system/bin/xenoid-vulkan-probe"}
++        if not required <= paths:
++            return {"ok": False, "error": "graphics_patch_probe_missing"}
++        initial, _ = self.manager._owned_container_record()
++        if initial is None or (initial.get("State") or {}).get("Running") is not True:
++            return {"ok": False, "error": "graphics_patch_runtime_unavailable"}
++        gl = self.manager.docker_exec(
++            ["/system/bin/xenoid-graphics-probe", "4"], timeout=90, user="2000:2000"
++        )
++        vk = self.manager.docker_exec(
++            ["/system/bin/xenoid-vulkan-probe", "/system/lib64/libvulkan.so"],
++            timeout=120, user="2000:2000",
++        )
++        try:
++            rows = [json.loads(line) for line in gl.get("stdout", "").splitlines() if line.strip()]
++            identity = [row for row in rows if row.get("event") == "gl_identity"]
++            process = [row for row in rows if row.get("event") == "process_identity"]
++            summary = [row for row in rows if row.get("schema") == "dev.xenoid.graphics-capabilities/v1"]
++            if len(identity) != 1 or len(process) != 1 or len(summary) != 1:
++                raise ValueError
++            identity, process, summary = identity[0], process[0], summary[0]
++            gles_passed = (
++                gl.get("ok") is True
++                and all(type(process.get(key)) is int and process[key] == 2000 for key in ("uid", "euid"))
++                and identity.get("major") == 3 and identity.get("minor") == 2
++                and type(summary.get("completed_iterations")) is int and summary["completed_iterations"] >= 4
++                and all(summary.get(key) is True for key in (
++                    "passed", "real_es32_context", "essl320_geometry_and_tessellation",
++                    "native_fence_export_import_wait_readback", "no_fd_growth",
++                ))
++            )
++            vulkan = json.loads(vk.get("stdout", ""))
++            devices = vulkan.get("devices")
++            if not isinstance(devices, list) or len(devices) != 1 or not isinstance(devices[0], dict):
++                raise ValueError
++            transfer = devices[0].get("command_buffer_fence_readback") or {}
++            vulkan_passed = (
++                vk.get("ok") is True and vulkan.get("schema") == "dev.xenoid.vulkan-capabilities/v1"
++                and vulkan.get("status") == "PASS"
++                and vulkan.get("driver_path") == "/system/lib64/libvulkan.so"
++                and all(type(vulkan.get(key)) is int and vulkan[key] == 2000 for key in ("uid", "euid"))
++                and transfer.get("status") == "PASS" and transfer.get("verified_words") == 1024
++                and transfer.get("mismatches") == 0
++                and transfer.get("fence_unsignaled_signaled_reset_reuse_verified") is True
++            )
++            current, _ = self.manager._owned_container_record()
++            stable = (
++                current is not None and current.get("Id") == initial.get("Id")
++                and current.get("Image") == initial.get("Image")
++                and all((current.get("State") or {}).get(key) == (initial.get("State") or {}).get(key)
++                        for key in ("Running", "Pid", "StartedAt"))
++            )
++            passed = gles_passed and vulkan_passed and stable
++            return {
++                "ok": passed, "backend": "mesa-rootfs", "patchId": descriptor["id"],
++                "baseImageId": initial.get("Image"),
++                "reportedLabel": identity.get("renderer"), "vendor": identity.get("vendor"),
++                "renderer": identity.get("renderer"), "version": identity.get("version"),
++                "gles32": gles_passed, "nativeFence": gles_passed,
++                "softwareRenderer": True, "hardwareAcceleration": False,
++                "vulkan": {"ok": vulkan_passed, "deviceName": devices[0].get("device_name")},
++                "rootfsPatchVerified": True, "runtimeEpochUnchanged": stable,
++                "fullConformanceTested": False,
++                **({} if passed else {"error": "graphics_patch_live_probe_failed"}),
++            }
++        except (AttributeError, KeyError, TypeError, ValueError):
++            return {"ok": False, "error": "graphics_patch_live_probe_invalid"}
++
++
+ def renderer_environment(cfg: Any) -> dict[str, str]:
+     # Rollback still uses a valid candidate object to prove which mount we own.
+     return {"XENOID_GLES_RENDERER": getattr(cfg, "graphics_renderer", "Mali-G78") or "Mali-G78"}
+diff --git a/src/xenoid/graphics_patch.py b/src/xenoid/graphics_patch.py
+new file mode 100644
+index 0000000..4279605
+--- /dev/null
++++ b/src/xenoid/graphics_patch.py
+@@ -0,0 +1,622 @@
++"""Apply an immutable graphics payload to a stopped instance's root filesystem."""
++
++from __future__ import annotations
++
++from contextlib import contextmanager
++import fcntl
++import hashlib
++import json
++import os
++from pathlib import Path
++import re
++import stat
++import subprocess
++import tempfile
++from typing import Any
++
++
++SCHEMA = "dev.xenoid.rootfs-graphics-patch/v1"
++STATE_SCHEMA = "dev.xenoid.rootfs-graphics-state/v1"
++DISABLED_SCHEMA = "dev.xenoid.rootfs-graphics-disabled/v1"
++SHA = re.compile(r"[0-9a-f]{64}")
++IMAGE = re.compile(r"sha256:[0-9a-f]{64}")
++UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
++LIBRARIES = {
++    "vendor/lib64/egl/" + name for name in
++    ("libEGL_mesa.so", "libGLESv1_CM_mesa.so", "libGLESv2_mesa.so")
++} | {
++    "vendor/lib64/" + name for name in
++    ("libgallium_dri.so", "libdrm.so", "libLLVM.so", "libc++_shared.so")
++} | {"vendor/lib64/hw/" + name for name in ("vulkan.lvp.so", "gralloc.redroid.so", "gralloc.raven.so")}
++PROGRAMS = {"vendor/bin/gpu_config.sh", "system/bin/xenoid-mesa-device-permissions"} | {
++    "system/bin/xenoid-" + name for name in
++    ("graphics-probe", "vulkan-probe", "vulkan-stage-readback-probe", "vulkan-sync-fd-probe",
++     "vulkan-ahb-image-probe", "vulkan-msaa8-probe", "vulkan-etc2-sampling-probe",
++     "vulkan-astc-sampling-probe", "vulkan-etc2-mip-probe")
++}
++TARGETS = LIBRARIES | PROGRAMS | {"system/etc/init/xenoid-mesa-device.rc"}
++# Read old transaction records so the original 22-file deployment remains
++# recoverable. New manifests must cover the app-visible Bluejay allocator too.
++LEGACY_TARGETS = frozenset(TARGETS)
++TARGETS = TARGETS | {"vendor/lib64/hw/gralloc.bluejay.so"}
++RECEIPT = "graphics-patch.json"
++JOURNAL = "graphics-patch-journal.json"
++DISABLED = "graphics-patch-disabled.json"
++
++
++class GraphicsPatchError(RuntimeError):
++    def __init__(self, code: str):
++        self.code = code
++        super().__init__(code)
++
++
++def require(ok: bool, code: str) -> None:
++    if not ok:
++        raise GraphicsPatchError("graphics_patch_" + code)
++
++
++def canonical(value: Any) -> bytes:
++    return (json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
++                       allow_nan=False) + "\n").encode("ascii")
++
++
++def _decode(raw: bytes) -> dict[str, Any]:
++    def unique(pairs):
++        result = {}
++        for key, value in pairs:
++            require(key not in result, "duplicate_key")
++            result[key] = value
++        return result
++    try:
++        value = json.loads(raw, object_pairs_hook=unique)
++    except (ValueError, UnicodeError):
++        raise GraphicsPatchError("graphics_patch_json_invalid") from None
++    require(isinstance(value, dict), "json_invalid")
++    return value
++
++
++def _parents(path: Path) -> None:
++    require(path.is_absolute(), "path_invalid")
++    for parent in reversed(path.parents):
++        info = parent.lstat()
++        require(stat.S_ISDIR(info.st_mode) and info.st_uid == 0
++                and (not info.st_mode & 0o022 or info.st_mode & stat.S_ISVTX),
++                "parent_untrusted")
++
++
++def _regular(path: Path, maximum: int | None = None) -> os.stat_result:
++    _parents(path)
++    info = path.lstat()
++    require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and info.st_nlink == 1
++            and not info.st_mode & 0o022 and (maximum is None or info.st_size <= maximum),
++            "file_untrusted")
++    return info
++
++
++def _read(path: Path, maximum: int) -> bytes:
++    before = _regular(path, maximum)
++    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
++    with os.fdopen(descriptor, "rb") as stream:
++        opened = os.fstat(stream.fileno())
++        raw = stream.read(maximum + 1)
++        after = os.fstat(stream.fileno())
++    require(_identity(before) == _identity(opened) == _identity(after)
++            and before.st_size == after.st_size == len(raw) <= maximum
++            and before.st_mtime_ns == after.st_mtime_ns, "file_changed")
++    return raw
++
++
++def _identity(info: os.stat_result) -> dict[str, int]:
++    return {"device": info.st_dev, "inode": info.st_ino, "bytes": info.st_size}
++
++
++def _sha(path: Path) -> str:
++    before = _regular(path)
++    digest = hashlib.sha256()
++    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as stream:
++        require(_identity(os.fstat(stream.fileno())) == _identity(before), "file_changed")
++        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
++            digest.update(chunk)
++        after = os.fstat(stream.fileno())
++    require(_identity(before) == _identity(after) and before.st_mtime_ns == after.st_mtime_ns,
++            "file_changed")
++    return digest.hexdigest()
++
++
++def selected(root: Path) -> bool:
++    return os.path.lexists(Path(root) / "data/graphics/rootfs-patch.json")
++
++
++def _disabled(state: Path) -> dict[str, Any] | None:
++    path = state / DISABLED
++    if not os.path.lexists(path):
++        return None
++    _directory(state)
++    require(stat.S_IMODE(_regular(path).st_mode) == 0o600, "disable_marker_untrusted")
++    value = _decode(_read(path, 4096))
++    require(set(value) == {"schema", "enabled", "patchId"} and value["schema"] == DISABLED_SCHEMA
++            and value["enabled"] is False and isinstance(value["patchId"], str)
++            and SHA.fullmatch(value["patchId"]) is not None, "disable_marker_invalid")
++    return value
++
++
++def enabled(root: Path, state_path: Path) -> bool:
++    """Read the per-device choice without creating state for new devices."""
++    if not selected(Path(root)):
++        return False
++    state = Path(state_path)
++    if os.path.lexists(state):
++        _directory(state)
++    return _disabled(state) is None
++
++
++def _clear_disabled(state: Path) -> bool:
++    if _disabled(state) is None:
++        return False
++    (state / DISABLED).unlink()
++    _sync_directory(state)
++    return True
++
++
++def enable(root: Path, state_path: Path) -> dict[str, Any]:
++    """Explicitly re-enable a verified payload for this device's next startup."""
++    require(os.geteuid() == 0, "root_required")
++    result = preflight(Path(root))
++    if not result["selected"]:
++        return {**result, "enabled": False, "changed": False}
++    with _lock(Path(state_path), write=True):
++        changed = _clear_disabled(Path(state_path))
++    return {**result, "enabled": True, "changed": changed}
++
++
++def _validate_files(rows: Any, *, allow_legacy: bool = False) -> None:
++    require(isinstance(rows, list)
++            and all(isinstance(row, dict) for row in rows), "manifest_files")
++    paths = [row.get("path") for row in rows]
++    require(paths == sorted(TARGETS) or allow_legacy and paths == sorted(LEGACY_TARGETS),
++            "manifest_files")
++    for row in rows:
++        require(set(row) == {"path", "sha256", "bytes", "mode", "beforeSha256"}
++                and isinstance(row["sha256"], str) and SHA.fullmatch(row["sha256"]) is not None
++                and type(row["bytes"]) is int and 0 < row["bytes"] <= 128 * 1024 * 1024
++                and row["mode"] == ("0755" if row["path"] in PROGRAMS else "0644"),
++                "manifest_file")
++        previous = row["beforeSha256"]
++        require(isinstance(previous, list) and 0 < len(previous) <= 128
++                and all(value is None or isinstance(value, str) and SHA.fullmatch(value)
++                        for value in previous) and len(set(previous)) == len(previous),
++                "manifest_baseline")
++
++
++def manifest(root: Path) -> dict[str, Any]:
++    raw = _read(Path(root) / "data/graphics/rootfs-patch.json", 65536)
++    try:
++        document = _decode(raw)
++        require(isinstance(document, dict) and set(document) == {"schema", "id", "baseImageIds", "files"}
++                and document["schema"] == SCHEMA and isinstance(document["id"], str)
++                and SHA.fullmatch(document["id"]) is not None, "manifest_invalid")
++        body = {key: value for key, value in document.items() if key != "id"}
++        require(hashlib.sha256(canonical(body)).hexdigest() == document["id"], "manifest_digest")
++        images = document["baseImageIds"]
++        require(isinstance(images, list) and len(images) <= 128 and len(set(images)) == len(images)
++                and all(isinstance(value, str) and IMAGE.fullmatch(value) for value in images),
++                "manifest_images")
++        _validate_files(document["files"])
++    except (ValueError, TypeError, KeyError, AttributeError):
++        raise GraphicsPatchError("graphics_patch_manifest_invalid") from None
++    return document
++
++
++def _run(arguments: list[str], timeout: int = 60, accepted: tuple[int, ...] = (0,)) -> bytes:
++    result = subprocess.run(arguments, capture_output=True, timeout=timeout, check=False)
++    require(result.returncode in accepted, "command_failed")
++    return result.stdout
++
++
++def _uuid(path: Path) -> str:
++    value = _run(["blkid", "-p", "-s", "UUID", "-o", "value", str(path)]).decode().strip().lower()
++    require(UUID.fullmatch(value) is not None, "uuid_unavailable")
++    return value
++
++
++def _not_attached(path: Path) -> None:
++    for backing in Path("/sys/block").glob("loop*/loop/backing_file"):
++        value = backing.read_text().strip()
++        if value:
++            require(Path("/" + value.lstrip("/")).resolve() != path, "rootfs_attached")
++
++
++def _directory(path: Path, create: bool = False) -> None:
++    _parents(path)
++    if create and not path.exists():
++        path.mkdir(mode=0o700)
++    info = path.lstat()
++    require(stat.S_ISDIR(info.st_mode) and info.st_uid == 0
++            and stat.S_IMODE(info.st_mode) == 0o700, "state_untrusted")
++
++
++def _sync_directory(path: Path) -> None:
++    descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
++    try:
++        os.fsync(descriptor)
++    finally:
++        os.close(descriptor)
++
++
++def _write(path: Path, value: Any) -> None:
++    descriptor, temporary = tempfile.mkstemp(prefix=".graphics-state-", dir=path.parent)
++    try:
++        with os.fdopen(descriptor, "wb") as stream:
++            os.fchmod(stream.fileno(), 0o600)
++            stream.write(canonical(value))
++            stream.flush()
++            os.fsync(stream.fileno())
++        os.replace(temporary, path)
++        _sync_directory(path.parent)
++    finally:
++        if os.path.exists(temporary):
++            os.unlink(temporary)
++
++
++@contextmanager
++def _lock(state: Path, write: bool):
++    _directory(state, create=write)
++    path = state / "graphics-patch.lock"
++    flags = os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
++    if write:
++        flags |= os.O_CREAT
++    descriptor = os.open(path, flags, 0o600)
++    try:
++        info = os.fstat(descriptor)
++        require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and info.st_nlink == 1
++                and stat.S_IMODE(info.st_mode) == 0o600, "lock_untrusted")
++        fcntl.flock(descriptor, fcntl.LOCK_EX if write else fcntl.LOCK_SH)
++        yield
++    finally:
++        os.close(descriptor)
++
++
++def _file_hashes(image: Path, rows: list[dict[str, Any]], *, check_modes: bool = False) -> dict[str, str | None]:
++    result = {}
++    with tempfile.TemporaryDirectory(prefix="xenoid-graphics-read-") as directory:
++        for index, row in enumerate(rows):
++            path = "/" + row["path"]
++            details = _run(["debugfs", "-R", "stat " + path, str(image)]).decode(errors="replace")
++            if "Inode:" not in details:
++                result[row["path"]] = None
++                continue
++            require("Type: regular" in details, "target_type_invalid")
++            size = re.search(r"\bSize:\s*([0-9]+)", details)
++            require(size is not None and int(size[1]) <= 128 * 1024 * 1024, "target_size_invalid")
++            if check_modes:
++                observed_mode = re.search(r"\bMode:\s*([0-7]+)", details)
++                require(observed_mode is not None and int(observed_mode[1], 8) & 0o7777 == int(row["mode"], 8),
++                        "target_mode_invalid")
++            output = Path(directory) / str(index)
++            _run(["debugfs", "-R", f"dump {path} {output}", str(image)])
++            require(output.is_file(), "target_read_failed")
++            result[row["path"]] = hashlib.sha256(output.read_bytes()).hexdigest()
++    return result
++
++
++def _validate_payload(directory: Path, specification: dict[str, Any]) -> Path:
++    _parents(directory / "unused")
++    actual = set()
++    for item in directory.rglob("*"):
++        info = item.lstat()
++        require(info.st_uid == 0 and not info.st_mode & 0o022
++                and (stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode)), "payload_layout_untrusted")
++        if stat.S_ISREG(info.st_mode):
++            actual.add(item.relative_to(directory).as_posix())
++    expected = {row["path"] for row in specification["files"]}
++    require(expected <= actual, "payload_unavailable")
++    require(actual == expected, "payload_layout_mismatch")
++    for row in specification["files"]:
++        path = directory / row["path"]
++        info = _regular(path, 128 * 1024 * 1024)
++        require(info.st_size == row["bytes"] and stat.S_IMODE(info.st_mode) == int(row["mode"], 8)
++                and _sha(path) == row["sha256"], "payload_mismatch")
++    return directory
++
++
++def _payload(root: Path, specification: dict[str, Any]) -> Path:
++    directory = root / ".xenoid/imports/rootfs-graphics" / specification["id"]
++    return _validate_payload(directory, specification)
++
++
++def validate_payload_directory(root: Path, directory: Path) -> dict[str, Any]:
++    """Check an extracted payload before installing its source or device state."""
++    root, directory = Path(root), Path(directory)
++    require(selected(root), "not_selected")
++    specification = manifest(root)
++    try:
++        _validate_payload(directory, specification)
++    except OSError:
++        raise GraphicsPatchError("graphics_patch_payload_unavailable") from None
++    return {"ok": True, "selected": True, "patchId": specification["id"]}
++
++
++def preflight(root: Path) -> dict[str, Any]:
++    """Validate the complete immutable payload before stopping a device."""
++    root = Path(root)
++    if not selected(root):
++        return {"ok": True, "selected": False}
++    specification = manifest(root)
++    try:
++        _payload(root, specification)
++    except OSError:
++        raise GraphicsPatchError("graphics_patch_payload_unavailable") from None
++    return {"ok": True, "selected": True, "patchId": specification["id"]}
++
++
++def _recover_mount(image: Path, state: Path) -> None:
++    target = state / "graphics-stage-mount"
++    for line in Path("/proc/self/mountinfo").read_text().splitlines():
++        fields = line.split()
++        if len(fields) < 10 or fields[4] != str(target):
++            continue
++        separator = fields.index("-")
++        device = fields[separator + 2]
++        require(re.fullmatch(r"/dev/loop[0-9]+", device) is not None, "mount_untrusted")
++        backing = Path("/sys/block") / Path(device).name / "loop/backing_file"
++        require(Path("/" + backing.read_text().strip().lstrip("/")).resolve() == image,
++                "mount_untrusted")
++        _run(["umount", str(target)], timeout=120)
++    if target.exists():
++        _directory(target)
++        require(not any(target.iterdir()), "mount_not_empty")
++        target.rmdir()
++
++
++def _populate_stage(image: Path, payload: Path, rows: list[dict[str, Any]], state: Path) -> None:
++    _run(["e2fsck", "-pf", str(image)], timeout=120, accepted=(0, 1))
++    mount = state / "graphics-stage-mount"
++    _recover_mount(image, state)
++    before = _file_hashes(image, rows)
++    require(all(before[row["path"]] in row["beforeSha256"] for row in rows), "baseline_mismatch")
++    mount.mkdir(mode=0o700)
++    try:
++        _run(["mount", "-t", "ext4", "-o", "loop,nosuid,nodev,noexec", str(image), str(mount)])
++        try:
++            for row in rows:
++                target = mount / row["path"]
++                relative_parent = target.parent.relative_to(mount)
++                cursor = mount
++                for part in relative_parent.parts:
++                    cursor /= part
++                    require(cursor.is_dir() and not cursor.is_symlink(), "target_parent_invalid")
++                if os.path.lexists(target):
++                    info = target.lstat()
++                    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, "target_type_invalid")
++                source = payload / row["path"]
++                with os.fdopen(os.open(source, os.O_RDONLY | os.O_NOFOLLOW), "rb") as reader:
++                    with os.fdopen(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW,
++                                           int(row["mode"], 8)), "wb") as writer:
++                        for chunk in iter(lambda: reader.read(1024 * 1024), b""):
++                            writer.write(chunk)
++                        writer.flush()
++                        os.fchmod(writer.fileno(), int(row["mode"], 8))
++                        os.fchown(writer.fileno(), 0, 0)
++                        os.fsync(writer.fileno())
++                require(_sha(target) == row["sha256"], "payload_changed")
++            _run(["sync", "-f", str(mount)])
++        finally:
++            _run(["umount", str(mount)], timeout=120)
++    finally:
++        if not os.path.ismount(mount):
++            mount.rmdir()
++    _run(["e2fsck", "-pf", str(image)], timeout=120, accepted=(0, 1))
++    require(_file_hashes(image, rows, check_modes=True) == {row["path"]: row["sha256"] for row in rows}, "readback_failed")
++
++
++def _request(root: Path, rootfs: Path, base: str, uuid: str, *, allow_missing: bool = False) -> dict[str, Any]:
++    require(os.geteuid() == 0, "root_required")
++    require(isinstance(base, str) and IMAGE.fullmatch(base) is not None
++            and isinstance(uuid, str) and UUID.fullmatch(uuid) is not None, "request_invalid")
++    if not allow_missing or rootfs.exists():
++        _regular(rootfs)
++        require(_uuid(rootfs) == uuid, "uuid_mismatch")
++    specification = manifest(root)
++    # Empty image lists permit a new verified image when every baseline file agrees.
++    require(not specification["baseImageIds"] or base in specification["baseImageIds"], "base_image_mismatch")
++    return specification
++
++
++def _load(path: Path) -> dict[str, Any]:
++    value = _decode(_read(path, 65536))
++    fields = {"schema", "patchId", "rootfsPath", "baseImageId", "rootfsUuid", "originalIdentity",
++              "originalSha256", "stagePath", "backupPath", "stagedSha256", "files"}
++    require(set(value) in (fields, fields | {"appliedIdentity"}) and value.get("schema") == STATE_SCHEMA
++            and isinstance(value.get("patchId"), str) and SHA.fullmatch(value["patchId"]) is not None
++            and isinstance(value.get("originalSha256"), str) and SHA.fullmatch(value["originalSha256"]) is not None,
++            "state_invalid")
++    _validate_files(value["files"], allow_legacy=True)
++    return value
++
++
++def _receipt_matches(receipt: dict[str, Any], image: Path, base: str, uuid: str, patch: str) -> None:
++    require(receipt.get("rootfsPath") == str(image) and receipt.get("baseImageId") == base
++            and receipt.get("rootfsUuid") == uuid and receipt.get("patchId") == patch, "state_mismatch")
++
++
++def pending(root: Path, state_path: Path) -> bool:
++    """Validate an interrupted transaction without touching its rootfs or payload."""
++    root, state = Path(root), Path(state_path)
++    if not enabled(root, state) or not os.path.lexists(state / JOURNAL):
++        return False
++    with _lock(state, write=False):
++        if not os.path.lexists(state / JOURNAL):
++            return False
++        _load(state / JOURNAL)
++    return True
++
++
++def _verified(image: Path, receipt: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
++    require(_identity(_regular(image)) == receipt["appliedIdentity"], "rootfs_changed")
++    require(_uuid(image) == receipt["rootfsUuid"], "uuid_mismatch")
++    require(_file_hashes(image, rows, check_modes=True) == {row["path"]: row["sha256"] for row in rows}, "readback_failed")
++    return {"ok": True, "selected": True, "state": "applied", "patchId": receipt["patchId"],
++            "baseImageId": receipt["baseImageId"], "rootfsUuid": receipt["rootfsUuid"],
++            "paths": len(rows), "changed": False, "rootfsOnly": True}
++
++
++def verify(root: Path, rootfs_path: Path, base_image_id: str, rootfs_uuid: str,
++           state_path: Path) -> dict[str, Any]:
++    root, image, state = map(Path, (root, rootfs_path, state_path))
++    if not enabled(root, state):
++        return {"ok": True, "selected": False, "state": "disabled", "changed": False}
++    if not (state / RECEIPT).exists():
++        return {"ok": False, "selected": True, "error": "graphics_patch_not_applied"}
++    with _lock(state, write=False):
++        specification = _request(root, image, base_image_id, rootfs_uuid)
++        receipt = _load(state / RECEIPT)
++        _receipt_matches(receipt, image, base_image_id, rootfs_uuid, specification["id"])
++        return _verified(image, receipt, specification["files"])
++
++
++def _finish(image: Path, state: Path, journal: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
++    stage, backup = Path(journal["stagePath"]), Path(journal["backupPath"])
++    require(stage.parent == backup.parent == image.parent
++            and stage.name.startswith(".graphics-stage-")
++            and backup.name == image.name + ".graphics-original-" + journal["patchId"], "journal_paths")
++    _recover_mount(stage, state)
++    _not_attached(stage)
++    if image.exists() and _identity(_regular(image)) == journal["originalIdentity"]:
++        require(not backup.exists() and _sha(image) == journal["originalSha256"], "baseline_changed")
++        require(_sha(stage) == journal["stagedSha256"], "stage_changed")
++        os.replace(image, backup)
++        _sync_directory(image.parent)
++    require(_identity(_regular(backup)) == journal["originalIdentity"]
++            and _sha(backup) == journal["originalSha256"], "backup_changed")
++    if not image.exists():
++        require(_sha(stage) == journal["stagedSha256"], "stage_changed")
++        os.replace(stage, image)
++        _sync_directory(image.parent)
++    require(_sha(image) == journal["stagedSha256"], "published_image_changed")
++    receipt = {**journal, "appliedIdentity": _identity(_regular(image))}
++    _verified(image, receipt, rows)
++    _write(state / RECEIPT, receipt)
++    _clear_disabled(state)
++    (state / JOURNAL).unlink()
++    _sync_directory(state)
++    return {"ok": True, "selected": True, "state": "applied", "changed": True,
++            "patchId": journal["patchId"], "baseImageId": journal["baseImageId"],
++            "rootfsUuid": journal["rootfsUuid"], "paths": len(rows), "rootfsOnly": True,
++            "originalInodePreserved": True}
++
++
++def apply(root: Path, rootfs_path: Path, base_image_id: str, rootfs_uuid: str,
++          state_path: Path) -> dict[str, Any]:
++    root, image, state = map(Path, (root, rootfs_path, state_path))
++    require(selected(root), "not_selected")
++    with _lock(state, write=True):
++        _disabled(state)
++        specification = _request(root, image, base_image_id, rootfs_uuid,
++                                 allow_missing=(state / JOURNAL).is_file())
++        payload = _payload(root, specification)
++        _not_attached(image)
++        if (state / RECEIPT).exists():
++            receipt = _load(state / RECEIPT)
++            _receipt_matches(receipt, image, base_image_id, rootfs_uuid, specification["id"])
++            result = _verified(image, receipt, specification["files"])
++            _clear_disabled(state)
++            if (state / JOURNAL).exists():
++                journal = _load(state / JOURNAL)
++                _receipt_matches(journal, image, base_image_id, rootfs_uuid, specification["id"])
++                (state / JOURNAL).unlink()
++                _sync_directory(state)
++            return result
++        if (state / JOURNAL).exists():
++            journal = _load(state / JOURNAL)
++            _receipt_matches(journal, image, base_image_id, rootfs_uuid, specification["id"])
++            if journal.get("stagedSha256"):
++                return _finish(image, state, journal, specification["files"])
++            stage = Path(journal["stagePath"])
++            require(stage.parent == image.parent and stage.name.startswith(".graphics-stage-"), "journal_paths")
++            require(_identity(_regular(image)) == journal["originalIdentity"]
++                    and _sha(image) == journal["originalSha256"], "baseline_changed")
++            if stage.exists():
++                _recover_mount(stage, state)
++                _not_attached(stage)
++                _regular(stage)
++                stage.unlink()
++        original = _identity(_regular(image))
++        original_sha = _sha(image)
++        backup = image.with_name(image.name + ".graphics-original-" + specification["id"])
++        require(not os.path.lexists(backup), "backup_exists")
++        descriptor, name = tempfile.mkstemp(prefix=".graphics-stage-", dir=image.parent)
++        os.close(descriptor)
++        stage = Path(name)
++        journal = {"schema": STATE_SCHEMA, "patchId": specification["id"], "rootfsPath": str(image),
++                   "baseImageId": base_image_id, "rootfsUuid": rootfs_uuid, "originalIdentity": original,
++                   "originalSha256": original_sha, "stagePath": str(stage), "backupPath": str(backup),
++                   "stagedSha256": None, "files": specification["files"]}
++        _write(state / JOURNAL, journal)
++        _run(["cp", "--sparse=always", "--reflink=auto", "--preserve=mode,ownership", str(image), str(stage)], 180)
++        require(_sha(image) == original_sha and _identity(_regular(image)) == original, "baseline_changed")
++        _populate_stage(stage, payload, specification["files"], state)
++        require(_uuid(stage) == rootfs_uuid, "uuid_changed")
++        with stage.open("rb") as stream:
++            os.fsync(stream.fileno())
++        journal["stagedSha256"] = _sha(stage)
++        _write(state / JOURNAL, journal)
++        return _finish(image, state, journal, specification["files"])
++
++
++def rollback(root: Path, rootfs_path: Path, base_image_id: str, rootfs_uuid: str,
++             state_path: Path) -> dict[str, Any]:
++    image, state = map(Path, (rootfs_path, state_path))
++    require(os.geteuid() == 0, "root_required")
++    require(isinstance(base_image_id, str) and IMAGE.fullmatch(base_image_id) is not None
++            and isinstance(rootfs_uuid, str) and UUID.fullmatch(rootfs_uuid) is not None,
++            "request_invalid")
++    with _lock(state, write=True):
++        _not_attached(image)
++        records = [_load(path) for path in (state / RECEIPT, state / JOURNAL) if os.path.lexists(path)]
++        require(bool(records), "not_applied")
++        receipt = records[0]
++        _receipt_matches(receipt, image, base_image_id, rootfs_uuid, receipt["patchId"])
++        for other in records[1:]:
++            require(all(receipt.get(key) == value for key, value in other.items() if key != "appliedIdentity"),
++                    "state_mismatch")
++        stage, backup = Path(receipt["stagePath"]), Path(receipt["backupPath"])
++        require(stage.parent == backup.parent == image.parent
++                and re.fullmatch(r"\.graphics-stage-[A-Za-z0-9_-]{6,64}", stage.name) is not None
++                and backup.name == image.name + ".graphics-original-" + receipt["patchId"]
++                and len({stage, backup, image}) == 3, "journal_paths")
++        if os.path.lexists(stage):
++            _regular(stage)
++        _recover_mount(stage, state)
++        _not_attached(stage)
++        image_is_original = image.exists() and _identity(_regular(image)) == receipt["originalIdentity"]
++        if image_is_original:
++            require(not os.path.lexists(backup) and _sha(image) == receipt["originalSha256"],
++                    "baseline_changed")
++        else:
++            require(_identity(_regular(backup)) == receipt["originalIdentity"]
++                    and _sha(backup) == receipt["originalSha256"] and _uuid(backup) == rootfs_uuid,
++                    "backup_changed")
++            if os.path.lexists(image):
++                current_identity = _identity(_regular(image))
++                if "appliedIdentity" in receipt:
++                    require(current_identity == receipt["appliedIdentity"], "rootfs_changed")
++                else:
++                    require(isinstance(receipt["stagedSha256"], str)
++                            and _sha(image) == receipt["stagedSha256"], "rootfs_changed")
++            os.replace(backup, image)
++            _sync_directory(image.parent)
++        require(_identity(_regular(image)) == receipt["originalIdentity"]
++                and _sha(image) == receipt["originalSha256"] and _uuid(image) == rootfs_uuid,
++                "restore_failed")
++        _write(state / DISABLED, {"schema": DISABLED_SCHEMA, "enabled": False, "patchId": receipt["patchId"]})
++        if os.path.lexists(stage):
++            require(_identity(_regular(stage)) != receipt["originalIdentity"], "stage_changed")
++            stage.unlink()
++            _sync_directory(image.parent)
++        for path in (state / RECEIPT, state / JOURNAL):
++            if path.exists():
++                path.unlink()
++        _sync_directory(state)
++        return {"ok": True, "selected": False, "state": "original", "changed": True,
++                "patchId": receipt["patchId"], "baseImageId": base_image_id, "rootfsUuid": rootfs_uuid,
++                "originalInodeRestored": True}
+diff --git a/tests/test_graphics_patch.py b/tests/test_graphics_patch.py
+new file mode 100644
+index 0000000..4035d03
+--- /dev/null
++++ b/tests/test_graphics_patch.py
+@@ -0,0 +1,483 @@
++"""Exercise rootfs transaction and recovery with a synthetic filesystem runner."""
++
++from concurrent.futures import ThreadPoolExecutor
++import hashlib
++import json
++import os
++from pathlib import Path
++import shutil
++import stat
++import tempfile
++import threading
++import unittest
++from unittest.mock import patch
++
++from xenoid import graphics_patch as graphics
++
++
++IMAGE = "sha256:" + "a" * 64
++OTHER_IMAGE = "sha256:" + "b" * 64
++UUID = "11111111-2222-3333-4444-555555555555"
++ORIGINAL = b"original synthetic rootfs"
++PATCHED = b"patched synthetic rootfs"
++
++
++class RootStat:
++    def __init__(self, actual):
++        self.actual = actual
++
++    def __getattr__(self, name):
++        return 0 if name == "st_uid" else getattr(self.actual, name)
++
++
++class GraphicsPatchTests(unittest.TestCase):
++    def setUp(self):
++        directory = tempfile.TemporaryDirectory()
++        self.addCleanup(directory.cleanup)
++        self.directory = Path(directory.name).resolve()
++        self.root = self.directory / "source"
++        self.root.mkdir()
++        (self.root / "data/graphics").mkdir(parents=True)
++        self.image = self.directory / "rootfs.img"
++        self.image.write_bytes(ORIGINAL)
++        self.image.chmod(0o600)
++        self.state = self.directory / "state"
++        self.descriptor = self.root / "data/graphics/rootfs-patch.json"
++        self.rows = []
++        for name in sorted(graphics.TARGETS):
++            payload = ("payload " + name).encode()
++            self.rows.append({"path": name, "sha256": hashlib.sha256(payload).hexdigest(),
++                              "bytes": len(payload), "mode": "0755" if name in graphics.PROGRAMS else "0644",
++                              "beforeSha256": [None]})
++        self.body = {"schema": graphics.SCHEMA, "baseImageIds": [], "files": self.rows}
++        self.save_descriptor()
++        original_lstat = Path.lstat
++        original_fstat = os.fstat
++        self.enterContext(patch.object(Path, "lstat", lambda p: RootStat(original_lstat(p))))
++        self.enterContext(patch.object(os, "fstat", lambda fd: RootStat(original_fstat(fd))))
++        self.enterContext(patch.object(os, "geteuid", return_value=0))
++        self.enterContext(patch.object(graphics, "_uuid", return_value=UUID))
++        self.enterContext(patch.object(graphics, "_not_attached"))
++        self.enterContext(patch.object(graphics, "_recover_mount"))
++        self.enterContext(patch.object(graphics, "_run", side_effect=self.run_command))
++        self.populate = self.enterContext(patch.object(graphics, "_populate_stage", side_effect=self.populate_stage))
++        self.enterContext(patch.object(graphics, "_file_hashes", side_effect=self.hashes))
++
++    def save_descriptor(self):
++        self.patch_id = hashlib.sha256(graphics.canonical(self.body)).hexdigest()
++        self.descriptor.write_bytes(graphics.canonical({**self.body, "id": self.patch_id}))
++        self.descriptor.chmod(0o600)
++        payload_root = self.root / ".xenoid/imports/rootfs-graphics" / self.patch_id
++        for row in self.rows:
++            path = payload_root / row["path"]
++            path.parent.mkdir(parents=True, exist_ok=True)
++            path.write_bytes(("payload " + row["path"]).encode())
++            path.chmod(int(row["mode"], 8))
++
++    def run_command(self, args, timeout=60, accepted=(0,)):
++        self.assertEqual(args[0], "cp")
++        self.assertIn("--sparse=always", args)
++        shutil.copyfile(args[-2], args[-1])
++        return b""
++
++    def populate_stage(self, image, payload, rows, state):
++        self.assertNotEqual(image, self.image)
++        self.assertEqual(self.image.read_bytes(), ORIGINAL)
++        image.write_bytes(PATCHED)
++
++    def hashes(self, image, rows, *, check_modes=False):
++        patched = image.read_bytes() == PATCHED
++        return {row["path"]: row["sha256"] if patched else None for row in rows}
++
++    def apply(self, image=IMAGE):
++        return graphics.apply(self.root, self.image, image, UUID, self.state)
++
++    def verify(self):
++        return graphics.verify(self.root, self.image, IMAGE, UUID, self.state)
++
++    def test_disabled_requires_no_rootfs_or_state(self):
++        self.descriptor.unlink()
++        self.assertFalse(graphics.selected(self.root))
++        self.assertEqual(graphics.preflight(self.root), {"ok": True, "selected": False})
++        self.assertEqual(self.verify(), {"ok": True, "selected": False, "state": "disabled", "changed": False})
++
++    def test_new_device_defaults_enabled_without_creating_state(self):
++        self.assertTrue(graphics.enabled(self.root, self.state))
++        self.assertFalse(self.state.exists())
++
++    def test_no_pending_journal_does_not_touch_image_payload_or_create_state(self):
++        self.image.unlink()
++        shutil.rmtree(self.root / ".xenoid")
++        with patch.object(graphics, "_request", side_effect=AssertionError("rootfs request")), \
++                patch.object(graphics, "_payload", side_effect=AssertionError("payload request")):
++            self.assertFalse(graphics.pending(self.root, self.state))
++        self.assertFalse(self.state.exists())
++
++    def test_pending_journal_is_read_only_even_when_image_is_missing(self):
++        self.interrupt_before_stage_publish()
++        before = (self.state / graphics.JOURNAL).read_bytes()
++        self.assertFalse(self.image.exists())
++        with patch.object(graphics, "_request", side_effect=AssertionError("rootfs request")), \
++                patch.object(graphics, "_payload", side_effect=AssertionError("payload request")):
++            self.assertTrue(graphics.pending(self.root, self.state))
++        self.assertEqual((self.state / graphics.JOURNAL).read_bytes(), before)
++        self.assertFalse(self.image.exists())
++
++    def test_corrupt_or_symlink_pending_journal_is_rejected(self):
++        self.interrupt_before_stage_publish()
++        journal = self.state / graphics.JOURNAL
++        journal.write_text("{}")
++        with self.assertRaisesRegex(graphics.GraphicsPatchError, "state_invalid"):
++            graphics.pending(self.root, self.state)
++        journal.unlink()
++        journal.symlink_to(self.descriptor)
++        with self.assertRaisesRegex(graphics.GraphicsPatchError, "file_untrusted"):
++            graphics.pending(self.root, self.state)
++        self.assertFalse(self.image.exists())
++
++    def test_rollback_persists_disable_only_for_its_device(self):
++        self.apply()
++        graphics.rollback(self.root, self.image, IMAGE, UUID, self.state)
++        self.assertTrue(graphics.selected(self.root))
++        self.assertFalse(graphics.enabled(self.root, self.state))
++        self.assertTrue(graphics.enabled(self.root, self.directory / "other-device-state"))
++        self.assertEqual(self.verify(), {"ok": True, "selected": False, "state": "disabled", "changed": False})
++        marker = json.loads((self.state / graphics.DISABLED).read_text())
++        self.assertEqual(marker, {"schema": graphics.DISABLED_SCHEMA, "enabled": False, "patchId": self.patch_id})
++
++    def test_explicit_enable_reinstates_only_the_requested_device(self):
++        self.apply()
++        graphics.rollback(self.root, self.image, IMAGE, UUID, self.state)
++        result = graphics.enable(self.root, self.state)
++        self.assertTrue(result["enabled"])
++        self.assertTrue(result["changed"])
++        self.assertTrue(graphics.enabled(self.root, self.state))
++        self.assertEqual(self.image.read_bytes(), ORIGINAL)
++        self.assertEqual(self.verify()["error"], "graphics_patch_not_applied")
++
++    def test_explicit_apply_clears_disable_after_success(self):
++        self.apply()
++        graphics.rollback(self.root, self.image, IMAGE, UUID, self.state)
++        self.assertFalse(graphics.enabled(self.root, self.state))
++        self.assertTrue(self.apply()["ok"])
++        self.assertTrue(graphics.enabled(self.root, self.state))
++        self.assertFalse((self.state / graphics.DISABLED).exists())
++
++    def test_failed_reenable_leaves_disable_marker(self):
++        self.apply()
++        graphics.rollback(self.root, self.image, IMAGE, UUID, self.state)
++        path = self.root / ".xenoid/imports/rootfs-graphics" / self.patch_id / self.rows[0]["path"]
++        path.unlink()
++        with self.assertRaisesRegex(graphics.GraphicsPatchError, "payload_unavailable"):
++            graphics.enable(self.root, self.state)
++        self.assertFalse(graphics.enabled(self.root, self.state))
++
++    def test_malformed_disable_marker_is_rejected(self):
++        self.state.mkdir(mode=0o700)
++        marker = self.state / graphics.DISABLED
++        marker.write_text('{"schema":"unknown","enabled":false,"patchId":"' + self.patch_id + '"}')
++        marker.chmod(0o600)
++        with self.assertRaisesRegex(graphics.GraphicsPatchError, "disable_marker_invalid"):
++            graphics.enabled(self.root, self.state)
++        with self.assertRaisesRegex(graphics.GraphicsPatchError, "disable_marker_invalid"):
++            self.apply()
++        self.assertEqual(self.image.read_bytes(), ORIGINAL)
++
++    def test_preflight_validates_payload_without_touching_rootfs_or_state(self):
++        before = self.image.stat().st_ino
++        self.assertEqual(graphics.preflight(self.root),
++                         {"ok": True, "selected": True, "patchId": self.patch_id})
++        self.assertEqual(self.image.stat().st_ino, before)
++        self.assertEqual(self.image.read_bytes(), ORIGINAL)
++        self.assertFalse(self.state.exists())
++
++    def extracted_payload(self):
++        directory = self.directory / "extracted-payload"
++        original = self.root / ".xenoid/imports/rootfs-graphics" / self.patch_id
++        shutil.copytree(original, directory)
++        return directory
++
++    def test_arbitrary_payload_validation_is_read_only(self):
++        directory = self.extracted_payload()
++        inode = self.image.stat().st_ino
++        self.assertEqual(graphics.validate_payload_directory(self.root, directory),
++                         {"ok": True, "selected": True, "patchId": self.patch_id})
++        self.assertEqual(self.image.stat().st_ino, inode)
++        self.assertEqual(self.image.read_bytes(), ORIGINAL)
++        self.assertFalse(self.state.exists())
++
++    def test_arbitrary_payload_rejects_missing_and_extra_files(self):
++        directory = self.extracted_payload()
++        target = directory / self.rows[0]["path"]
++        data = target.read_bytes()
++        target.unlink()
++        with self.assertRaisesRegex(graphics.GraphicsPatchError, "payload_unavailable"):
++            graphics.validate_payload_directory(self.root, directory)
++        target.write_bytes(data)
++        target.chmod(int(self.rows[0]["mode"], 8))
++        (directory / "undeclared-file").write_bytes(b"extra")
++        with self.assertRaisesRegex(graphics.GraphicsPatchError, "payload_layout_mismatch"):
++            graphics.validate_payload_directory(self.root, directory)
++        self.assertFalse(self.state.exists())
++
++    def test_arbitrary_payload_rejects_symlinks(self):
++        directory = self.extracted_payload()
++        target = directory / self.rows[0]["path"]
++        target.unlink()
++        target.symlink_to(self.image)
++        with self.assertRaisesRegex(graphics.GraphicsPatchError, "payload_layout_untrusted"):
++            graphics.validate_payload_directory(self.root, directory)
++        self.assertFalse(self.state.exists())
++
++    def test_preflight_rejects_missing_payload_before_state_changes(self):
++        path = self.root / ".xenoid/imports/rootfs-graphics" / self.patch_id / self.rows[0]["path"]
++        path.unlink()
++        with self.assertRaisesRegex(graphics.GraphicsPatchError, "payload_unavailable"):
++            graphics.preflight(self.root)
++        self.assertEqual(self.image.read_bytes(), ORIGINAL)
++        self.assertFalse(self.state.exists())
++
++    def test_preflight_rejects_changed_payload_before_state_changes(self):
++        path = self.root / ".xenoid/imports/rootfs-graphics" / self.patch_id / self.rows[0]["path"]
++        path.write_bytes(b"changed")
++        with self.assertRaisesRegex(graphics.GraphicsPatchError, "payload_mismatch"):
++            graphics.preflight(self.root)
++        self.assertEqual(self.image.read_bytes(), ORIGINAL)
++        self.assertFalse(self.state.exists())
++
++    def test_apply_verify_idempotence_and_exact_inode_rollback(self):
++        before = self.image.stat()
++        self.assertEqual(self.verify()["error"], "graphics_patch_not_applied")
++        self.assertTrue(self.apply()["changed"])
++        self.assertEqual(self.image.read_bytes(), PATCHED)
++        self.assertTrue(self.verify()["ok"])
++        self.assertFalse(self.apply()["changed"])
++        self.assertEqual(self.populate.call_count, 1)
++        backup = self.image.with_name(self.image.name + ".graphics-original-" + self.patch_id)
++        self.assertEqual(backup.stat().st_ino, before.st_ino)
++        result = graphics.rollback(self.root, self.image, IMAGE, UUID, self.state)
++        self.assertTrue(result["originalInodeRestored"])
++        self.assertEqual(self.image.stat().st_ino, before.st_ino)
++        self.assertEqual(self.image.read_bytes(), ORIGINAL)
++        self.assertFalse(backup.exists())
++
++    def test_unrelated_image_accepted_only_by_empty_base_list(self):
++        self.assertTrue(self.apply(OTHER_IMAGE)["ok"])
++        receipt = json.loads((self.state / graphics.RECEIPT).read_text())
++        self.assertEqual(receipt["baseImageId"], OTHER_IMAGE)
++
++    def test_restricted_base_image_rejects_mismatch(self):
++        self.body["baseImageIds"] = [IMAGE]
++        self.save_descriptor()
++        with self.assertRaisesRegex(graphics.GraphicsPatchError, "base_image_mismatch"):
++            self.apply(OTHER_IMAGE)
++        self.assertEqual(self.image.read_bytes(), ORIGINAL)
++
++    def test_payload_drift_is_rejected_before_copy(self):
++        path = self.root / ".xenoid/imports/rootfs-graphics" / self.patch_id / self.rows[0]["path"]
++        path.write_bytes(b"changed")
++        with self.assertRaisesRegex(graphics.GraphicsPatchError, "payload_mismatch"):
++            self.apply()
++        self.populate.assert_not_called()
++
++    def test_symlinked_rootfs_and_payload_are_rejected(self):
++        real = self.image.with_name("real.img")
++        self.image.rename(real)
++        self.image.symlink_to(real)
++        with self.assertRaisesRegex(graphics.GraphicsPatchError, "file_untrusted"):
++            self.apply()
++
++    def test_unsafe_manifest_targets_and_missing_files_are_rejected(self):
++        self.rows.pop()
++        self.save_descriptor()
++        with self.assertRaisesRegex(graphics.GraphicsPatchError, "manifest_files"):
++            self.apply()
++        self.rows.append({"path": "../outside", "sha256": "c" * 64,
++                          "bytes": 1, "mode": "0644", "beforeSha256": [None]})
++        self.body["files"] = sorted(self.rows, key=lambda row: row["path"])
++        self.save_descriptor()
++        with self.assertRaisesRegex(graphics.GraphicsPatchError, "manifest_files"):
++            self.apply()
++
++    def test_new_manifest_requires_all_23_paths_including_bluejay(self):
++        self.assertEqual(len(graphics.TARGETS), 23)
++        self.assertEqual(len(graphics.LEGACY_TARGETS), 22)
++        self.assertIn("vendor/lib64/hw/gralloc.bluejay.so", graphics.TARGETS)
++        self.assertEqual(len(graphics.manifest(self.root)["files"]), 23)
++        self.rows[:] = [row for row in self.rows if row["path"] in graphics.LEGACY_TARGETS]
++        self.save_descriptor()
++        with self.assertRaisesRegex(graphics.GraphicsPatchError, "manifest_files"):
++            graphics.manifest(self.root)
++        self.assertFalse(self.state.exists())
++        self.assertEqual(self.image.read_bytes(), ORIGINAL)
++
++    def install_legacy_receipt(self, *, interrupted=False):
++        self.rows[:] = [row for row in self.rows if row["path"] in graphics.LEGACY_TARGETS]
++        self.save_descriptor()
++        original = self.image.stat().st_ino
++        with patch.object(graphics, "TARGETS", graphics.LEGACY_TARGETS):
++            if interrupted:
++                self.interrupt_before_stage_publish()
++            else:
++                self.apply()
++        return original
++
++    def test_legacy_22_file_receipt_still_restores_original_without_manifest(self):
++        original = self.install_legacy_receipt()
++        self.descriptor.unlink()
++        shutil.rmtree(self.root / ".xenoid")
++        result = graphics.rollback(self.root, self.image, IMAGE, UUID, self.state)
++        self.assertTrue(result["originalInodeRestored"])
++        self.assertEqual(self.image.stat().st_ino, original)
++        self.assertEqual(self.image.read_bytes(), ORIGINAL)
++        self.assertFalse((self.state / graphics.RECEIPT).exists())
++
++    def test_legacy_22_file_journal_still_restores_interrupted_original(self):
++        original = self.install_legacy_receipt(interrupted=True)
++        self.descriptor.unlink()
++        shutil.rmtree(self.root / ".xenoid")
++        result = graphics.rollback(self.root, self.image, IMAGE, UUID, self.state)
++        self.assertTrue(result["originalInodeRestored"])
++        self.assertEqual(self.image.stat().st_ino, original)
++        self.assertEqual(self.image.read_bytes(), ORIGINAL)
++        self.assertFalse((self.state / graphics.JOURNAL).exists())
++
++    def test_legacy_record_accepts_only_exact_old_path_set(self):
++        self.install_legacy_receipt()
++        path = self.state / graphics.RECEIPT
++        record = json.loads(path.read_text())
++        record["files"][0]["path"] = "vendor/lib64/hw/gralloc.bluejay.so"
++        path.write_bytes(graphics.canonical(record))
++        with self.assertRaisesRegex(graphics.GraphicsPatchError, "manifest_files"):
++            graphics.rollback(self.root, self.image, IMAGE, UUID, self.state)
++        self.assertEqual(self.image.read_bytes(), PATCHED)
++
++    def test_new_descriptor_does_not_silently_upgrade_old_receipt(self):
++        self.install_legacy_receipt()
++        self.rows.append({"path": "vendor/lib64/hw/gralloc.bluejay.so",
++                          "sha256": hashlib.sha256(b"payload vendor/lib64/hw/gralloc.bluejay.so").hexdigest(),
++                          "bytes": len(b"payload vendor/lib64/hw/gralloc.bluejay.so"),
++                          "mode": "0644", "beforeSha256": [None]})
++        self.rows.sort(key=lambda row: row["path"])
++        self.save_descriptor()
++        with self.assertRaisesRegex(graphics.GraphicsPatchError, "state_mismatch"):
++            self.apply()
++        self.assertEqual(self.image.read_bytes(), PATCHED)
++
++    def test_mounted_original_is_rejected_before_staging(self):
++        with patch.object(graphics, "_not_attached", side_effect=graphics.GraphicsPatchError("graphics_patch_rootfs_attached")):
++            with self.assertRaisesRegex(graphics.GraphicsPatchError, "rootfs_attached"):
++                self.apply()
++        self.assertEqual(self.image.read_bytes(), ORIGINAL)
++
++    def test_failed_population_keeps_original_and_retries(self):
++        self.populate.side_effect = graphics.GraphicsPatchError("graphics_patch_test_failure")
++        with self.assertRaisesRegex(graphics.GraphicsPatchError, "test_failure"):
++            self.apply()
++        self.assertEqual(self.image.read_bytes(), ORIGINAL)
++        self.assertTrue((self.state / graphics.JOURNAL).exists())
++        self.populate.side_effect = self.populate_stage
++        self.assertTrue(self.apply()["ok"])
++
++    def test_crash_between_original_and_stage_publish_recovers(self):
++        replace = os.replace
++        failed = False
++        def interrupt(source, destination):
++            nonlocal failed
++            if str(Path(source).name).startswith(".graphics-stage-") and Path(destination) == self.image and not failed:
++                failed = True
++                raise OSError("simulated interruption")
++            return replace(source, destination)
++        with patch.object(os, "replace", side_effect=interrupt):
++            with self.assertRaises(OSError):
++                self.apply()
++        self.assertFalse(self.image.exists())
++        self.assertTrue(self.apply()["ok"])
++        self.assertTrue(self.verify()["ok"])
++
++    def interrupt_before_stage_publish(self):
++        replace = os.replace
++        def interrupt(source, destination):
++            if str(Path(source).name).startswith(".graphics-stage-") and Path(destination) == self.image:
++                raise OSError("simulated interruption")
++            return replace(source, destination)
++        with patch.object(os, "replace", side_effect=interrupt):
++            with self.assertRaises(OSError):
++                self.apply()
++        self.assertFalse(self.image.exists())
++        self.assertFalse((self.state / graphics.RECEIPT).exists())
++
++    def test_journal_only_rollback_restores_original_with_missing_payload(self):
++        original_inode = self.image.stat().st_ino
++        self.interrupt_before_stage_publish()
++        shutil.rmtree(self.root / ".xenoid")
++        self.descriptor.unlink()
++        result = graphics.rollback(self.root, self.image, IMAGE, UUID, self.state)
++        self.assertTrue(result["originalInodeRestored"])
++        self.assertEqual(self.image.stat().st_ino, original_inode)
++        self.assertEqual(self.image.read_bytes(), ORIGINAL)
++        self.assertFalse((self.state / graphics.JOURNAL).exists())
++        self.assertFalse(list(self.directory.glob(".graphics-stage-*")))
++
++    def test_journal_only_rollback_restores_original_with_corrupt_payload(self):
++        original_inode = self.image.stat().st_ino
++        self.interrupt_before_stage_publish()
++        payload = self.root / ".xenoid/imports/rootfs-graphics" / self.patch_id / self.rows[0]["path"]
++        payload.write_bytes(b"corrupt payload")
++        self.descriptor.write_bytes(b"invalid json")
++        graphics.rollback(self.root, self.image, IMAGE, UUID, self.state)
++        self.assertEqual(self.image.stat().st_ino, original_inode)
++        self.assertEqual(self.image.read_bytes(), ORIGINAL)
++
++    def test_journal_only_rollback_before_rename_cleans_stage(self):
++        original_inode = self.image.stat().st_ino
++        self.populate.side_effect = graphics.GraphicsPatchError("graphics_patch_test_failure")
++        with self.assertRaises(graphics.GraphicsPatchError):
++            self.apply()
++        shutil.rmtree(self.root / ".xenoid")
++        result = graphics.rollback(self.root, self.image, IMAGE, UUID, self.state)
++        self.assertTrue(result["originalInodeRestored"])
++        self.assertEqual(self.image.stat().st_ino, original_inode)
++        self.assertEqual(self.image.read_bytes(), ORIGINAL)
++        self.assertFalse((self.state / graphics.JOURNAL).exists())
++        self.assertFalse(list(self.directory.glob(".graphics-stage-*")))
++
++    def test_journal_only_rollback_refuses_other_base_and_backup_tampering(self):
++        self.interrupt_before_stage_publish()
++        with self.assertRaisesRegex(graphics.GraphicsPatchError, "state_mismatch"):
++            graphics.rollback(self.root, self.image, OTHER_IMAGE, UUID, self.state)
++        journal = json.loads((self.state / graphics.JOURNAL).read_text())
++        Path(journal["backupPath"]).write_bytes(b"corrupt original")
++        with self.assertRaisesRegex(graphics.GraphicsPatchError, "backup_changed"):
++            graphics.rollback(self.root, self.image, IMAGE, UUID, self.state)
++        self.assertFalse(self.image.exists())
++        self.assertTrue((self.state / graphics.JOURNAL).exists())
++
++    def test_backup_tampering_is_rejected_by_rollback(self):
++        self.apply()
++        receipt = json.loads((self.state / graphics.RECEIPT).read_text())
++        Path(receipt["backupPath"]).write_bytes(b"tampered backup")
++        with self.assertRaisesRegex(graphics.GraphicsPatchError, "backup_changed"):
++            graphics.rollback(self.root, self.image, IMAGE, UUID, self.state)
++        self.assertEqual(self.image.read_bytes(), PATCHED)
++
++    def test_concurrent_apply_publishes_once(self):
++        entered = threading.Event()
++        proceed = threading.Event()
++        def populate(*arguments):
++            entered.set()
++            self.assertTrue(proceed.wait(3))
++            self.populate_stage(*arguments)
++        self.populate.side_effect = populate
++        with ThreadPoolExecutor(max_workers=2) as executor:
++            first = executor.submit(self.apply)
++            self.assertTrue(entered.wait(3))
++            second = executor.submit(self.apply)
++            proceed.set()
++            results = [first.result(), second.result()]
++        self.assertEqual(sum(result["changed"] for result in results), 1)
++        self.assertEqual(self.populate.call_count, 1)
++
++
++if __name__ == "__main__":
++    unittest.main()
