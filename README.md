@@ -1,6 +1,8 @@
 # Xenoid ARM64 Fleet
 
-The v0.1.54 release adds an independent, panel-controlled reported OpenGL renderer name for QA. The default label is `Mali-G78`; the actual ANGLE/SwiftShader backend and its capabilities remain unchanged. Safe idle and worker-boundary convergence preserves existing identity profiles and regeneration targets. See the [release notes](docs/releases/v0.1.54.md). Official Xenoid native input remains in use.
+The `main` branch includes the optional [CPU graphics addon v2](addons/rootfs-graphics/README.md) for the existing `v0.1.54` base. The addon uses Mesa llvmpipe/Lavapipe on the CPU and retains the base image, persistent data and Xenoid touch input. Download the verified payload from the [addon release](https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/tag/rootfs-graphics-addon-v2) and follow its installation steps; cloning `main` or running the base installer alone does not install that payload. Measured scope and remaining limitations are recorded with the addon.
+
+The unchanged v0.1.54 base release adds an independent, panel-controlled reported OpenGL renderer name for QA. Its default label is `Mali-G78`; without the addon, its actual ANGLE/SwiftShader backend and capabilities remain unchanged. Safe idle and worker-boundary convergence preserves existing identity profiles and regeneration targets. See the [base release notes](docs/releases/v0.1.54.md). Official Xenoid native input remains in use.
 
 Install Xenoid on an ARM64 Ubuntu server and manage headless Android 13 instances through a local CLI. Each numeric ID maps to an upstream instance name. For example, `2` selects `phone-2`. Xenoid allocates the container, persistent volume, network, and loopback ADB port for each instance.
 
@@ -37,6 +39,8 @@ Use `--install-only` to prepare the host before creating the first device or upg
 ```bash
 curl -fsSL https://raw.githubusercontent.com/xdvpncom-source/xenoid-arm64-manager/v0.1.54/install.sh | sudo -H bash -s -- --install-only --accept-android-licenses
 ```
+
+For a fresh installation with the CPU graphics addon, prepare the base with `--install-only`, then verify and install the addon using [its pinned instructions](addons/rootfs-graphics/README.md). After addon setup, ordinary fleet/panel device creation uses the existing graphics hook. Existing devices need the documented normal stop/recreate/up workflow with their original data binding; installing host files alone does not activate the patch in a running Android instance. Keep the retained receipts and backups described in [INSTALL.md](addons/rootfs-graphics/INSTALL.md).
 
 ## Devices
 
