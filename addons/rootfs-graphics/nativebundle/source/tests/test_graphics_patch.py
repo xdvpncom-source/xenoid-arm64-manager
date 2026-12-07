@@ -299,11 +299,13 @@ class GraphicsPatchTests(unittest.TestCase):
         with self.assertRaisesRegex(graphics.GraphicsPatchError, "manifest_files"):
             self.apply()
 
-    def test_new_manifest_requires_all_23_paths_including_bluejay(self):
-        self.assertEqual(len(graphics.TARGETS), 23)
+    def test_new_manifest_requires_all_25_paths_including_bluejay(self):
+        self.assertEqual(len(graphics.TARGETS), 25)
         self.assertEqual(len(graphics.LEGACY_TARGETS), 22)
         self.assertIn("vendor/lib64/hw/gralloc.bluejay.so", graphics.TARGETS)
-        self.assertEqual(len(graphics.manifest(self.root)["files"]), 23)
+        self.assertIn("system/lib64/libcutils.so", graphics.TARGETS)
+        self.assertIn("system/lib64/libcutils-original.so", graphics.TARGETS)
+        self.assertEqual(len(graphics.manifest(self.root)["files"]), 25)
         self.rows[:] = [row for row in self.rows if row["path"] in graphics.LEGACY_TARGETS]
         self.save_descriptor()
         with self.assertRaisesRegex(graphics.GraphicsPatchError, "manifest_files"):
@@ -354,10 +356,11 @@ class GraphicsPatchTests(unittest.TestCase):
 
     def test_new_descriptor_does_not_silently_upgrade_old_receipt(self):
         self.install_legacy_receipt()
-        self.rows.append({"path": "vendor/lib64/hw/gralloc.bluejay.so",
-                          "sha256": hashlib.sha256(b"payload vendor/lib64/hw/gralloc.bluejay.so").hexdigest(),
-                          "bytes": len(b"payload vendor/lib64/hw/gralloc.bluejay.so"),
-                          "mode": "0644", "beforeSha256": [None]})
+        for name in ("vendor/lib64/hw/gralloc.bluejay.so", "system/lib64/libcutils.so",
+                     "system/lib64/libcutils-original.so"):
+            payload = ("payload " + name).encode()
+            self.rows.append({"path": name, "sha256": hashlib.sha256(payload).hexdigest(),
+                              "bytes": len(payload), "mode": "0644", "beforeSha256": [None]})
         self.rows.sort(key=lambda row: row["path"])
         self.save_descriptor()
         with self.assertRaisesRegex(graphics.GraphicsPatchError, "state_mismatch"):

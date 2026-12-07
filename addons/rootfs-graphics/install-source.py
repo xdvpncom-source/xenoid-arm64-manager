@@ -12,7 +12,7 @@ import shutil
 import stat
 import tempfile
 
-NATIVE_APPLY_SHA256 = "256b74a271241b407425d8e44547c363881d13125709dc4ef05e7cb2caa8e305"
+NATIVE_APPLY_SHA256 = 'a99fa2abbef1fe72de2c8bceb542b7996662b3b078b0e668df56c548b65d6183'
 
 
 def inspect_addon(module, graphics, root, record, target, filename, *, root_only=False):
@@ -113,6 +113,28 @@ def prepare_payload(module, graphics, bundle, upstream, supplied, *, check):
     return True
 
 
+def source_transition(module, args):
+    """Validate complete opt-in bindings before any payload/source publication."""
+    if args.inspect_native_source_transition or args.rollback_native_source_transition:
+        module.require(args.source_transition_id is not None and not args.check
+                       and args.previous_manifest is None and args.previous_manifest_sha256 is None
+                       and args.manager_addon_target is None and args.manager_host_memory_target is None
+                       and args.payload_dir is None, "source_transition_action_binding")
+        module.require(not args.rollback_native_source_transition or args.source_receipt_sha256 is not None,
+                       "source_transition_receipt_required")
+        return None
+    values = (args.previous_manifest, args.previous_manifest_sha256, args.source_transition_id)
+    module.require(all(v is None for v in values) or all(v is not None for v in values),
+                   "source_transition_all_or_none")
+    module.require(args.source_receipt_sha256 is None, "source_transition_receipt_unbound")
+    if args.previous_manifest is None:
+        return None
+    previous, _ = module._owned(args.previous_manifest, module.RECEIPT_LIMIT)
+    module.require(module.sha(previous) == args.previous_manifest_sha256, "source_transition_previous_pin")
+    return {"previous_manifest": previous, "previous_manifest_sha256": args.previous_manifest_sha256,
+            "transaction_id": args.source_transition_id}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--upstream", required=True, type=Path)
@@ -121,6 +143,13 @@ def main():
     parser.add_argument("--manager-host-memory-target", type=Path)
     parser.add_argument("--payload-dir", type=Path)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--previous-manifest", type=Path)
+    parser.add_argument("--previous-manifest-sha256")
+    parser.add_argument("--source-transition-id")
+    parser.add_argument("--source-receipt-sha256")
+    actions = parser.add_mutually_exclusive_group()
+    actions.add_argument("--inspect-native-source-transition", action="store_true")
+    actions.add_argument("--rollback-native-source-transition", action="store_true")
     args = parser.parse_args()
     root = Path(__file__).resolve().parent
     bundle = root / "nativebundle"
@@ -129,7 +158,19 @@ def main():
     spec = importlib.util.spec_from_file_location("native_bundle", bundle / "apply.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    transition = source_transition(module, args)
+    if args.inspect_native_source_transition or args.rollback_native_source_transition:
+        if args.rollback_native_source_transition:
+            result = module.rollback_committed(args.upstream, args.manifest_sha256,
+                transaction_id=args.source_transition_id, receipt_sha256=args.source_receipt_sha256)
+        else:
+            result = module.inspect_committed(args.upstream, args.manifest_sha256,
+                transaction_id=args.source_transition_id, receipt_sha256=args.source_receipt_sha256)
+        print(json.dumps(result, sort_keys=True))
+        return
     manifest = module.load_bundle(bundle, args.manifest_sha256)
+    if transition is not None:
+        module.reversible_apply(args.upstream, bundle, args.manifest_sha256, check=True, **transition)
     rollback = manifest["rootfs_graphics_rollback"]
     module.require(rollback["path"] == "rollback-instance.py", "rollback_path_invalid")
     rollback_raw, rollback_mode = module.regular(root / rollback["path"])
@@ -154,7 +195,10 @@ def main():
     if not args.check:
         for planned in (addon, memory_addon):
             backup_addon(module, graphics, upstream, planned)
-    result = module.apply(upstream, bundle, args.manifest_sha256, check=args.check)
+    if transition is not None:
+        result = module.reversible_apply(upstream, bundle, args.manifest_sha256, check=args.check, **transition)
+    else:
+        result = module.apply(upstream, bundle, args.manifest_sha256, check=args.check)
     if not args.check:
         for planned in (addon, memory_addon):
             publish_addon(module, planned)

@@ -39,6 +39,7 @@ TARGETS = LIBRARIES | PROGRAMS | {"system/etc/init/xenoid-mesa-device.rc"}
 # recoverable. New manifests must cover the app-visible Bluejay allocator too.
 LEGACY_TARGETS = frozenset(TARGETS)
 TARGETS = TARGETS | {"vendor/lib64/hw/gralloc.bluejay.so"}
+TARGETS = TARGETS | {"system/lib64/libcutils.so", "system/lib64/libcutils-original.so"}
 RECEIPT = "graphics-patch.json"
 JOURNAL = "graphics-patch-journal.json"
 DISABLED = "graphics-patch-disabled.json"

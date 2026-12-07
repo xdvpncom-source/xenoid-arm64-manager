@@ -1,0 +1,11 @@
+Local source modification to Genymobile scrcpy 3.3.4
+
+Upstream commit: fb6381f5b9bb96f3fa823d899f4c32de2ec84ab3
+Upstream source: https://github.com/Genymobile/scrcpy
+Original source archive SHA256:
+598ba485f764308a48ccaac3b62f9dbb108faa1b0c293194235d3e1d3c3cd4d2
+
+Only app/src/util/timeout.c is changed: publish the deadline and callback
+fields before making the timeout worker runnable. The full upstream Apache2.0
+LICENSE is retained unchanged. This is a local patch, not an official upstream
+release or a claim that QA25's actual crash cause has been established.

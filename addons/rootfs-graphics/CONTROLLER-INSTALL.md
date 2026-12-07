@@ -1,51 +1,42 @@
-# Controller graphics addon update
+# Controller addon v2
 
-This bundle preserves registered graphics helpers and the optional Manager SDK
-compatibility patch when the panel reconnects. It also retains the read-only
-historical-finalization handling needed after a verified cold boot maintenance
-transition. The controller's global SDK file remains the original release file.
-No device, identity, receipt, ACK or database value is written by these installers.
+Base release: `v0.1.54`. Addon tag: `rootfs-graphics-addon-v2`.
+Release setting: `--latest=false`. Use the exact SHA-pinned check/install command in [README.md](README.md).
 
-Keep the extracted directory together in a root-owned location without group or
-other write permission. Check the exact package metadata and SHA256SUMS first.
+Fresh base installation and migration of an existing v1 overlay are different
+operations. The recorded fleet migration completed all four original official
+owner boundaries with `--restart-controller` at each boundary, ending on
+controller a386 and maintenance tail a49. The later ordinary SDK before/queue/after
+readback confirms this fleet's post-resume state; universal migration
+compatibility is not claimed.
 
-```sh
-python3 install-controller-addon.py --check
-python3 install-controller-addon.py --apply --restart-controller
-```
+For a fresh base, use the delivered controller installer with its exact
+`--controller-root`, `--tail-archive`, `--sdk-archive`, `--check`, `--apply` and
+optional `--restart-controller` options. Run its check against the actual
+retained archives before apply. Restart only at the separately authorized
+controller transition; source-host installation alone does not require it.
 
-The wrapper installs the two pinned layers in order. It accepts only the original
-release controller or the exact previously qualified graphics layers. Each layer
-keeps its own durable original backup and verifies zero queued/running jobs and
-zero new/sending script runs before and after stopping the service. An interrupted
-command can be repeated. If the second layer fails, the first layer remains a
-valid controller installation and its backup is retained.
+An existing v1 overlay requires its owned receipts and four ordered boundaries:
 
-Install this controller update before the worker graphics addon. Worker hosts
-without an SDK registration keep the original SDK behavior. Registered worker
-SDK updates survive later normal panel connections.
+1. Use the retained old SDK overlay installer/receipt to roll back old SDK to
+   the maintenance layer (old controller440 to maintenancea24).
+2. Use the retained old maintenance installer/receipt to roll back maintenance
+   to original basefc2 and remove old tail02fa.
+3. Use the new maintenance installer/receipt to apply base to maintenancea24
+   with new taila49.
+4. Use the new SDK installer/receipt to apply maintenancea24 to controllera386.
 
-Per-device graphics rollback is the normal recovery path. Keep the SDK and
-controller compatibility layers installed while any device still uses the
-graphics patch; their default behavior also supports devices with graphics
-disabled.
+These short hashes name the recorded transition boundaries, not CLI
+arguments. The completed original transition retains the old/new SDK and
+maintenance receipt lineage and each original inverse. The separate ordinary
+post-resume controller readback covers 62 selected targets and preserves the
+eight excluded inactive targets. It does not claim business-workflow success.
+Never pass an old receipt to a mismatched installer or invent a force option. The maintenance and SDK installers expose `--check`,
+`--apply`, `--rollback`, `--controller-root`, `--archive` and optional
+`--restart-controller`; use the archive owned by that exact phase.
 
-To reverse the controller layers too, first roll back graphics on its devices
-and keep workers and new-device creation paused. Then roll back each worker's
-registered SDK compatibility layer using its retained original SDK backup, and
-reverse these controller layers while the panel is quiescent:
-
-```sh
-python3 sdk/install-controller-sdk-overlay.py --rollback --restart-controller
-python3 maintenance/install-maintenance-tail.py --rollback --restart-controller
-```
-
-Each rollback restores the exact source that preceded that layer. Keep the
-default operation archives; custom archive arguments must match those used at
-installation. Per-device graphics rollback is separate and uses the existing
-rootfs checkpoint and data-preserving cold restart. Reverting the controller
-alone does not revert device graphics.
-
-Keep new-device creation paused until the compatible addon is installed again:
-the retained host graphics descriptor otherwise enables the graphics patch for
-new instance UUIDs.
+Retain both original inverses, all new receipts, the old controller bytes and
+new controller bytes. The manual recovery follows the exact inverse order
+under the original owner/lock; no new key, rewritten identity claim or timestamp
+is part of this migration. Final SDK62 restoration requires its public API
+result and a separate ordinary controller readback.

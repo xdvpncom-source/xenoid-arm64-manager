@@ -901,6 +901,8 @@ def regeneration_restart_receipt_precedes_reboot() -> None:
         if "setprop ctl.stop netd" in command:
             netd_pid="404"
             return {"ok":True,"exitCode":0,"stdout":json.dumps({"ok":True,"op":"cellular-init","ifname":"rmnet_data0","controlRules":3})}
+        if command == "/system/bin/xenoid-netctl cellular-ready":
+            return {"ok":True,"exitCode":0,"stdout":json.dumps({"ok":True,"op":"cellular-init","ifname":"rmnet_data0","controlRules":3})}
         if command == "setprop ctl.restart keystore2":
             keystore_pid = "202"
         if command.startswith("service check "):
@@ -909,6 +911,12 @@ def regeneration_restart_receipt_precedes_reboot() -> None:
             return {"ok": True, "exitCode": 0, "stdout": "Result: Parcel(00000000 00000001   '........')"}
         return {"ok": True, "exitCode": 0}
 
+    def quarantine(*, deadline: float) -> dict[str, Any]:
+        commands.append("owned-network-quarantine")
+        require(deadline > time.monotonic(), "quarantine lost the parent deadline")
+        return {"ok": True, "notPrepared": False}
+
+    probe.quarantine_proxy_for_lifecycle = quarantine
     probe._rootd_exec = rootd_exec
     probe._rootd_output = lambda args, **kwargs: (
         keystore_pid if args == ["pidof", "keystore2"]
@@ -938,8 +946,47 @@ def regeneration_restart_receipt_precedes_reboot() -> None:
     netd = next(i for i,command in enumerate(commands) if "setprop ctl.stop netd" in command)
     probe_state = commands.index("service call android.security.maintenance 5 i32 0")
     start = commands.index("setprop ctl.restart vendor.ril-daemon;setprop ctl.start zygote")
-    require(stopped < netd < keystore < probe_state < start, "netd/keystore is not ready before framework restart")
+    quarantine_index = commands.index("owned-network-quarantine")
+    cellular_ready = commands.index("/system/bin/xenoid-netctl cellular-ready")
+    require(stopped < netd < quarantine_index < cellular_ready < keystore < probe_state < start,
+            "owned network lease and cellular control are not ready before framework restart")
+    require(commands.count("owned-network-quarantine") == 1 and
+            commands.count("/system/bin/xenoid-netctl cellular-ready") == 1,
+            "network verification was repeated or skipped")
     require(commands.count("setprop ctl.restart keystore2") == 1, "keystore restarted after framework")
+
+    # These are neutral rootd/lease boundaries around the real soft_reboot
+    # implementation. Failure must keep keystore and the framework stopped.
+    for unavailable in ({"ok": False}, {"ok": True, "notPrepared": True}):
+        commands.clear(); keystore_pid = "101"; netd_pid = "303"
+        probe.quarantine_proxy_for_lifecycle = lambda *, deadline: unavailable
+        failed = probe.soft_reboot(timeout=10, require_health=False,
+                                   reset_ssaid=True, restart_receipt=receipt)
+        require(failed.get("ok") is False and
+                failed.get("code") == "soft_reboot_network_quarantine_failed",
+                "unverified network lease was accepted")
+        require("/system/bin/xenoid-netctl cellular-ready" not in commands and
+                "setprop ctl.restart keystore2" not in commands and
+                "setprop ctl.restart vendor.ril-daemon;setprop ctl.start zygote" not in commands,
+                "framework advanced after unverified network lease")
+
+    commands.clear(); keystore_pid = "101"; netd_pid = "303"
+    probe.quarantine_proxy_for_lifecycle = quarantine
+    def invalid_control(command: str, token: str, **kwargs: Any) -> dict[str, Any]:
+        if command == "/system/bin/xenoid-netctl cellular-ready":
+            commands.append(command)
+            return {"ok": True, "exitCode": 0, "stdout": json.dumps(
+                {"ok": True, "op": "cellular-init", "ifname": "rmnet_data0", "controlRules": 1})}
+        return rootd_exec(command, token, **kwargs)
+    probe._rootd_exec = invalid_control
+    failed = probe.soft_reboot(timeout=10, require_health=False,
+                               reset_ssaid=True, restart_receipt=receipt)
+    require(failed.get("ok") is False and
+            failed.get("code") == "soft_reboot_netd_control_unverified",
+            "incomplete cellular control rules were accepted")
+    require("setprop ctl.restart keystore2" not in commands and
+            "setprop ctl.restart vendor.ril-daemon;setprop ctl.start zygote" not in commands,
+            "framework advanced after incomplete cellular control")
 
 
 

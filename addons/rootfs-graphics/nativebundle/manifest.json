@@ -137,12 +137,13 @@
       "before_sha256": [
         null,
         "202da9a4836195c79340a16eb47eeb50d45b037a3aa7ec31ee80936789e6a39d",
-        "0e1026d97c1b1401a8c159aa77c809ddd02c91703fddc0af630bd5d1622a5508"
+        "0e1026d97c1b1401a8c159aa77c809ddd02c91703fddc0af630bd5d1622a5508",
+        "77486a0a53f06152a4e0f007904acaf8c224d8877954d1b7a26439ea8fccf837"
       ],
-      "bytes": 6230,
+      "bytes": 6789,
       "mode": "0644",
       "path": "data/graphics/rootfs-patch.json",
-      "sha256": "0e1026d97c1b1401a8c159aa77c809ddd02c91703fddc0af630bd5d1622a5508"
+      "sha256": "d22029150723e45cd336d3d7e909605ce38f329c14e7b139ad9991f0359913c8"
     },
     {
       "before_sha256": [
@@ -454,6 +455,15 @@
       "before_sha256": [
         null
       ],
+      "bytes": 12738,
+      "mode": "0644",
+      "path": "scripts/google_services_smoke_contract.py",
+      "sha256": "f086aab6b65c065df9656bd91bd5a9952a71443eeba828d8cfc9e7e9cc3b4408"
+    },
+    {
+      "before_sha256": [
+        null
+      ],
       "bytes": 10097,
       "mode": "0755",
       "path": "scripts/profile-gles-renderer.py",
@@ -492,6 +502,51 @@
     },
     {
       "before_sha256": [
+        "93ec8da956c986b75990e78dada914ccd721a762fecde9b3238c738d9fa17d24"
+      ],
+      "bytes": 1773788,
+      "mode": "0755",
+      "path": "scripts/smoke-camera-runtime.sh",
+      "sha256": "184d5de6dbfbff167b81fbf00f156b11608437a8b93aa27552fe887d445e32be"
+    },
+    {
+      "before_sha256": [
+        "26d77feb37b72732f9c89d433d9e2a408872118f51fdf81a459c3c6a795906bd"
+      ],
+      "bytes": 28818,
+      "mode": "0755",
+      "path": "scripts/smoke-google-services-gate.sh",
+      "sha256": "8207aaac8640d7d4f164b2829d8a99dae1ecf7b92ea688df02427a3c8d196a9e"
+    },
+    {
+      "before_sha256": [
+        "897e6bc52cd0af0ce299cb80d4d436e3ddac815da3eb8bc66c386a289e922700"
+      ],
+      "bytes": 4704,
+      "mode": "0755",
+      "path": "scripts/smoke-google-services-runtime.sh",
+      "sha256": "8e6fe0817a103afbcb2072815566c72df989043fcea74cbc5850baed96f76380"
+    },
+    {
+      "before_sha256": [
+        "06001be58306c064c1e3c5af31522de22e53bc0caa02c9835fb7362d42bbcc13"
+      ],
+      "bytes": 11454,
+      "mode": "0755",
+      "path": "scripts/smoke-native-shim.py",
+      "sha256": "48f0e3413e0660b74fb0f26c7a641bf3188f99866219547f10b00e6aa20676f8"
+    },
+    {
+      "before_sha256": [
+        "ff88228b898616de0bb8397ee088e3299789e331b70a4f310750ef6cb0968e8d"
+      ],
+      "bytes": 8089,
+      "mode": "0755",
+      "path": "scripts/smoke-statfs-coherence.py",
+      "sha256": "8fd05e3447751494519c148bd844bb46cca735884210fc1ae78df4c1280f1ef5"
+    },
+    {
+      "before_sha256": [
         null
       ],
       "bytes": 6368,
@@ -514,21 +569,23 @@
     {
       "before_sha256": [
         "fbdfb6c9ba90a938501a69093d307e01bbc3a315ff83998f919ff9d178b9db0c",
-        "a790a9ce0cc7df54013bdcdff0571838d3c7b25a3b6e0446351dada4bf570eef"
+        "a790a9ce0cc7df54013bdcdff0571838d3c7b25a3b6e0446351dada4bf570eef",
+        "9e099a00b30a32c5e7c2767c684cad889d63e7e4848a5d6bf5e373e5b7807411"
       ],
-      "bytes": 41512,
+      "bytes": 44557,
       "mode": "0755",
       "path": "scripts/test-bootstrap-contract.py",
-      "sha256": "9e099a00b30a32c5e7c2767c684cad889d63e7e4848a5d6bf5e373e5b7807411"
+      "sha256": "9ba195c36ab95a96648c140077bcf8ec4b950fec43b3d65950d616c913e4d05d"
     },
     {
       "before_sha256": [
-        "584292ac26762512229100cb001c57fa70a9d1bc847bae88e85e5ca662fda183"
+        "584292ac26762512229100cb001c57fa70a9d1bc847bae88e85e5ca662fda183",
+        "9bd5709d7513b79f5b30ab71902f66341c5e260ffc8a154552ab69dcea4f5d56"
       ],
-      "bytes": 45374,
+      "bytes": 46284,
       "mode": "0755",
       "path": "scripts/test-build-contract.py",
-      "sha256": "9bd5709d7513b79f5b30ab71902f66341c5e260ffc8a154552ab69dcea4f5d56"
+      "sha256": "faffdda4466dcc991b86be5012fe4efd48dcffd7277bab0f89d6aa42e73615d1"
     },
     {
       "before_sha256": [
@@ -538,6 +595,15 @@
       "mode": "0755",
       "path": "scripts/test-build-metadata.py",
       "sha256": "e0b9a402f0c2dc27abae3c283dd4c12fb03fa1868219376f009417f58f4db8ec"
+    },
+    {
+      "before_sha256": [
+        "29db1b98e945e80a1880649f5f4e8ba18c5bbed980f2abf83ef9f070d1808fba"
+      ],
+      "bytes": 26922,
+      "mode": "0755",
+      "path": "scripts/test-cellular-profile.py",
+      "sha256": "6df197cf447589af8b987fd98beb4dee60f51f6dafa48203b9a70fff9b5c6c0e"
     },
     {
       "before_sha256": [
@@ -650,12 +716,13 @@
       "before_sha256": [
         null,
         "1fa09a22d6511c6de3c16e2904e8fd981c05890dc7f02975b174c45106b039a2",
-        "b5b2ff7c4293a46825482d9ad3bf79f4c1eef480a3af574e8a44af44318ed9a7"
+        "b5b2ff7c4293a46825482d9ad3bf79f4c1eef480a3af574e8a44af44318ed9a7",
+        "bd91728fe417ccf76bdc6a949854e515f0e5cfc90e135584b7ef1dff10d4bd10"
       ],
-      "bytes": 22699,
+      "bytes": 22919,
       "mode": "0755",
       "path": "scripts/test-proxy-bootstrap.py",
-      "sha256": "bd91728fe417ccf76bdc6a949854e515f0e5cfc90e135584b7ef1dff10d4bd10"
+      "sha256": "76251c6bd8074b4ba5326a682e7852e296bd69183d4396a88525e0a1953a56d8"
     },
     {
       "before_sha256": [
@@ -695,6 +762,15 @@
       "mode": "0755",
       "path": "scripts/test-proxy-diagnostic-dispatch.py",
       "sha256": "e5183ead3dcd2822ffcfb517d702e1ee4a2e0c457f52f2037d4738571a2631f1"
+    },
+    {
+      "before_sha256": [
+        "557c33098f80ea2c8d50b2df9045c23330b7d0afe6ef0f3d86c4208709fd6209"
+      ],
+      "bytes": 3179,
+      "mode": "0755",
+      "path": "scripts/test-proxy-state.py",
+      "sha256": "6bafa57ca5fe96395057193ad90e56dc061527076001d0050d42ce243f489ec9"
     },
     {
       "before_sha256": [
@@ -858,12 +934,13 @@
         "e8fb0a65d3ee3d74a821df8683fea4ed248013eec5a2c2c30a4ab5c10a0874d3",
         "e66b69c00ed6c6804e04ba66c9cb6f011ac78fea01498689bed62e909b30565f",
         "3e38f80f458cb12ce94f19542c5468989b508e33eda6e07aa5718825fc253b77",
-        "31dc5846e5aeb806c695e2dbb105d8a4efa9e5b0f03395bf7858872dda37bd08"
+        "31dc5846e5aeb806c695e2dbb105d8a4efa9e5b0f03395bf7858872dda37bd08",
+        "80ad7c7b59408b66894e5eb2dbac21cb9fbbd72be7cb5a76a759acece7342cfe"
       ],
-      "bytes": 150310,
+      "bytes": 163754,
       "mode": "0644",
       "path": "src/xenoid/convergence.py",
-      "sha256": "80ad7c7b59408b66894e5eb2dbac21cb9fbbd72be7cb5a76a759acece7342cfe"
+      "sha256": "c2475f0a2379d9511b23195d4e69cca8a5281e2e43546b6036521f0753c40a13"
     },
     {
       "before_sha256": [
@@ -885,6 +962,16 @@
       "mode": "0644",
       "path": "src/xenoid/device_identity.py",
       "sha256": "5ebf84ad25662708f684eed475bd67b73127b4618a40f8597308da1d4c692c97"
+    },
+    {
+      "before_sha256": [
+        "9f008e9308a4c8af0b92257cde621bf286fa0628a2a65b2a497bdf2dab216c55",
+        "09ea6726fdf1ade961f2cc672679f4389c8d566680e50f2d4cf63240142df9be"
+      ],
+      "bytes": 79299,
+      "mode": "0644",
+      "path": "src/xenoid/gates.py",
+      "sha256": "f070efc8dbe00a18735e676c6f26c53499b4411af94652a95287a84c01b25cac"
     },
     {
       "before_sha256": [
@@ -911,12 +998,13 @@
       "before_sha256": [
         null,
         "57cd2947cc0c79e4a1c775d43afa67f954b5ab800381a5f279a5449e4c2f4817",
-        "91d5b868dde82812ba71b30e950b7fb9845bc0d9c19a4e54a5ebc7bd8a58fab3"
+        "91d5b868dde82812ba71b30e950b7fb9845bc0d9c19a4e54a5ebc7bd8a58fab3",
+        "f018a25953f16a9b22cd08f9b344e4cbbe92c7c66bcb388283faee2cfa449487"
       ],
-      "bytes": 29224,
+      "bytes": 29312,
       "mode": "0644",
       "path": "src/xenoid/graphics_patch.py",
-      "sha256": "f018a25953f16a9b22cd08f9b344e4cbbe92c7c66bcb388283faee2cfa449487"
+      "sha256": "db116a9ae831794305ca7b5ab2c4a1ece103a2f26eb4257ce42499685096d5d7"
     },
     {
       "before_sha256": [
@@ -1002,23 +1090,55 @@
     },
     {
       "before_sha256": [
-        "280e724c5bc47b8795bd67e0f694b8a215a414746fd4eb57f95b22430874baa7"
+        "280e724c5bc47b8795bd67e0f694b8a215a414746fd4eb57f95b22430874baa7",
+        "047874ffafdeca20e93f651b2082d00395d7cab87d517cdba10e75064a01b020",
+        "efcd348b56302280f9b774ab87b4ec25ee0e75f3467cea30b22d4af2a77b0e7e"
       ],
-      "bytes": 113408,
+      "bytes": 113939,
       "mode": "0644",
       "path": "src/xenoid/runtime_image.py",
-      "sha256": "047874ffafdeca20e93f651b2082d00395d7cab87d517cdba10e75064a01b020"
+      "sha256": "d325bb1ea0014efcf2a5f07054d9877d28ac381a301f89cf06e380bf1f65d9de"
+    },
+    {
+      "before_sha256": [
+        "dab9039a7b3663e2e342fe28014b23e91d4601c04bfdfded50481e5f8c071f91"
+      ],
+      "bytes": 60995,
+      "mode": "0644",
+      "path": "tests/camera-runtime-probe/java/org/example/cameraruntimeprobe/RecorderProbeActivity.java",
+      "sha256": "f425e5ce86f2a58bcae9b2780368c3cb592dd9aa5ba40b111dfce730dc54a9c9"
+    },
+    {
+      "before_sha256": [
+        "0613557daf174684bb307cfca3cccf6c1b32025a5a22c0b688f62b6b8e7057c0",
+        "5539eed3d871b49463e4b7fb042f2a38b95e2b11af5225a29835ee6af413c157",
+        "6f752566e6d72811b5f66e86f35ba12ba0fbb64e10f3970a8a192eea433799f5"
+      ],
+      "bytes": 51513,
+      "mode": "0644",
+      "path": "tests/camera-runtime-probe/java/org/example/cameraruntimeprobe/ReplayProbeActivity.java",
+      "sha256": "75202717dfbed38ee5a664974b97e5f44e6c47b0aca601cc6144f2bc0392144f"
+    },
+    {
+      "before_sha256": [
+        "0b903f5187f3730b3538e2cb6a99876f807ca013719462e476909d1f20ff20ea"
+      ],
+      "bytes": 19688,
+      "mode": "0644",
+      "path": "tests/google-services-runtime-probe/java/org/example/googleservicesruntimeprobe/ProbeActivity.java",
+      "sha256": "ebac2e0a10773ff685b55bbaec7186e70d18e9f6be9e0a123c4ccf265dff7863"
     },
     {
       "before_sha256": [
         null,
         "adfc577eee2734c9c765a3eeac1656b6ed626ba72e0b33880a8d5fab67b7e85d",
-        "c468356de817f71ce249b0a7465af7bc4918e676fa8ae68379d51f3bbd3b3d8c"
+        "c468356de817f71ce249b0a7465af7bc4918e676fa8ae68379d51f3bbd3b3d8c",
+        "e23066d62447abe67977ac2df69fbb26491f1a8f84d1b309ff127e29af28cb70"
       ],
-      "bytes": 24414,
+      "bytes": 24608,
       "mode": "0644",
       "path": "tests/test_graphics_patch.py",
-      "sha256": "e23066d62447abe67977ac2df69fbb26491f1a8f84d1b309ff127e29af28cb70"
+      "sha256": "6f243e2e1b034b222ec2fa3cec656ccdcdda3adc295fb5fdda6f27b3833e1eb6"
     },
     {
       "before_sha256": [

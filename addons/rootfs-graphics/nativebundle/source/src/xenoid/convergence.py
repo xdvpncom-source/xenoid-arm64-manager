@@ -2309,16 +2309,28 @@ class ConvergenceExecutor:
                 completed.add("graphics_ready")
                 self._verify_after_phase(journal_state, skip_build=True)
 
-        journal_state = self._component_phase(
-            "identity_converged",
-            "reconcile_identity",
-            final_actions["identity"],
-            {"action": final_actions["identity"], "regeneration_capability": regeneration_capability},
-            journal_state,
-            completed,
-            reporter,
-            deadline,
-        )
+        if (
+            runtime_started_again
+            and journal_state is not None
+            and "identity_converged" in completed
+            and final_actions["identity"] == "converge"
+            and regeneration_capability is None
+        ):
+            # Completed identity proved the earlier Android runtime, not the
+            # property area after this real same-container restart. Replay its
+            # existing target without rewinding the retained later phase.
+            self._replay_completed_identity(journal_state, reporter, deadline)
+        else:
+            journal_state = self._component_phase(
+                "identity_converged",
+                "reconcile_identity",
+                final_actions["identity"],
+                {"action": final_actions["identity"], "regeneration_capability": regeneration_capability},
+                journal_state,
+                completed,
+                reporter,
+                deadline,
+            )
         journal_state = self._component_phase(
             "location_converged",
             "reconcile_location",
@@ -2367,16 +2379,27 @@ class ConvergenceExecutor:
             reporter,
             deadline,
         )
-        journal_state = self._component_phase(
-            "proxy_converged",
-            "reconcile_proxy_desired",
-            final_actions["proxy"],
-            {},
-            journal_state,
-            completed,
-            reporter,
-            deadline,
-        )
+        if (
+            runtime_started_again
+            and journal_state is not None
+            and "proxy_converged" in completed
+            and final_actions["proxy"] in {"reconcile", "recovery"}
+            and regeneration_capability is None
+        ):
+            # A completed proxy phase belongs to the previous runtime epoch.
+            # Reconcile the same saved desired target without rewinding it.
+            self._replay_completed_proxy(journal_state, reporter, deadline)
+        else:
+            journal_state = self._component_phase(
+                "proxy_converged",
+                "reconcile_proxy_desired",
+                final_actions["proxy"],
+                {},
+                journal_state,
+                completed,
+                reporter,
+                deadline,
+            )
         journal_state = self._component_phase(
             "protection_converged",
             "reconcile_protection",
@@ -2426,6 +2449,236 @@ class ConvergenceExecutor:
         if isinstance(accepted_observation, Mapping):
             return accepted_observation
         return self._observe(skip_build=True)
+
+    def _replay_completed_identity(
+        self,
+        journal_state: Mapping[str, Any],
+        reporter: _Progress,
+        deadline: float | None,
+    ) -> None:
+        self._check_deadline(deadline, "identity_converged")
+        timeout_scope = (
+            command_timeout(max(0.001, deadline - time.monotonic()))
+            if deadline is not None
+            else contextlib.nullcontext()
+        )
+        with timeout_scope:
+            from functools import wraps
+            from .device_identity import DeviceIdentityStore, IdentityError, container_epoch
+
+            store = DeviceIdentityStore(self.manager.context)
+            try:
+                existing = store.load()
+            except IdentityError as error:
+                raise ConvergenceError("convergence_existing_identity_required", phase="identity_converged") from error
+            container_id = _expected_runtime_id(journal_state)
+            if (
+                not isinstance(existing, Mapping)
+                or existing.get("pending") is not None
+                or existing.get("pendingStable") is not None
+                or not isinstance(existing.get("active"), Mapping)
+                or existing["active"].get("phase") != "applied"
+                or existing["active"].get("containerEpoch") != container_epoch(container_id)
+                or self.manager.location_runtime_container_id() != container_id
+            ):
+                raise ConvergenceError("convergence_existing_identity_required", phase="identity_converged")
+            existing_bytes = _canonical_bytes(existing)
+
+            def existing_drm() -> str:
+                self._check_deadline(deadline, "identity_converged")
+                timeout = min(10.0, max(0.001, deadline - time.monotonic())) if deadline is not None else 10.0
+                observed = self.manager.docker_exec(
+                    ["sh", "-c", "cat /data/local/tmp/xenoid-profile/drm_device_unique_id 2>/dev/null || true"],
+                    timeout=timeout,
+                )
+                self._check_deadline(deadline, "identity_converged")
+                value = str(observed.get("stdout") or "").strip() if isinstance(observed, Mapping) else ""
+                if not isinstance(observed, Mapping) or observed.get("ok") is not True or re.fullmatch(r"[0-9a-f]{32}", value) is None:
+                    raise ConvergenceError("convergence_existing_drm_required", phase="identity_converged")
+                return value
+
+            hostname_read = ["sh", "-c", "set -eu; p=/data/local/tmp/xenoid-profile/hostname; "
+                "[ -f \"$p\" ]; [ ! -L \"$p\" ]; "
+                "stat -c '%u %g %a %h' \"$p\"; cat \"$p\""]
+
+            def existing_hostname() -> str:
+                self._check_deadline(deadline, "identity_converged")
+                timeout = min(10.0, max(0.001, deadline - time.monotonic())) if deadline is not None else 10.0
+                observed = self.manager.docker_exec(hostname_read, timeout=timeout)
+                self._check_deadline(deadline, "identity_converged")
+                lines = str(observed.get("stdout") or "").splitlines() if isinstance(observed, Mapping) and observed.get("ok") is True else []
+                if len(lines) != 2 or lines[0] != "0 0 600 1" or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,62}", lines[1]) is None:
+                    raise ConvergenceError("convergence_existing_hostname_required", phase="identity_converged")
+                return lines[1]
+
+            hostname = existing_hostname()
+            drm = existing_drm()
+            original_exec = self.manager.docker_exec
+            had_local_exec = "docker_exec" in getattr(self.manager, "__dict__", {})
+            drm_read = ["sh", "-c", "cat /data/local/tmp/xenoid-profile/drm_device_unique_id 2>/dev/null || true"]
+
+            @wraps(original_exec)
+            def existing_only_exec(command: Any, *args: Any, **kwargs: Any) -> Any:
+                result = original_exec(command, *args, **kwargs)
+                if command == drm_read and (
+                    not isinstance(result, Mapping)
+                    or result.get("ok") is not True
+                    or str(result.get("stdout") or "").strip() != drm
+                ):
+                    # Reject the real failed/changed inner read before the original
+                    # ensure_drm_identity can enter its new-token fallback.
+                    raise ConvergenceError("convergence_existing_drm_required", phase="identity_converged")
+                if command == hostname_read and (
+                    not isinstance(result, Mapping)
+                    or result.get("ok") is not True
+                    or str(result.get("stdout") or "").splitlines() != ["0 0 600 1", hostname]
+                ):
+                    raise ConvergenceError("convergence_existing_hostname_required", phase="identity_converged")
+                return result
+
+            self.manager.docker_exec = existing_only_exec
+            try:
+                self._phase_call(
+                    "identity_converged", "reconcile_identity", reporter, deadline,
+                    action="converge", regeneration_capability=None,
+                )
+            finally:
+                if had_local_exec:
+                    self.manager.docker_exec = original_exec
+                else:
+                    del self.manager.docker_exec
+            if _canonical_bytes(store.load()) != existing_bytes or existing_drm() != drm or existing_hostname() != hostname:
+                raise ConvergenceError("convergence_existing_identity_changed", phase="identity_converged")
+            # The original final live acceptance still checks the full profile.
+            # Do not advance identity_converged behind a retained proxy/later phase.
+            self._verify_after_phase(journal_state, skip_build=True)
+            self._check_deadline(deadline, "identity_converged")
+
+    def _replay_completed_proxy(
+        self,
+        journal_state: Mapping[str, Any],
+        reporter: _Progress,
+        deadline: float | None,
+    ) -> None:
+        phase = "proxy_converged"
+        deadline = _shorter_deadline(deadline, _PHASE_DEADLINES_SECONDS.get(phase))
+        self._check_deadline(deadline, phase)
+        generation = journal_state.get("proxyGeneration")
+        enabled = journal_state.get("proxyEnabled")
+        if (
+            type(generation) is not int or generation < 0
+            or not isinstance(enabled, bool)
+            or journal_state.get(_PROXY_BOOTSTRAP_KEY) is not None
+            or getattr(self.manager, "_pending_proxy_restore", None) is not None
+        ):
+            raise ConvergenceError("convergence_existing_proxy_required", phase=phase)
+        original_factory = self.manager.daemon_client
+        manager_attributes = vars(self.manager)
+        factory_was_local = "daemon_client" in manager_attributes
+        factory_local_value = manager_attributes.get("daemon_client")
+        factory_installed = False
+        unbound_default = False
+        protected_clients: dict[int, tuple[Any, list[tuple[str, bool, Any]]]] = {}
+
+        def forbidden_desired_mutation(*args: Any, **kwargs: Any) -> None:
+            raise ConvergenceError("convergence_existing_proxy_mutation_forbidden", phase=phase)
+
+        def protect_client(client: Any) -> Any:
+            if id(client) not in protected_clients:
+                descriptors: list[tuple[str, bool, Any]] = []
+                protected_clients[id(client)] = (client, descriptors)
+            descriptors = protected_clients[id(client)][1]
+            attributes = vars(client)
+            names = ("proxy_source", "proxy_enabled", "proxy_clear", "proxy_select")
+            if unbound_default:
+                # The stock empty disabled target has no persistent instance
+                # binding. Its off reconciliation must not bootstrap one.
+                names += ("proxy_agent_bootstrap",)
+            for name in names:
+                if any(saved[0] == name for saved in descriptors):
+                    continue
+                if not callable(getattr(client, name, None)):
+                    raise ConvergenceError("convergence_manager_capability_missing", phase=phase)
+                local = name in attributes
+                value = attributes.get(name)
+                setattr(client, name, forbidden_desired_mutation)
+                descriptors.append((name, local, value))
+            return client
+
+        def existing_client(*args: Any, **kwargs: Any) -> Any:
+            self._check_deadline(deadline, phase)
+            client = original_factory(*args, **kwargs)
+            self._check_deadline(deadline, phase)
+            return protect_client(client)
+
+        def desired_target() -> bytes:
+            nonlocal unbound_default
+            client = existing_client()
+            status = client.proxy_status()
+            self._check_deadline(deadline, phase)
+            if (
+                not isinstance(status, Mapping) or status.get("ok") is not True
+                or status.get("stateReadable") is not True
+                or type(status.get("generation")) is not int
+                or status.get("generation") != generation or status.get("enabled") is not enabled
+                or not isinstance(status.get("configured"), bool)
+                or not (
+                    status.get("instanceId") == self.manager.context.instance_id
+                    or status.get("instanceId") == "" and generation == 0
+                    and enabled is False and status["configured"] is False
+                )
+            ):
+                raise ConvergenceError("convergence_existing_proxy_required", phase=phase)
+            exported = client.proxy_export()
+            self._check_deadline(deadline, phase)
+            if (
+                not isinstance(exported, Mapping) or exported.get("ok") is not True
+                or exported.get("instanceId") != status["instanceId"]
+                or type(exported.get("generation")) is not int
+                or exported.get("generation") != generation or exported.get("enabled") is not enabled
+                or status["configured"] is not (exported.get("source") is not None)
+            ):
+                raise ConvergenceError("convergence_existing_proxy_required", phase=phase)
+            if status["instanceId"] == "":
+                unbound_default = True
+                for client, _descriptors in list(protected_clients.values()):
+                    protect_client(client)
+            return _canonical_bytes({
+                "instanceId": exported["instanceId"], "generation": generation,
+                "enabled": enabled, "configured": status["configured"], "source": exported.get("source"),
+            })
+
+        timeout_scope = (
+            command_timeout(max(0.001, deadline - time.monotonic()))
+            if deadline is not None else contextlib.nullcontext()
+        )
+        try:
+            with timeout_scope:
+                self.manager.daemon_client = existing_client
+                factory_installed = True
+                before = desired_target()
+                result = self._phase_call(phase, "reconcile_proxy_desired", reporter, deadline)
+                if (
+                    type(result.get("generation")) is not int
+                    or result.get("generation") != generation or result.get("enabled") is not enabled
+                    or desired_target() != before
+                    or getattr(self.manager, "_pending_proxy_restore", None) is not None
+                ):
+                    raise ConvergenceError("convergence_existing_proxy_changed", phase=phase)
+                self._verify_after_phase(journal_state, skip_build=True)
+                self._check_deadline(deadline, phase)
+        finally:
+            if factory_installed:
+                if factory_was_local:
+                    self.manager.daemon_client = factory_local_value
+                else:
+                    del self.manager.daemon_client
+            for client, descriptors in protected_clients.values():
+                for name, local, value in reversed(descriptors):
+                    if local:
+                        setattr(client, name, value)
+                    else:
+                        delattr(client, name)
 
     def _component_phase(
         self,

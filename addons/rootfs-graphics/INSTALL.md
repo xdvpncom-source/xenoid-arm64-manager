@@ -1,34 +1,53 @@
-Worker graphics addon with the pinned SDK compatibility fix
+# Install addon v2
 
-The v0.1.54 base installer and Android image stay the same. This entrypoint
-installs the existing native9da / manifest0842 package and payload, then the
-optional Manager SDK73 compatibility package before restoring any readers.
-The SDK fix preserves ordinary-UID graphics probes through Broker's raw Docker
-transport. Per-device graphics rollback-disabled markers remain untouched.
+This addon targets `rootfs-graphics-addon-v2` on base `v0.1.54`; `--latest=false`.
+Read both completed runtime JSON documents for the measured qualification
+scope before an operator authorizes a rollout. A package check does not
+authorize deployment.
 
-Supply a pinned publication-files.json containing the existing source/payload
-rows plus xenoid-manager-sdk-compat.tar.gz. The SDK tar contains exactly five
-flat files: install-sdk-compat.py, overlay_registry_v3.py, manifest.json,
-script_host.py, and script_host.patch. Every asset has a fixed SHA and size in
-the entrypoint. No network download or Android lifecycle command occurs here.
+Verify all downloaded files and bind the actual publication metadata, not the
+source package's release metadata:
 
-Example (append --check for a read-only package/native applicability check):
-  python3 -B install-addon.py \
-    --release-metadata publication-files.json \
-    --release-metadata-sha256 <published-metadata-SHA256> \
-    --source-archive xenoid-rootfs-graphics-source.tar.gz \
-    --payload-archive xenoid-rootfs-graphics-payload.tar.gz \
-    --sdk-archive xenoid-manager-sdk-compat.tar.gz
+Use the exact SHA-pinned check/install command in [README.md](README.md).
 
-Use the separately pinned controller addon so normal controller reconnects
-preserve registered native and SDK overlays. The controller's base SDK file
-remains e6e; this worker selects SDK73 through its explicit registration.
+After the exact check passes and rollout is authorized, repeat the same command
+without `--check`. Optional existing CLI locations are `--upstream` and
+`--state-root`; consult `install-addon.py --help` for their actual defaults.
+No force option is documented or required.
 
-Active user workers drain at their normal boundary. An unfinished transaction
-refuses the install. Native source installation and registration run under the
-existing deployment lock; that lock is released before the SDK installer takes
-its own lock. Workers/timers restore only after both phases verify. SDK failure
-keeps the original restore intent and paused readers; retry the exact same
-three-archive command. It resumes safely without changing device data or the
-saved per-device graphics choice. SDK source rollback is separately available
-from the SDK package's owner installer and retains the immutable e6e backup.
+The host installer updates managed source/SDK and imports the graphics payload
+for the existing future-creation hook. It does not cold-recreate existing
+Android instances. Keep the current base image, six stable data-file fields,
+Xenoid touch input and app data. Existing instances require the owned normal
+stop/recreate/up workflow with their original data binding; do not delete data
+or rebuild a base image to activate this addon.
+
+The current package has 113 managed native source files, a 115-file runtime
+source map and 25 rootfs payload targets. The two libcutils files implement
+real grow/shrink size seals while retaining the original library behind the
+forwarder. Identity/touch filters are not a substitute for these kernel facts.
+
+Retain each complete 113-entry source journal. The canary host retains 113
+regular preimages; the other 21 hosts retain 112 regular preimages and the
+originally absent helper under their original nullable-backup contract.
+Retain each original rootfs receipt, backup, source/package metadata and SDK
+receipt. A transport timeout is unknown until original read recovery closes
+the recorded actor; do not blindly repeat install or lifecycle operations.
+
+Live cold rollback rehearsal was waived by the user and was not performed.
+Manual recovery is retained: stop the exact owned target; undo its current25
+receipt using the matching25 module and retained backup; restore the original
+23 source package, graphics module, descriptor, transaction-test preimage,
+payload/project pointers and SDK receipt; then use the pinned original23
+module and its original receipt/backup to reapply23 before the original normal
+up workflow. Loading the old23 module against the new25 descriptor is not a
+complete restoration. Do not weaken receipt schemas or improvise missing
+backup/pointer state. This is a manual recipe, not a recorded successful cold
+rollback.
+
+The public installer source has SHA256
+`441f5a57a78d96fbad69679bf50a2fc97c7fa919532d06e8515dfa63bf0e17c5` and 33 passing
+local regression tests. The recorded fleet operations used the original
+installer SHA256 `691455dab9a7223898f00a0b440fdf61e149d31e22c8a7d2bc605d3e8140c113`.
+Those runtime results do not claim that the public installer successor
+was executed on the fleet; native, SDK and payload bytes are unchanged.

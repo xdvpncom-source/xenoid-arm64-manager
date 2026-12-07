@@ -1,26 +1,80 @@
 {
-  "controllerGlobalSdkSha256": "e6e3980c8d91179b0c10fcb3caf6f9629d531e1d7100b81c7eced5f6b7ddad6f",
-  "controllerSourceSha256": "440533250cf59d6ee5ffa074c914775b8fbe0ec86f7663315073dc0d8c8ab2d7",
-  "controllerTailSha256": "02faff8df2ab6a86c829887cee14bd40b5327ff8203f7806c11067e1266c1306",
-  "fleetSourceEvidenceSha256": "0054e611306d5e9c89d44b44c9f13f98ff912a044c79e9ba83c72758de5b5f60",
-  "fleetSourceVerificationReadsRuntime": false,
-  "fullDoctorOrOfficialCertificationClaimed": false,
-  "gles32NativeFenceRuns": 2,
-  "googleReadinessChecked": true,
-  "graphicsHelpersVerifiedPerHost": 2,
-  "manifestSha256": "0db5d5556feac7175f8ed11692de206725744d5b350cf87418705b26ce865a18",
-  "nativePreferencesReadOnlyChecked": true,
-  "nativeSourceFilesVerifiedPerHost": 101,
-  "originalSdkBackupsAndRegistrationsVerified": true,
-  "preparationExecuted": false,
-  "proofModuleSha256": "47915278f91cdfa769108424fee2638599f6d13977550ce800a27d5520fa37ae",
-  "qualificationInstances": 1,
-  "realBrokerOrdinaryUid": 2000,
-  "regenerationExecuted": false,
-  "schema": "dev.xenoid.manager-sdk-public-qualification/v1",
-  "sdkSha256": "73a1446e4eebd591de9d5103ffc62428a0715248322367e104cb69a97690a356",
-  "sdkSourceHostsVerified": 22,
-  "sourceEvidenceSha256": "f4bb3f276defd43b97c4ecef475c3ba3bc72a99473eab31ca7e989b13e803d36",
-  "stateInvariantGroupsPreserved": 12,
-  "vulkanRuns": 2
+  "controllerSourceSha256": "a386a3f57359b60e0a123de0d134f519b5afafa1fb4cb8bc2dea657132feae8d",
+  "counts": {
+    "correspondingSourceArchiveMembers": 114,
+    "correspondingSourceInventoryEntries": 113,
+    "managedNativeSourceFiles": 113,
+    "payloadArchiveMembers": 26,
+    "payloadTargetFiles": 25,
+    "runtimeSourceFiles": 115,
+    "sourceArchiveMembers": 120
+  },
+  "finalNative13": {
+    "allLatestAttemptsPassed": true,
+    "allOriginalQualificationsAtEvaluationPassed": true,
+    "attempts": 22,
+    "fullDoctorQualificationClaimed": false,
+    "identityWrites": 0,
+    "oneAttemptPerHost": true,
+    "originalFreshnessSeconds": 180,
+    "originalJoinSeconds": 60,
+    "qualifiedDevices": 70,
+    "qualifiedHosts": 22,
+    "serviceActions": 0,
+    "timestampsRewritten": false
+  },
+  "forwardDevices": {
+    "fleetForward": 68,
+    "separateCanaryForward": 2,
+    "total": 70
+  },
+  "limitations": {
+    "allDevicesFullDoctorQualifiedClaimed": false,
+    "executionDisclosure": "CPU/software execution remains disclosed; renderer labels alone do not prove GPU hardware acceleration.",
+    "liveColdRollbackRehearsalPerformed": false,
+    "liveColdRollbackRehearsalWaivedByUser": true,
+    "officialGoogleCertificationClaimed": false,
+    "physicalPixel6aConformanceClaimed": false,
+    "regularSourceBackupsAndManualRecoveryRetained": true,
+    "wholeUserdataEqualityClaimed": false,
+    "widevineCertificationClaimed": false
+  },
+  "native9": {
+    "devices": 70,
+    "passedProbes": 630
+  },
+  "nativeManifestSha256": "6afba9807dfc6803cbcc86ff211dc9277c3620f72ec6ae458d62d0355d00127f",
+  "normalRegisteredInventory": {
+    "devices": 70,
+    "hosts": 22
+  },
+  "originalSdk62NormalReadback": {
+    "all22PostresumeSource115AndNativeSdkTupleRechecked": true,
+    "businessWorkflowSuccessClaimed": false,
+    "degradedWorkflowCount": 7,
+    "failedOrPendingWorkflowCount": 0,
+    "inactiveTargetsExcluded": 8,
+    "inactiveTargetsPreserved": true,
+    "restoredTargets": 62,
+    "workflowHealthCounts": {
+      "degraded": 7,
+      "running_no_error_observed": 55
+    }
+  },
+  "originalSdk62Queued": {
+    "inactiveTargetsExcluded": 8,
+    "originalPolicySettingsAndApkPreserved": true,
+    "targets": 62
+  },
+  "patchId": "a9d7f42ae65e747e87ce3d9f52482891e9c2c8d69f37340b808db8c687f24dfa",
+  "payloadArchiveSha256": "9c1049795bc32dc1293bce4d4f5e1c8bc85b56c8b7c270879d375ee0d5ac4311",
+  "publicationReady": true,
+  "readiness": {
+    "devices": 70
+  },
+  "schema": "dev.xenoid.public-manager-sdk-compat-validation/v2",
+  "sdkManifestSha256": "7e99e630fb159c9aa80547a0c102022ddd8c1e80dfdd084d7c30cb16be161bed",
+  "sourceArchiveSha256": "b3e888c835a283d0d0a5ab423d947b818af9462dba02b4efd65e685fcfdc547a",
+  "sourceHosts": 22,
+  "status": "completed"
 }

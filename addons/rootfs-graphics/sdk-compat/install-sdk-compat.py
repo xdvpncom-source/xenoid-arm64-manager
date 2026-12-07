@@ -20,7 +20,7 @@ def private(directory,*,owner):
 def checked_event(archive,record,*,owner):
  if not record.get('eventFile'):return
  registry.need(re.fullmatch(r'event-[0-9]{6}\.json',record['eventFile'])is not None,'sdk_event_name_invalid');raw,mode=registry.regular(archive/record['eventFile'],owner=owner);registry.need(mode==0o600 and registry.sha(raw)==record['eventSha256'],'sdk_event_changed');event=registry.doc(raw)
- registry.need(event.get('schema')=='dev.xenoid.manager-sdk-compat-event/v1'and event.get('sequence')==record['sequence']and event.get('manifestSha256')==registry.SDK_MANIFEST and event.get('originalScriptSha256')==registry.SDK_BEFORE and event.get('nativeFilesVerified')==101 and event.get('managerFilesVerified')==2,'sdk_event_scope_changed')
+ registry.need(event.get('schema')=='dev.xenoid.manager-sdk-compat-event/v1'and event.get('sequence')==record['sequence']and event.get('manifestSha256')==registry.SDK_MANIFEST and event.get('originalScriptSha256')==registry.SDK_BEFORE and event.get('nativeFilesVerified')==113 and event.get('managerFilesVerified')==2,'sdk_event_scope_changed')
  if record['state']in{'committed','rolled-back'}:registry.need(event.get('state')==record['state'],'sdk_event_state_changed')
 
 def pointer(base,*,owner):
@@ -40,7 +40,7 @@ def graphics_state(base,*,owner):
  identity,mode=registry.regular(base/'identity_reservations.py',owner=owner);registry.need(registry.sha(identity)==IDENTITY_OWNER and mode==0o755,'sdk_identity_owner_changed')
  return raw,manifest
 def verify_native(upstream,manifest,*,owner):
- registry.need(len(manifest['files'])==101,'sdk_native_count_changed')
+ registry.need(len(manifest['files'])==113,'sdk_native_count_changed')
  for row in manifest['files']:
   path=Path(row['path']);registry.need(not path.is_absolute()and'..'not in path.parts,'sdk_native_path_invalid');raw,mode=registry.regular(upstream/path,owner=owner)
   registry.need(registry.sha(raw)==row['sha256']and len(raw)==row['bytes']and mode==int(row['mode'],8),'sdk_native_source_changed')
@@ -68,7 +68,7 @@ def operate(base,package,archive,upstream,*,mode,owner=0,readers=active_readers,
     event=registry.doc(registry.regular(archive/record['eventFile'],owner=owner)[0]);registry.need(event.get('sdkPointerSha256')==registry.sha(original_pointer)and event.get('sdkSha256')==registry.SDK_AFTER,'sdk_committed_pointer_changed')
   registry.need(record is not None or(registry.sha(current)==registry.SDK_BEFORE and original_pointer is None),'sdk_original_backup_required')
   registry.need(not readers(),'sdk_readers_must_be_quiescent')
-  if mode=='check':return{'ok':True,'check':True,'sdkChanges':int(registry.sha(current)!=registry.SDK_AFTER),'registrationChanges':int(original_pointer is None),'manifestSha256':descriptor_sha,'sdkSha256':registry.sha(current),'nativeFilesVerified':101,'managerFilesVerified':2,'runtimeCommandsExecuted':False,'serviceChanged':False}
+  if mode=='check':return{'ok':True,'check':True,'sdkChanges':int(registry.sha(current)!=registry.SDK_AFTER),'registrationChanges':int(original_pointer is None),'manifestSha256':descriptor_sha,'sdkSha256':registry.sha(current),'nativeFilesVerified':113,'managerFilesVerified':2,'runtimeCommandsExecuted':False,'serviceChanged':False}
   if record is None:
    registry.need(mode=='apply'and registry.sha(current)==registry.SDK_BEFORE and original_pointer is None,'sdk_original_backup_required')
    if not archive.parent.exists():archive.parent.mkdir(mode=0o700);registry.sync(archive.parent.parent)
@@ -92,11 +92,11 @@ def operate(base,package,archive,upstream,*,mode,owner=0,readers=active_readers,
    (verify or(lambda:verify_native(upstream,manifest,owner=owner)))()
    if mode=='apply':registry.register_sdk(base,native_raw,payload,owner=owner,check=True)
    else:registry.need(pointer(base,owner=owner)is None,'sdk_rollback_pointer_failed')
-   record['sequence']+=1;record['state']='committed'if mode=='apply'else'rolled-back';record.pop('pendingAction',None);new_pointer=pointer(base,owner=owner);event={'schema':'dev.xenoid.manager-sdk-compat-event/v1','sequence':record['sequence'],'state':record['state'],'manifestSha256':descriptor_sha,'sdkSha256':desired,'originalScriptSha256':registry.SDK_BEFORE,'sdkPointerSha256':registry.sha(new_pointer)if new_pointer is not None else None,'graphicsPointerSha256':registry.sha(graphics),'nativeFilesVerified':101,'managerFilesVerified':2}
+   record['sequence']+=1;record['state']='committed'if mode=='apply'else'rolled-back';record.pop('pendingAction',None);new_pointer=pointer(base,owner=owner);event={'schema':'dev.xenoid.manager-sdk-compat-event/v1','sequence':record['sequence'],'state':record['state'],'manifestSha256':descriptor_sha,'sdkSha256':desired,'originalScriptSha256':registry.SDK_BEFORE,'sdkPointerSha256':registry.sha(new_pointer)if new_pointer is not None else None,'graphicsPointerSha256':registry.sha(graphics),'nativeFilesVerified':113,'managerFilesVerified':2}
    event_name='event-'+str(record['sequence']).zfill(6)+'.json';immutable(archive/event_name,encoded(event),owner=owner);record['eventFile']=event_name;record['eventSha256']=registry.sha(encoded(event));registry.publish(record_path,encoded(record),0o600)
   except BaseException:
    observed,_=registry.regular(target,owner=owner);registry.need(registry.sha(observed)in{registry.SDK_BEFORE,registry.SDK_AFTER},'sdk_unknown_concurrent_source_preserved');registry.publish(target,current,current_mode);restore_pointer(base,original_pointer);record['state']='failed-restored';registry.publish(record_path,encoded(record),0o600);raise
-  return{'ok':True,'state':record['state'],'manifestSha256':descriptor_sha,'sdkSha256':desired,'beforeSha256':registry.SDK_BEFORE,'afterSha256':registry.SDK_AFTER,'operationRecord':str(record_path),'operationRecordSha256':registry.sha(encoded(record)),'backup':str(archive/'original-script_host.py'),'backupSha256':registry.SDK_BEFORE,'eventFile':record['eventFile'],'eventSha256':record['eventSha256'],'nativeFilesVerified':101,'managerFilesVerified':2,'runtimeCommandsExecuted':False,'serviceChanged':False}
+  return{'ok':True,'state':record['state'],'manifestSha256':descriptor_sha,'sdkSha256':desired,'beforeSha256':registry.SDK_BEFORE,'afterSha256':registry.SDK_AFTER,'operationRecord':str(record_path),'operationRecordSha256':registry.sha(encoded(record)),'backup':str(archive/'original-script_host.py'),'backupSha256':registry.SDK_BEFORE,'eventFile':record['eventFile'],'eventSha256':record['eventSha256'],'nativeFilesVerified':113,'managerFilesVerified':2,'runtimeCommandsExecuted':False,'serviceChanged':False}
  finally:os.close(lock)
 def main():
  parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--package',type=Path,required=True);parser.add_argument('--manifest-sha256',required=True);parser.add_argument('--upstream',type=Path,default=Path('/opt/xenoid-fleet/upstream'));modes=parser.add_mutually_exclusive_group(required=True);modes.add_argument('--check',action='store_true');modes.add_argument('--apply',action='store_true');modes.add_argument('--rollback',action='store_true');args=parser.parse_args();registry.need(os.geteuid()==0 and args.manifest_sha256==registry.SDK_MANIFEST,'sdk_root_or_manifest_pin');base=Path('/opt/xenoid-fleet/panel-scripts');archive=base.parent/'sdk-compat-install'/registry.SDK_MANIFEST

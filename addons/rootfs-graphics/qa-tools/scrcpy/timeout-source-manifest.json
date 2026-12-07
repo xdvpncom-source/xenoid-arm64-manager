@@ -1,0 +1,49 @@
+{
+  "actualQa25CauseProven": false,
+  "files": {
+    "LICENSE": {
+      "bytes": 11387,
+      "sha256": "5e6597827749877cca06765747bf29ed9205ed5021c6aec1ad42373711bcda05"
+    },
+    "NOTICE.txt": {
+      "bytes": 567,
+      "sha256": "d4c046ef704a47c326e090c2b2677504f321fe23b7dfe5b821d960c96f194db3"
+    },
+    "README.txt": {
+      "bytes": 2273,
+      "sha256": "c9141b3b8042b6d3451e562e3a84a831cf46a152574aa136ce1f1bf4eed1cac5"
+    },
+    "prepare.py": {
+      "bytes": 1482,
+      "sha256": "11982c597e711a02d28927235edecc05348c55931dad48c70fe5eb5c45eac64d"
+    },
+    "source-review.json": {
+      "bytes": 1083,
+      "sha256": "65a1a6f608fdf445fb5987e9c1a478ac070685e291ee2bd7afeb96b3322afd64"
+    },
+    "test-output.txt": {
+      "bytes": 1247,
+      "sha256": "474ae168c71994dd08695bfc25c763f9edd5b39bb26cba1e01be4e6ce315c1fa"
+    },
+    "test_timeout.py": {
+      "bytes": 7130,
+      "sha256": "f7dfea2cb7258ac59ac037751c95888233bd2cda58a939050ce9309e5b21d81a"
+    },
+    "timeout-original.c": {
+      "bytes": 1760,
+      "sha256": "864f2e0dc39343d0f7c4bbab9097480b8e417971e6631f223a365909571967d8"
+    },
+    "timeout-publication.patch": {
+      "bytes": 758,
+      "sha256": "8ed8dda76c45cb2cf0b4cbdb106528350dbadb21f4f97d4b156add2c636049b8"
+    },
+    "timeout.c": {
+      "bytes": 1760,
+      "sha256": "9d8e9d7a18fcabbfeefc950e7aeed198bec3b4bab10bca5cd45185f093a54178"
+    }
+  },
+  "remoteExecuted": false,
+  "schema": "dev.xenoid.source-only-review-manifest/v1",
+  "sourceOnly": true,
+  "tests": 7
+}

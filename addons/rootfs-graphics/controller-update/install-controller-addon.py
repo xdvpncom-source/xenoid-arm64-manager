@@ -11,13 +11,13 @@ import stat
 
 HERE = Path(__file__).resolve().parent
 PINS = {
-    "maintenance/install-maintenance-tail.py": "5ebe517decb0b30d8bf4a729995bcaa88d4ad505726db352db4bdcfa61a7577e",
+    "maintenance/install-maintenance-tail.py": "c5f3b73c345a6850b9735741382149d62914952318c214c93b784f63c91e6b46",
     "maintenance/device_scripts.py": "a24f20f790aa621eb0f2594b2aae393c68978d29a2b1b2c0919cb2626d8875bf",
-    "maintenance/maintenance_tail.py": "02faff8df2ab6a86c829887cee14bd40b5327ff8203f7806c11067e1266c1306",
-    "sdk/install-controller-sdk-overlay.py": "cb866ee94df387262c33ae0e1d6146e60432c29b3822b8fd1fef6d3f0e8e3ee2",
+    "maintenance/maintenance_tail.py": "a49aace7d94a5af1711b39de7ce8f583ac3bc52b56a9b77cd6a10b1cc9e2f2ba",
+    "sdk/install-controller-sdk-overlay.py": '2c1dbb4d11dedcfdabdf413b301aedfadc30b96517ffbba1b9089d7e4e9c4ea6',
 }
 BASE_SDK = "e6e3980c8d91179b0c10fcb3caf6f9629d531e1d7100b81c7eced5f6b7ddad6f"
-FINAL = "440533250cf59d6ee5ffa074c914775b8fbe0ec86f7663315073dc0d8c8ab2d7"
+FINAL = 'a386a3f57359b60e0a123de0d134f519b5afafa1fb4cb8bc2dea657132feae8d'
 
 
 def need(value, code):
@@ -113,7 +113,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--controller-root", type=Path, default=Path("/opt/xenoid-fleet-panel/current"))
     parser.add_argument("--tail-archive", type=Path,
-                        default=Path("/var/lib/xenoid-fleet-control/controller-maintenance-tail") / PINS["maintenance/device_scripts.py"])
+                        default=Path("/var/lib/xenoid-fleet-control/controller-maintenance-tail") / PINS["maintenance/device_scripts.py"] / PINS["maintenance/maintenance_tail.py"])
     parser.add_argument("--sdk-archive", type=Path,
                         default=Path("/var/lib/xenoid-controller-sdk-overlay") / FINAL)
     modes = parser.add_mutually_exclusive_group(required=True)

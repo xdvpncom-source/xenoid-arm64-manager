@@ -10,14 +10,30 @@
   },
   "changedFiles": [
     "data/graphics/rootfs-patch.json",
+    "scripts/google_services_smoke_contract.py",
+    "scripts/smoke-camera-runtime.sh",
+    "scripts/smoke-google-services-gate.sh",
+    "scripts/smoke-google-services-runtime.sh",
+    "scripts/smoke-native-shim.py",
+    "scripts/smoke-statfs-coherence.py",
+    "scripts/test-bootstrap-contract.py",
+    "scripts/test-build-contract.py",
+    "scripts/test-cellular-profile.py",
+    "scripts/test-proxy-bootstrap.py",
+    "scripts/test-proxy-state.py",
     "scripts/test-rootfs-graphics-integration.py",
     "src/xenoid/backend.py",
     "src/xenoid/convergence.py",
+    "src/xenoid/gates.py",
     "src/xenoid/graphics.py",
     "src/xenoid/graphics_patch.py",
+    "src/xenoid/runtime_image.py",
+    "tests/camera-runtime-probe/java/org/example/cameraruntimeprobe/RecorderProbeActivity.java",
+    "tests/camera-runtime-probe/java/org/example/cameraruntimeprobe/ReplayProbeActivity.java",
+    "tests/google-services-runtime-probe/java/org/example/googleservicesruntimeprobe/ProbeActivity.java",
     "tests/test_graphics_patch.py"
   ],
-  "graphicsPatchId": "1aec66f5860acf46956cf604ff1a07cebe4b1dc34134abe505e222556eb31fd5",
+  "graphicsPatchId": "a9d7f42ae65e747e87ce3d9f52482891e9c2c8d69f37340b808db8c687f24dfa",
   "hostMemoryAddon": {
     "before_sha256": [
       "82d2606cded947ce4d9e7d3e57968e20323609e11769dbcd1d6f256958bbde04"
@@ -27,9 +43,9 @@
     "path": "manager-qa/qa_host_memory.py",
     "sha256": "edf6df324a6236a9bf94a349e746c97b428916616125da1d47c651821dea1c3d"
   },
-  "installerSha256": "f77c8e032e771f7337acfd35c5a3f0b8441743bf10f10caf01540956e93b4ca9",
-  "nativeApplySha256": "256b74a271241b407425d8e44547c363881d13125709dc4ef05e7cb2caa8e305",
-  "nativeManifestSha256": "0842e9b5b2158f76238e954310078c13910e018658a996a5802909dd6ac25d9c",
+  "installerSha256": "0bb4c55371f65afc5a14270786937a93a280a2e2995f5e592326d36994ca23f5",
+  "nativeApplySha256": "a99fa2abbef1fe72de2c8bceb542b7996662b3b078b0e668df56c548b65d6183",
+  "nativeManifestSha256": "6afba9807dfc6803cbcc86ff211dc9277c3620f72ec6ae458d62d0355d00127f",
   "rollback": {
     "bytes": 19534,
     "mode": "0755",
@@ -39,6 +55,6 @@
   "runtimeCommandsExecuted": false,
   "schema": "dev.xenoid.rootfs-graphics-source-distribution/v1",
   "sourceBaseTree": "1e632d71b9b35bfd616aa0361c491799ffccbf2a",
-  "sourceFiles": 101,
+  "sourceFiles": 113,
   "upstreamRevision": "c07e56b4aef8cd7e4d56eed11c84781369d29997"
 }

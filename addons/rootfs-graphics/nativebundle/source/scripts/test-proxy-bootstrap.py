@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Real journal/Executor and backend-hook regressions; no Android or network."""
-import contextlib,copy,fnmatch,hashlib,importlib.util,json,os,shutil,sys,tempfile,types,unittest
+import contextlib,copy,fnmatch,hashlib,importlib.util,json,os,secrets,shutil,sys,tempfile,types,unittest
 from pathlib import Path
+from urllib.parse import urlunsplit
 from unittest.mock import patch
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -13,7 +14,10 @@ from xenoid import backend as b,convergence as c,daemon_client as dc,proxy_boots
 spec=importlib.util.spec_from_file_location('stock_convergence_fixture',BASE/'scripts/test-convergence.py')
 stock=importlib.util.module_from_spec(spec);sys.modules[spec.name]=stock;spec.loader.exec_module(stock)
 POLICY={'schema':'dev.xenoid.proxy-failure-policy/v1','mode':'retry_proxy','retry_delays_seconds':[5,15,60]}
-TEXT='socks5://qa-user:qa-fixture-password@8.8.8.8:1\n'
+# Authentication material is generated only for private temporary fixtures.
+_FIXTURE_USER = secrets.token_hex(8)
+_FIXTURE_SECRET = secrets.token_hex(24)
+TEXT = urlunsplit(('socks5', f'{_FIXTURE_USER}:{_FIXTURE_SECRET}@8.8.8.8:1', '', '', '')) + '\n'
 
 
 class Daemon:
@@ -110,7 +114,7 @@ class BootstrapIntegration(unittest.TestCase):
    journal=c.ConvergenceJournal(m);before=journal.path.read_bytes();source.write_text(TEXT+'changed')
    result=executor().run();self.assertFalse(result['ok']);self.assertEqual(journal.path.read_bytes(),before)
    self.assertEqual(m.events.count('authenticated-set-source'),1);self.assertNotIn('explicit-OFF',m.events)
-   self.assertNotIn('qa-fixture-password',json.dumps(result));self.assertNotIn(str(source),json.dumps(result))
+   self.assertNotIn(_FIXTURE_SECRET,json.dumps(result));self.assertNotIn(str(source),json.dumps(result))
  def test_missing_source_before_first_import_never_calls_direct(self):
   with fixture()as(m,d,request,source,executor,storage):
    source.unlink();result=executor().run(proxy_bootstrap=request)
@@ -282,7 +286,7 @@ class IntentMetadataBoundary(unittest.TestCase):
  def test_source_permissions_links_and_public_redaction(self):
   with fixture()as(m,d,request,source,executor,storage):
    intent=p.bind_request(request,stock.TARGET_DATA_UUID);self.assertEqual(p.read_source(intent),TEXT)
-   public=json.dumps(p.public_intent(intent));self.assertNotIn(str(source),public);self.assertNotIn('qa-fixture-password',public)
+   public=json.dumps(p.public_intent(intent));self.assertNotIn(str(source),public);self.assertNotIn(_FIXTURE_SECRET,public)
    source.chmod(0o644)
    with self.assertRaisesRegex(p.ProxyBootstrapError,'source_unsafe'):p.read_source(intent)
    source.unlink();source.symlink_to('/etc/hosts')
@@ -292,7 +296,7 @@ class IntentMetadataBoundary(unittest.TestCase):
    for key,value in [('enabled',1),('kind',[]),('sourceSha256','bad'),('selectedNode','x'*129)]:
     bad=dict(request);bad[key]=value
     with self.subTest(key=key),self.assertRaises(p.ProxyBootstrapError):p.validate_request(bad)
-   with self.assertRaises(p.ProxyBootstrapError):p.validate_request(dict(request,value='qa-fixture-password'))
+   with self.assertRaises(p.ProxyBootstrapError):p.validate_request(dict(request,value=_FIXTURE_SECRET))
 
 
 if __name__=='__main__':unittest.main()

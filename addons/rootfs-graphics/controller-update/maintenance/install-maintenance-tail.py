@@ -14,7 +14,7 @@ import tempfile
 ORIGINAL = '7a92bf8d8335ff355ecf3e8e061ac9e3ce9377193a6e645e8f587151b7a70bed'
 OVERLAY = 'fc2dc1437023dbb996efa0ab593c8dab30b36de220184967d94a8ce59e8c9b26'
 SOURCE = 'a24f20f790aa621eb0f2594b2aae393c68978d29a2b1b2c0919cb2626d8875bf'
-ADDON = '02faff8df2ab6a86c829887cee14bd40b5327ff8203f7806c11067e1266c1306'
+ADDON = 'a49aace7d94a5af1711b39de7ce8f583ac3bc52b56a9b77cd6a10b1cc9e2f2ba'
 HERE = Path(__file__).resolve().parent
 
 
@@ -209,7 +209,7 @@ def operate(controller_root, archive, *, mode, restart=False, owner=0,
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--controller-root', type=Path, default=Path('/opt/xenoid-fleet-panel/current'))
-    parser.add_argument('--archive', type=Path, default=Path('/var/lib/xenoid-fleet-control/controller-maintenance-tail') / SOURCE)
+    parser.add_argument('--archive', type=Path, default=Path('/var/lib/xenoid-fleet-control/controller-maintenance-tail') / SOURCE / ADDON)
     modes = parser.add_mutually_exclusive_group(required=True)
     for name in ('check', 'apply', 'rollback'):
         modes.add_argument('--' + name, action='store_true')

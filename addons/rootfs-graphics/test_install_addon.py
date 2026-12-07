@@ -195,15 +195,16 @@ class SdkOrderingTests(unittest.TestCase):
             (package/'sdk/undeclared.py').write_text('no')
             with self.assertRaisesRegex(addon.Error,'sdk_package_files_invalid'):addon.validate_package(package,metadata)
 
-    def test_actual_source9da_and_payload_validate_without_native_readme_addition(self):
+    def test_actual_pinned_source_and_payload_validate_without_native_readme_addition(self):
+        actual_addon=load('actual_pinned_installer_archive_case',HERE/'install-addon.py')
         with tempfile.TemporaryDirectory()as directory:
-            root=Path(directory);source_raw=(HERE/addon.SOURCE).read_bytes();payload_raw=(HERE/addon.PAYLOAD).read_bytes()
-            self.assertEqual(addon.sha(source_raw),'9da6a074134c55539bb8442010f26965906371743b502b445518bafdf400ed18')
-            addon.extract(source_raw,root/'source',maximum=32*1024*1024);addon.extract(payload_raw,root/'payload',maximum=192*1024*1024);put_sdk(root)
-            info=addon.document(addon.read(root/'source/distribution.json',128*1024))
+            root=Path(directory);source_raw=(HERE/actual_addon.SOURCE).read_bytes();payload_raw=(HERE/actual_addon.PAYLOAD).read_bytes()
+            self.assertEqual(actual_addon.sha(source_raw),'b3e888c835a283d0d0a5ab423d947b818af9462dba02b4efd65e685fcfdc547a')
+            actual_addon.extract(source_raw,root/'source',maximum=32*1024*1024);actual_addon.extract(payload_raw,root/'payload',maximum=192*1024*1024);put_sdk(root)
+            info=actual_addon.document(actual_addon.read(root/'source/distribution.json',128*1024))
             metadata={'nativeManifestSha256':info['nativeManifestSha256'],'sourceBaseTree':info['sourceBaseTree']}
-            with patch.object(addon,'NATIVE_MANIFEST','0842e9b5b2158f76238e954310078c13910e018658a996a5802909dd6ac25d9c'):
-                self.assertEqual(addon.validate_package(root,metadata)['nativeManifestSha256'],metadata['nativeManifestSha256'])
+            self.assertEqual(actual_addon.NATIVE_MANIFEST,'6afba9807dfc6803cbcc86ff211dc9277c3620f72ec6ae458d62d0355d00127f')
+            self.assertEqual(actual_addon.validate_package(root,metadata)['nativeManifestSha256'],metadata['nativeManifestSha256'])
             self.assertFalse((root/'source/README.en.md').exists());self.assertFalse((root/'source/README.fa.md').exists())
 
     def test_committed_idempotent_owner_rejects_noncontract_lock_modes(self):
@@ -249,5 +250,156 @@ class SdkOrderingTests(unittest.TestCase):
             self.assertTrue(result['ok'],result)
             self.assertTrue(all('--user'in call.args[0]and call.args[0][call.args[0].index('--user')+1]=='2000:2000'for call in transport.call_args_list))
             self.assertEqual(registry.sha((archive/'original-script_host.py').read_bytes()),addon.SDK_BEFORE)
+
+class InactiveGateInitializerTests(unittest.TestCase):
+    """Local ownership/unit fixtures; actual original lock implementation.
+
+    No system service or device is used. Privileged prefix metadata is a
+    fixture; actual file bytes, modes, links and kernel flock are exercised.
+    """
+    def setUp(self):
+        import types
+        from contextlib import ExitStack
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
+        self.directory = self.stack.enter_context(tempfile.TemporaryDirectory(dir=HERE))
+        self.root = Path(self.directory).resolve()
+        self.panel = self.root / 'panel'
+        self.panel.mkdir(mode=0o700)
+        self.helper_path = self.panel / 'qa_graphics.py'
+        helper_raw = (HERE / 'source/manager-qa/qa_graphics.py').read_bytes()
+        self.assertEqual(addon.sha(helper_raw), '3dde4657f65bb41f2c972666d9645db8c24ca2e50df242889e38515759f01dcc')
+        self.helper_path.write_bytes(helper_raw)
+        self.helper_path.chmod(0o644)
+        self.script = self.panel / 'script_host.py'
+        self.script.write_bytes((manager_base() / 'script_host.py').read_bytes())
+        self.script.chmod(0o755)
+        self.gates = self.root / 'gates'
+        self.host = addon.Host(self.root / 'upstream', self.helper_path)
+        self.name = 'xenoid-panel-script@4.service'
+        self.path = self.gates / '4.lock'
+        self.snapshot = {'active': False, 'pending': False, 'runIdentity': ('old-run', 'old-config'),
+                         'runState': 'failed', 'eventSequence': 7, 'boundarySequence': 0,
+                         'trusted': False, 'processIdentity': None}
+        self.host.worker_snapshot = Mock(side_effect=lambda name: dict(self.snapshot))
+        self.commands = []
+
+        def shown(command, **kwargs):
+            self.commands.append(command)
+            self.assertEqual(command[:3], ['systemctl', 'show', self.name])
+            return subprocess.CompletedProcess(command, 0,
+                'Id=' + self.name + '\nLoadState=loaded\nActiveState=inactive\nMainPID=0\nControlPID=0\n', '')
+
+        self.stack.enter_context(patch.object(addon.subprocess, 'run', side_effect=shown))
+        self.stack.enter_context(patch.object(addon, 'GRAPHICS_ADDON', self.helper_path))
+        real_lstat = Path.lstat
+        real_fstat = os.fstat
+        ancestors = set(self.root.parents)
+
+        def owned(value, *, ancestor=False):
+            fields = ('st_mode', 'st_ino', 'st_dev', 'st_nlink', 'st_uid', 'st_gid',
+                      'st_size', 'st_atime', 'st_mtime', 'st_ctime',
+                      'st_atime_ns', 'st_mtime_ns', 'st_ctime_ns')
+            values = {key: getattr(value, key) for key in fields}
+            values.update(st_uid=0, st_gid=0)
+            if ancestor:
+                values['st_mode'] &= ~0o022
+            return types.SimpleNamespace(**values)
+
+        self.stack.enter_context(patch.object(Path, 'lstat', lambda path: owned(real_lstat(path), ancestor=path in ancestors)))
+        self.stack.enter_context(patch.object(addon.os, 'fstat', lambda fd: owned(real_fstat(fd))))
+        # Authenticate the real helper and SDK bytes using the production
+        # loader, then relocate only the fixture's original helper state root.
+        self.helper = self.host._graphics_gate_initializer()
+        self.helper.STATE = self.gates
+        self.stack.enter_context(patch.object(addon, 'GRAPHICS_GATES', self.gates))
+
+    def fixture_initializer(self):
+        return patch.object(self.host, '_graphics_gate_initializer', return_value=self.helper)
+
+    def test_inactive_historical_slot_uses_original_helper_and_real_shared_lock(self):
+        import fcntl
+        with self.fixture_initializer(), self.host.hold_worker_gates([self.name], addon.time.monotonic() + 1):
+            self.assertEqual(self.path.read_bytes(), b'')
+            self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+            fd = os.open(self.path, os.O_RDWR | os.O_NOFOLLOW)
+            try:
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            finally:
+                os.close(fd)
+        fd = os.open(self.path, os.O_RDWR | os.O_NOFOLLOW)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        finally:
+            os.close(fd)
+        self.assertTrue(self.commands)
+        self.assertTrue(all(command[:2] == ['systemctl', 'show'] for command in self.commands))
+
+    def test_existing_gate_keeps_inode_and_does_not_initialize(self):
+        self.gates.mkdir(mode=0o700)
+        self.path.touch(mode=0o600)
+        before = self.path.stat().st_ino
+        with patch.object(self.host, '_initialize_inactive_worker_gate') as initialize:
+            with self.host.hold_worker_gates([self.name], addon.time.monotonic() + 1):
+                self.assertEqual(self.path.stat().st_ino, before)
+            initialize.assert_not_called()
+
+    def test_active_or_pending_worker_never_gets_a_missing_gate(self):
+        for field in ('active', 'pending'):
+            with self.subTest(field=field), self.fixture_initializer():
+                self.snapshot[field] = True
+                with self.assertRaisesRegex(addon.Error, 'worker_active_or_pending'):
+                    with self.host.hold_worker_gates([self.name], addon.time.monotonic() + 1):
+                        self.fail('unsafe gate admitted')
+                self.assertFalse(self.path.exists())
+                self.snapshot[field] = False
+
+    def test_worker_activation_during_initialization_aborts_before_shared_drain(self):
+        self.host.worker_snapshot.side_effect = [dict(self.snapshot), {**self.snapshot, 'active': True}]
+        with self.fixture_initializer(), self.assertRaisesRegex(addon.Error, 'worker_active_or_pending'):
+            with self.host.hold_worker_gates([self.name], addon.time.monotonic() + 1):
+                self.fail('changed worker admitted')
+
+    def test_unknown_sdk_is_refused_before_any_gate_creation(self):
+        self.script.write_bytes(b'unknown worker implementation\n')
+        with self.assertRaisesRegex(addon.Error, 'protocol_unverified'):
+            self.host._graphics_gate_initializer()
+        self.assertFalse(self.path.exists())
+
+    def test_changed_helper_and_unsafe_mode_are_refused(self):
+        original = self.helper_path.read_bytes()
+        self.helper_path.write_bytes(original + b'\n# changed\n')
+        with self.assertRaisesRegex(addon.Error, 'protocol_unverified'):
+            self.host._graphics_gate_initializer()
+        self.helper_path.write_bytes(original)
+        self.helper_path.chmod(0o666)
+        with self.assertRaisesRegex(addon.Error, 'owner_untrusted'):
+            self.host._graphics_gate_initializer()
+        self.assertFalse(self.path.exists())
+
+    def test_symlink_or_shared_existing_gate_is_refused(self):
+        self.gates.mkdir(mode=0o700)
+        outside = self.root / 'outside'
+        outside.touch(mode=0o600)
+        self.path.symlink_to(outside)
+        with self.assertRaises((OSError, addon.Error)):
+            with self.host.hold_worker_gates([self.name], addon.time.monotonic() + 1):
+                self.fail('symlink admitted')
+        self.path.unlink()
+        os.link(outside, self.path)
+        with self.assertRaisesRegex(addon.Error, 'gate_untrusted'):
+            with self.host.hold_worker_gates([self.name], addon.time.monotonic() + 1):
+                self.fail('shared gate admitted')
+
+    def test_unknown_or_busy_unit_is_refused_before_creation(self):
+        response = subprocess.CompletedProcess([], 0,
+            'Id=' + self.name + '\nLoadState=loaded\nActiveState=active\nMainPID=123\nControlPID=0\n', '')
+        with self.fixture_initializer(), patch.object(addon.subprocess, 'run', return_value=response):
+            with self.assertRaisesRegex(addon.Error, 'worker_not_inactive'):
+                with self.host.hold_worker_gates([self.name], addon.time.monotonic() + 1):
+                    self.fail('busy unit admitted')
+        self.assertFalse(self.path.exists())
+
 
 if __name__=='__main__':unittest.main()

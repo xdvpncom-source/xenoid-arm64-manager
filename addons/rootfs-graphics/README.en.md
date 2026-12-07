@@ -1,98 +1,60 @@
-This addon installs the tested CPU graphics payload into each device’s stopped rootfs through the existing Xenoid startup path. It retains the configured Docker image and records the graphics payload separately. Device data and native Xenoid input stay under their current owners.
+# Rootfs graphics addon v2
 
-In the isolated Chrome 158 test, both WebGL versions reported the unmasked vendor `Google Inc. (ARM)` and renderer `ANGLE (ARM, Mali-G78, OpenGL ES 3.2)`. The usual masked values remained `WebKit` and `WebKit WebGL`. Rendering runs on the CPU with Mesa llvmpipe/Lavapipe. These measured labels do not establish complete Pixel 6a capability, extension, limit or performance equivalence. The Chrome comparison used the separate compatibility prerequisite described below; it was not a Chrome test on every production device.
+Release `rootfs-graphics-addon-v2`, base `v0.1.54`,
+`--latest=false`. Use the final metadata hash and command in [README.md](README.md).
 
-The source package contains the installer, rollback helper, pinned source manifest, Manager graphics adapter and the Manager memory-guard update. The payload package contains 23 graphics files, including the Bluejay allocator loaded by applications. Keep the sources and license package with any redistribution of the payload.
+The release keeps the existing base image, data binding and Xenoid touch input,
+and applies the graphics payload through the existing creation hook. It has113
+managed native source files,115 runtime source files and25 payload targets.
+The libcutils forwarder enforces real memfd grow/shrink size seals while
+retaining the original library's other exports.
 
-The memory-guard update checks an existing guard through a read-only mount. This keeps the original rootfs bytes intact during a cold rollback. It preserves the existing replacement behavior when the stock guard is still present.
+Chrome BrowserLeaks completed on the two ordinary QA Chrome instances. Actual
+page labels include `! Google Inc. (ARM)` and
+`! ANGLE (ARM, Mali-G78, OpenGL ES 3.2)`; the direct WebGL1 and WebGL2 queries
+reported the same vendor/renderer without the page's literal `! ` prefix.
+The actual HTTP user agent contains `Android 10`; it is not normalized into a
+different identity. No JavaScript renderer override or graphics flag was used.
+CPU/software execution remains disclosed. These strings do not certify GPU
+hardware acceleration, a physical Pixel6a, Google or Widevine.
 
-The host must already run Xenoid Fleet v0.1.54. On a fresh host, use its existing pinned installer with `--install-only` first. The commands below do not create a Docker image.
+The explicit CPU Full52 QA profile changes only dual-instance's timeout from
+1200 to1800 seconds, retaining the52 gate commands/predicates and fresh5400-second
+Full deadline. Each original own Doctor remains separate with900 seconds. The
+original default1200 attempt failed and remains failed. CPU results require the
+actual policy and runner SHA sidecar; see CPU-QA.md.
 
-If the Fleet panel deploys the Manager helpers, extract `xenoid-rootfs-graphics-controller.tar.gz` and follow `CONTROLLER-INSTALL.md` on that controller first. Keep the extracted directory together. It preserves the registered graphics helpers and SDK compatibility patch, and recognizes already finalized historical requests after separately verified cold boot maintenance. It does not update ledger records or finish pending workflows. The controller global SDK remains at the base release. A CLI-only host without that deployment owner does not need the controller step.
+Two separate CPU Full52 runs and each run's immediate own Doctor passed.
+The later graphics, native9, GLES/Vulkan/WebView and Chrome measurements
+passed on those two canaries after both pairs. Original fleet evidence covers
+22 source hosts, 68 forward devices plus the two separate canaries, normal
+inventory of 70 devices, 630 native probes, 70 readiness checks and the
+unchanged final Native13 admission for all 70 devices. Ordinary SDK readback
+observes service restoration or
+acknowledged finite completion on 62 selected targets and preserves eight
+excluded inactive targets. Workflow-health counts remain separate; business
+workflow success is not claimed. Full/Doctor qualification of the two
+canaries does not imply Full/Doctor qualification of all 70 devices.
 
-1. Download the release files, verify their SHA-256 sums, then check the installed source and complete payload. Replace the metadata placeholder with the SHA-256 advertised by the release.
+See INSTALL.md for the exact check/install command and manual source/rootfs
+recovery; see CONTROLLER-INSTALL.md for fresh base versus existing-overlay
+migration. Retain all original backups and receipts. The live cold rollback
+rehearsal was waived by the user and was not performed; no rollback PASS is
+synthesized. No whole-userdata equality is claimed.
 
-   ```sh
-   sha256sum --check SHA256SUMS
-   sudo -H python3 install-addon.py \
-     --release-metadata publication-files.json \
-     --release-metadata-sha256 METADATA_SHA256_FROM_RELEASE \
-     --source-archive xenoid-rootfs-graphics-source.tar.gz \
-     --payload-archive xenoid-rootfs-graphics-payload.tar.gz \
-     --sdk-archive xenoid-manager-sdk-compat.tar.gz \
-     --check
-   ```
+The final public runtime files contain only artifact hashes, aggregate counts,
+measured API labels and scope limitations. IPs, container/device/native IDs,
+HMAC/claim values, run IDs, private paths and raw Doctor logs remain private.
 
-2. Run the same command without `--check` to install the source and immutable payload. The addon first waits for a proved safe worker boundary; unfinished or mismatched transactions cause a refusal before stopping services. It then pauses source-reading services, verifies installation, registers the two Manager helpers, installs the separately backed-up SDK compatibility patch, and restores the previously active workers and timers. One-shot diagnostics resume through their normal timer schedule. It does not run Android lifecycle commands. If installation fails after pausing services, retry the same pinned command to recover. Read `INSTALL.md` before operating on a production host.
+Check the exact downloaded addon before installation. The completed runtime
+documents define the measured scope; this command validates the package
+and does not authorize rollout.
 
-For an existing controller-tracked SDK run, complete the audited pause, owned-CID/ledger/baseline handoff and same-run resume sequence around cold activation. The standalone cold-start examples below cover untracked devices. The host installer installs source and payload without migrating Android runtime ownership.
+Use the exact SHA-pinned check/install command in [README.md](README.md).
 
-3. New devices use the existing Fleet or panel creation commands. For an existing device, extract the source archive to obtain its rollback helper, record a checkpoint, then use normal startup. Replace device `1` consistently for another instance. For multiple devices, use the existing panel queue or activate one device at a time on each host. Different hosts may proceed independently.
-
-   ```sh
-   mkdir addon
-   tar -xzf xenoid-rootfs-graphics-source.tar.gz -C addon
-   sudo -H python3 addon/rollback-instance.py \
-     --upstream /opt/xenoid-fleet/upstream --instance phone-1 --checkpoint
-   sudo -H xenoid-fleet run 1 -- up --skip-build
-   sudo -H xenoid-fleet graphics status 1
-   sudo -H xenoid-fleet run 1 -- doctor --require-runtime
-   ```
-
-4. Restore that device when needed with the rollback helper.
-
-   ```sh
-   sudo -H python3 addon/rollback-instance.py \
-     --upstream /opt/xenoid-fleet/upstream --instance phone-1
-   ```
-
-Rollback restores the original rootfs inode and leaves the patch disabled for that device. The host descriptor remains available for other devices and future device creation. Use the addon installer for repeated installation; the original base installer is not the addon update path.
-
-Only when reapplying the patch after a rollback, explicitly re-enable that device before normal startup. Installing the addon again preserves its disabled marker. New devices with new instance UUIDs enable the patch automatically and do not need this step. For `phone-1`, keep the rollback helper extracted in step 3 and run:
-
-```sh
-sudo -H python3 addon/rollback-instance.py \
-  --upstream /opt/xenoid-fleet/upstream --instance phone-1 --checkpoint
-sudo -H python3 -B - <<'PY'
-import json
-import os
-import sys
-from pathlib import Path
-
-root = Path("/opt/xenoid-fleet/upstream")
-os.chdir(root)
-sys.path.insert(0, str(root / "src"))
-from xenoid.backend import RuntimeManager
-from xenoid.config import resolve_instance
-from xenoid.graphics_patch import enable
-
-context, config, lease = resolve_instance(
-    "phone-1", project_root=root, migrate_legacy=False
-)
-manager = RuntimeManager(context, config, lease)
-with manager.instance_operation_lock():
-    result = enable(root, context.state_root / "graphics-patch")
-if result.get("enabled") is not True:
-    raise SystemExit("Graphics payload is not installed")
-print(json.dumps(result))
-PY
-sudo -H xenoid-fleet run 1 -- up --skip-build
-sudo -H xenoid-fleet graphics status 1
-sudo -H xenoid-fleet run 1 -- doctor --require-runtime
-```
-
-Replace both `phone-1` and the Fleet device number `1` consistently for another device. The Python command verifies the payload and updates the per-device choice under the existing instance lock; normal startup then applies the patch.
-
-See `same-image-graphics-validation.json` for the measured scope and its exact source and payload hashes. A complete ordinary Doctor report and a passed `--full` Doctor are recorded separately. Complete Pixel 6a equivalence is not claimed.
-
-The base Doctor limits each cold-profile observation to 10 seconds. On a measured CPU-only runtime, reading the complete matching profile required more time. The separately identified fleet diagnostic policy allows only that observation up to 30 seconds, within the original 300-second live deadline and with all 41 acceptance checks retained. It leaves the installed base Doctor unchanged. The timing policy is retained in a separate qualification record; native Doctor JSON keeps its original schema.
-
-To reproduce that timing policy, download the optional `cpu-doctor.py` and `diagnostic_cold_profile_budget.py` from this addon release, keep them in the same directory, and verify their entries in `SHA256SUMS`. Then run:
-
-```sh
-sudo -H python3 cpu-doctor.py --project-root /path/to/xenoid --instance phone-1
-```
-
-Replace the project directory and instance with your existing installation. This separate command calls the original ordinary Doctor with `--require-runtime`; it starts or repairs nothing and installs no files. It refuses source versions outside the exact qualified pins. The output has schema `dev.xenoid.cpu-doctor/v1`: `doctor` contains the original report, while `diagnosticPolicy` records the timing, source hashes and original report hash. The original Doctor exit status and failed checks are preserved. This command does not run `--full` or change the default CLI.
-
-The Chrome 158 comparison uses an existing libcutils compatibility prerequisite equally in the isolated original and patched environments. That prerequisite is separate from the 23-file graphics payload and was not applied to production by this graphics test.
+The public installer source has SHA256
+`441f5a57a78d96fbad69679bf50a2fc97c7fa919532d06e8515dfa63bf0e17c5` and 33 passing
+local regression tests. The recorded fleet operations used the original
+installer SHA256 `691455dab9a7223898f00a0b440fdf61e149d31e22c8a7d2bc605d3e8140c113`.
+Those runtime results do not claim that the public installer successor
+was executed on the fleet; native, SDK and payload bytes are unchanged.

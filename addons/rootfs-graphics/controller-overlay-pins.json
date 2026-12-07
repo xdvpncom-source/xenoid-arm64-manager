@@ -1,25 +1,28 @@
 {
-  "acceptedBeforeSha256": [
-    "7a92bf8d8335ff355ecf3e8e061ac9e3ce9377193a6e645e8f587151b7a70bed",
-    "fc2dc1437023dbb996efa0ab593c8dab30b36de220184967d94a8ce59e8c9b26",
-    "a24f20f790aa621eb0f2594b2aae393c68978d29a2b1b2c0919cb2626d8875bf"
-  ],
-  "addonFile": "maintenance_tail.py",
-  "addonSha256": "02faff8df2ab6a86c829887cee14bd40b5327ff8203f7806c11067e1266c1306",
-  "afterSha256": "440533250cf59d6ee5ffa074c914775b8fbe0ec86f7663315073dc0d8c8ab2d7",
-  "archiveFile": "xenoid-rootfs-graphics-controller.tar.gz",
-  "archiveSha256": "3482a4ed7b79efa41d171a9427a7574d1a3f8e74819bdf02375598d951085a65",
+  "archiveSha256": "613ba31d4c8015cb2af9e8ddaaa2902c448bd5d15dee9501a5f612e924b0cd98",
   "baseRelease": "v0.1.54",
-  "globalControllerSdkUnchanged": true,
-  "installerFile": "controller-update/install-controller-addon.py",
-  "installerSha256": "79be7d1dfce3c98541f763584bbe3ffbcda9ece7361b69bc82ab8c62b0149b73",
-  "registeredFiles": [
-    "qa_graphics.py",
-    "qa_host_memory.py"
-  ],
-  "schema": "dev.xenoid.controller-overlay-pins/v3",
-  "sdkManifestSha256": "0db5d5556feac7175f8ed11692de206725744d5b350cf87418705b26ce865a18",
-  "sourceFile": "device_scripts.py",
-  "writesDeviceState": false,
-  "writesLedger": false
+  "releaseLatest": false,
+  "releaseTag": "rootfs-graphics-addon-v2",
+  "runtimeMigrationQualified": true,
+  "runtimeMigrationScope": {
+    "businessWorkflowSuccessClaimed": false,
+    "controllerActivationObserved": true,
+    "controllerSourceSha256": "a386a3f57359b60e0a123de0d134f519b5afafa1fb4cb8bc2dea657132feae8d",
+    "inactiveEightPreserved": true,
+    "maintenanceTailSha256": "a49aace7d94a5af1711b39de7ce8f583ac3bc52b56a9b77cd6a10b1cc9e2f2ba",
+    "officialOwnerCount": 4,
+    "officialRestartAtAllFourBoundaries": true,
+    "ordinaryPostresumeControllerReadbackAdmitted": true,
+    "postresumeHostCount": 22,
+    "restoredServiceOrAcknowledgedFiniteCount": 62,
+    "universalMigrationCompatibilityClaimed": false
+  },
+  "schema": "dev.xenoid.public-controller-overlay-pins/v2",
+  "sdkManifestSha256": "7e99e630fb159c9aa80547a0c102022ddd8c1e80dfdd084d7c30cb16be161bed",
+  "sourceSha256": {
+    "controller-maintenance-installer.py": "c5f3b73c345a6850b9735741382149d62914952318c214c93b784f63c91e6b46",
+    "controller-maintenance-program.py": "a24f20f790aa621eb0f2594b2aae393c68978d29a2b1b2c0919cb2626d8875bf",
+    "controller-program.py": "a386a3f57359b60e0a123de0d134f519b5afafa1fb4cb8bc2dea657132feae8d",
+    "controller-sdk-installer.py": "2c1dbb4d11dedcfdabdf413b301aedfadc30b96517ffbba1b9089d7e4e9c4ea6"
+  }
 }

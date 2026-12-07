@@ -1,61 +1,409 @@
 {
-  "baseImageIds": [
-    "sha256:069e4bcb68ed768edc3f3c24f4a137bcd1f8291b8ec41bd46efe84c19e7ee26f",
-    "sha256:0ddd0ff202946d6766edd9b1861d94d940565ee426c9592c610936bbe75b7658",
-    "sha256:15db556df9165a0b52b86ec81230aa7156ae10d2078793a347df3d7a4c61f23f",
-    "sha256:34e8732daa807cdb0e27c18319b8586208a9e9754d4d8b4b8c7ae4e81416d2b4",
-    "sha256:37ddf8464a93b6c60ee53006fdfb0dd263e604fb3a37d63d5277c7558bacb23b",
-    "sha256:5b290c27fccaf71bbdfd8b3ff0befaefcccf4dce7677af3c50c5dcc05be46fea",
-    "sha256:5e4165b291df10dad9909c58111660426d80614a6d9a3fba3f2db5f72e314279",
-    "sha256:628b42498162ef4a064befbb400066f3c87b0276b6a8e600cab7cb770b9526de",
-    "sha256:672b1839bf8bad4519062544a9d7894adb04dbf15735d3b6f3725568a11dcc0a",
-    "sha256:6d24fef75b4cc1bae644118ba52e3bb63216707699ceb8f67958d0760ec4e79f",
-    "sha256:6db5c5cee6960b3ca4e54413811531e08aeedd8898df1fd404c235f54c53ef86",
-    "sha256:756d1fec7110f40ab067c446e6c271443e2e6db079f12a0cc718467d2a0875b7",
-    "sha256:83fae06c1e19614fdcffa4f2095a192c45684db1c670cadc70a1ce548aabb122",
-    "sha256:8bdd6f87327452d10b1ba8e385e45bc0b1e5bf4b371636b57b3fd010f65db6ad",
-    "sha256:8dd92f334dd18827053a5ca65491cce3fa7953bb8a2e0035af40a0eb89b98de7",
-    "sha256:97842a45e94f1a397a7d7b2caafbddcc085b30d18398772d8566ebe9e1c21a9f",
-    "sha256:bb0a27dd0556a02b86282522f1b27d1dba73bcfdc116262b73af3544d557ad37",
-    "sha256:bea69a24483f224cfc564a6cbfac2ddeab3eb4c2c41d2c6c47b2035beeb991ed",
-    "sha256:d17a3e1eac22bc05d3b364b0c3815a7607fa168930486178279570281dc44af6",
-    "sha256:d49ee05efd19247a7639097873ec22bcb88d28db4504d31320e41c306450c458",
-    "sha256:d6ac20e441a62ea112ccab226b6be314bc3046b4058f53475d3d2f411d1e19da",
-    "sha256:dcbcca8a605ec557752dc26e99474f2258953fdaa5a760b5183f9f1bdd21de60",
-    "sha256:f5c5da451f7cecd43cfb361c3d5db932a5cdebe02654c8e44739bcd0bd3df690"
+  "chromeBrowserLeaks": {
+    "measuredCanaries": 2,
+    "observations": [
+      {
+        "canaryOrdinal": 1,
+        "directWebgl": {
+          "webgl": {
+            "renderer": "WebKit WebGL",
+            "unmaskedRenderer": "ANGLE (ARM, Mali-G78, OpenGL ES 3.2)",
+            "unmaskedVendor": "Google Inc. (ARM)",
+            "vendor": "WebKit",
+            "version": "WebGL 1.0 (OpenGL ES 2.0 Chromium)"
+          },
+          "webgl2": {
+            "renderer": "WebKit WebGL",
+            "unmaskedRenderer": "ANGLE (ARM, Mali-G78, OpenGL ES 3.2)",
+            "unmaskedVendor": "Google Inc. (ARM)",
+            "vendor": "WebKit",
+            "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)"
+          }
+        },
+        "graphicsFlagsOrJavascriptOverridesRequested": false,
+        "httpUserAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36",
+        "page": {
+          "glVersion": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+          "renderer": "WebKit WebGL",
+          "unmaskedRenderer": "! ANGLE (ARM, Mali-G78, OpenGL ES 3.2)",
+          "unmaskedVendor": "! Google Inc. (ARM)",
+          "vendor": "WebKit",
+          "webgl": "\u2714 True",
+          "webgl2": "\u2714 True"
+        },
+        "pending": false,
+        "qualified": true,
+        "tested": true
+      },
+      {
+        "canaryOrdinal": 2,
+        "directWebgl": {
+          "webgl": {
+            "renderer": "WebKit WebGL",
+            "unmaskedRenderer": "ANGLE (ARM, Mali-G78, OpenGL ES 3.2)",
+            "unmaskedVendor": "Google Inc. (ARM)",
+            "vendor": "WebKit",
+            "version": "WebGL 1.0 (OpenGL ES 2.0 Chromium)"
+          },
+          "webgl2": {
+            "renderer": "WebKit WebGL",
+            "unmaskedRenderer": "ANGLE (ARM, Mali-G78, OpenGL ES 3.2)",
+            "unmaskedVendor": "Google Inc. (ARM)",
+            "vendor": "WebKit",
+            "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)"
+          }
+        },
+        "graphicsFlagsOrJavascriptOverridesRequested": false,
+        "httpUserAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36",
+        "page": {
+          "glVersion": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+          "renderer": "WebKit WebGL",
+          "unmaskedRenderer": "! ANGLE (ARM, Mali-G78, OpenGL ES 3.2)",
+          "unmaskedVendor": "! Google Inc. (ARM)",
+          "vendor": "WebKit",
+          "webgl": "\u2714 True",
+          "webgl2": "\u2714 True"
+        },
+        "pending": false,
+        "qualified": true,
+        "tested": true
+      }
+    ],
+    "qualifiedCanaries": 2
+  },
+  "chromeObservationScope": "after-both-current-Full-and-own-Doctor",
+  "controllerSourceSha256": "a386a3f57359b60e0a123de0d134f519b5afafa1fb4cb8bc2dea657132feae8d",
+  "counts": {
+    "correspondingSourceArchiveMembers": 114,
+    "correspondingSourceInventoryEntries": 113,
+    "managedNativeSourceFiles": 113,
+    "payloadArchiveMembers": 26,
+    "payloadTargetFiles": 25,
+    "runtimeSourceFiles": 115,
+    "sourceArchiveMembers": 120
+  },
+  "cpuFull52PolicyResults": [
+    {
+      "cpuCatalogCanonicalSha256": "255296e5c31be4901e72cd26379c7210e89b9e46a406aa10e236a9f410e6660a",
+      "dualSeconds": 1800,
+      "freshGateCount": 52,
+      "fullSeconds": 5400,
+      "originalCatalogCanonicalSha256": "360a310160d158e0322f1ebccb69c4f7abb26b58197218fe637179a073db3109",
+      "originalDefault1200PassClaimed": false,
+      "originalFreshCpuFull52Passed": true,
+      "originalGatesSourceSha256": "f070efc8dbe00a18735e676c6f26c53499b4411af94652a95287a84c01b25cac",
+      "originalReportOrArtifactRewrittenByHelper": false,
+      "ownDoctorPassClaimedByThisHelper": false,
+      "ownDoctorSeconds": 900,
+      "policySha256": "5384183e1580c6f4f9e06e5049b7ef378038e527f5ee597c5ffd274b9b23c863",
+      "qaProfile": "full52-cpu-dual1800-v1",
+      "runnerSha256": "b1a2a9694c6b0e1472c90d14c8218bd31254a7f3860ddcbe87b24b5f294ea0ef"
+    },
+    {
+      "cpuCatalogCanonicalSha256": "255296e5c31be4901e72cd26379c7210e89b9e46a406aa10e236a9f410e6660a",
+      "dualSeconds": 1800,
+      "freshGateCount": 52,
+      "fullSeconds": 5400,
+      "originalCatalogCanonicalSha256": "360a310160d158e0322f1ebccb69c4f7abb26b58197218fe637179a073db3109",
+      "originalDefault1200PassClaimed": false,
+      "originalFreshCpuFull52Passed": true,
+      "originalGatesSourceSha256": "f070efc8dbe00a18735e676c6f26c53499b4411af94652a95287a84c01b25cac",
+      "originalReportOrArtifactRewrittenByHelper": false,
+      "ownDoctorPassClaimedByThisHelper": false,
+      "ownDoctorSeconds": 900,
+      "policySha256": "5384183e1580c6f4f9e06e5049b7ef378038e527f5ee597c5ffd274b9b23c863",
+      "qaProfile": "full52-cpu-dual1800-v1",
+      "runnerSha256": "b1a2a9694c6b0e1472c90d14c8218bd31254a7f3860ddcbe87b24b5f294ea0ef"
+    }
   ],
-  "chromeDefaultFlags": true,
-  "chromeEnvironment": "isolated-existing-libcutils-prerequisite",
-  "chromeGpuCrashes": 0,
-  "chromePrerequisiteAppliedEqually": true,
-  "chromePrerequisiteInGraphicsPayload": false,
-  "chromePrerequisiteSha256": "a7866d44434aa872f0cfbb2722f27345b6235b74279ca8b584ecfd8e84f183ae",
-  "chromeVulkan": true,
-  "coldRollbackPassed": true,
-  "createdImage": false,
-  "defaultChromeWebgl1": true,
-  "defaultChromeWebgl2": true,
-  "doctorComplete": true,
-  "doctorReportSha256": [
-    "865c717b250d8181fa46e7d9f1be02e951c497e795a819544702a45aa8194686",
-    "4fda14cfeae7f08e5185cc9df89cadfc992f70ae5fb16bf9b0514377cc67bd87"
+  "full52AndOwnDoctor": [
+    {
+      "baseDataInputAndStableNative13Preserved": true,
+      "doctorElapsedMilliseconds": 63642,
+      "doctorOwnObservationEpoch": true,
+      "freshFull52Passed": true,
+      "fullElapsedMilliseconds": 4091389,
+      "immediateOwnDoctorPassed": true,
+      "originalDefault1200PassClaimed": false,
+      "qaCpuBudgetPolicy": {
+        "cpuCatalogCanonicalSha256": "255296e5c31be4901e72cd26379c7210e89b9e46a406aa10e236a9f410e6660a",
+        "dualSeconds": 1800,
+        "freshGateCount": 52,
+        "fullSeconds": 5400,
+        "originalCatalogCanonicalSha256": "360a310160d158e0322f1ebccb69c4f7abb26b58197218fe637179a073db3109",
+        "originalDefault1200PassClaimed": false,
+        "originalFreshCpuFull52Passed": true,
+        "originalGatesSourceSha256": "f070efc8dbe00a18735e676c6f26c53499b4411af94652a95287a84c01b25cac",
+        "originalReportOrArtifactRewrittenByHelper": false,
+        "ownDoctorPassClaimedByThisHelper": false,
+        "ownDoctorSeconds": 900,
+        "policySha256": "5384183e1580c6f4f9e06e5049b7ef378038e527f5ee597c5ffd274b9b23c863",
+        "qaProfile": "full52-cpu-dual1800-v1",
+        "runnerSha256": "b1a2a9694c6b0e1472c90d14c8218bd31254a7f3860ddcbe87b24b5f294ea0ef"
+      }
+    },
+    {
+      "baseDataInputAndStableNative13Preserved": true,
+      "doctorElapsedMilliseconds": 64473,
+      "doctorOwnObservationEpoch": true,
+      "freshFull52Passed": true,
+      "fullElapsedMilliseconds": 4021675,
+      "immediateOwnDoctorPassed": true,
+      "originalDefault1200PassClaimed": false,
+      "qaCpuBudgetPolicy": {
+        "cpuCatalogCanonicalSha256": "255296e5c31be4901e72cd26379c7210e89b9e46a406aa10e236a9f410e6660a",
+        "dualSeconds": 1800,
+        "freshGateCount": 52,
+        "fullSeconds": 5400,
+        "originalCatalogCanonicalSha256": "360a310160d158e0322f1ebccb69c4f7abb26b58197218fe637179a073db3109",
+        "originalDefault1200PassClaimed": false,
+        "originalFreshCpuFull52Passed": true,
+        "originalGatesSourceSha256": "f070efc8dbe00a18735e676c6f26c53499b4411af94652a95287a84c01b25cac",
+        "originalReportOrArtifactRewrittenByHelper": false,
+        "ownDoctorPassClaimedByThisHelper": false,
+        "ownDoctorSeconds": 900,
+        "policySha256": "5384183e1580c6f4f9e06e5049b7ef378038e527f5ee597c5ffd274b9b23c863",
+        "qaProfile": "full52-cpu-dual1800-v1",
+        "runnerSha256": "b1a2a9694c6b0e1472c90d14c8218bd31254a7f3860ddcbe87b24b5f294ea0ef"
+      }
+    }
   ],
-  "fleetDeploymentVerified": true,
-  "fleetDevicesVerified": 70,
-  "fullDoctorPassed": false,
-  "nativeChecks": 9,
-  "nativeManifestSha256": "0842e9b5b2158f76238e954310078c13910e018658a996a5802909dd6ac25d9c",
-  "observedAt": "2026-11-30T04:08:37.535574+00:00",
-  "originalRootfsInodeRestored": true,
-  "patchId": "1aec66f5860acf46956cf604ff1a07cebe4b1dc34134abe505e222556eb31fd5",
-  "payloadArchiveSha256": "66e0a8ca03e15c8f9b6081069ab9c2f7c314ad11f494fed3e513118216a4b17a",
-  "qualificationInstances": 2,
-  "sameConfiguration": true,
-  "sameDataInodeAndUuid": true,
-  "sameDockerImage": true,
-  "sameGoogleBinding": true,
-  "sameInputSourceAndBinary": true,
-  "schema": "dev.xenoid.graphics-publication-evidence/v2",
-  "scope": "graphics-runtime",
-  "sourceEvidenceSha256": "c2b294df2b5b71095da8a6454d4e861ecd53f3d9b9718a0bd9f3a454ae0f3292"
+  "limitations": {
+    "allDevicesFullDoctorQualifiedClaimed": false,
+    "executionDisclosure": "CPU/software execution remains disclosed; renderer labels alone do not prove GPU hardware acceleration.",
+    "liveColdRollbackRehearsalPerformed": false,
+    "liveColdRollbackRehearsalWaivedByUser": true,
+    "officialGoogleCertificationClaimed": false,
+    "physicalPixel6aConformanceClaimed": false,
+    "regularSourceBackupsAndManualRecoveryRetained": true,
+    "wholeUserdataEqualityClaimed": false,
+    "widevineCertificationClaimed": false
+  },
+  "native9AndOrdinaryApps": [
+    {
+      "canaryOrdinal": 1,
+      "native": {
+        "xenoid-graphics-probe": {
+          "exitCode": 0,
+          "measured": {
+            "ok": true,
+            "renderer": "Mali-G78"
+          }
+        },
+        "xenoid-vulkan-ahb-image-probe": {
+          "exitCode": 0,
+          "measured": {
+            "ok": true
+          }
+        },
+        "xenoid-vulkan-astc-sampling-probe": {
+          "exitCode": 0,
+          "measured": {
+            "ok": true
+          }
+        },
+        "xenoid-vulkan-etc2-mip-probe": {
+          "exitCode": 0,
+          "measured": {
+            "ok": true
+          }
+        },
+        "xenoid-vulkan-etc2-sampling-probe": {
+          "exitCode": 0,
+          "measured": {
+            "ok": true
+          }
+        },
+        "xenoid-vulkan-msaa8-probe": {
+          "exitCode": 0,
+          "measured": {
+            "ok": true,
+            "pixelsChecked": 3072
+          }
+        },
+        "xenoid-vulkan-probe": {
+          "exitCode": 0,
+          "measured": {
+            "ok": true
+          }
+        },
+        "xenoid-vulkan-stage-readback-probe": {
+          "exitCode": 0,
+          "measured": {
+            "ok": true,
+            "pixelsChecked": 512
+          }
+        },
+        "xenoid-vulkan-sync-fd-probe": {
+          "exitCode": 0,
+          "measured": {
+            "ok": true
+          }
+        }
+      },
+      "nativeProbeCount": 9,
+      "nativeUidScope": "Android shell2000, not ordinary app UID",
+      "ordinaryApps": {
+        "gles": {
+          "height": 2400,
+          "nativeFenceCycles": 32,
+          "ok": true,
+          "pixelMismatches": 0,
+          "pixelsChecked": 2592000,
+          "renderedFrames": 29,
+          "renderer": "Mali-G78",
+          "vendor": "ARM",
+          "version": "OpenGL ES 3.2",
+          "width": 1080
+        },
+        "vulkan": {
+          "apiVersion": 4206811,
+          "deviceName": "Mali-G78",
+          "height": 2400,
+          "ok": true,
+          "pixelMismatches": 0,
+          "pixelsChecked": 2592000,
+          "presentedFrames": 8,
+          "width": 1080
+        },
+        "webview": {
+          "canvas2dSamples": 25,
+          "ok": true,
+          "pixelChecks": 100,
+          "webgl": {
+            "renderer": "WebKit WebGL",
+            "unmaskedRenderer": "Mali-G78",
+            "unmaskedVendor": "ARM",
+            "vendor": "WebKit",
+            "version": "WebGL 1.0 (OpenGL ES 2.0 Chromium)"
+          },
+          "webgl2": {
+            "renderer": "WebKit WebGL",
+            "unmaskedRenderer": "Mali-G78",
+            "unmaskedVendor": "ARM",
+            "vendor": "WebKit",
+            "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)"
+          },
+          "webglFramesPerApi": 25
+        }
+      }
+    },
+    {
+      "canaryOrdinal": 2,
+      "native": {
+        "xenoid-graphics-probe": {
+          "exitCode": 0,
+          "measured": {
+            "ok": true,
+            "renderer": "Mali-G78"
+          }
+        },
+        "xenoid-vulkan-ahb-image-probe": {
+          "exitCode": 0,
+          "measured": {
+            "ok": true
+          }
+        },
+        "xenoid-vulkan-astc-sampling-probe": {
+          "exitCode": 0,
+          "measured": {
+            "ok": true
+          }
+        },
+        "xenoid-vulkan-etc2-mip-probe": {
+          "exitCode": 0,
+          "measured": {
+            "ok": true
+          }
+        },
+        "xenoid-vulkan-etc2-sampling-probe": {
+          "exitCode": 0,
+          "measured": {
+            "ok": true
+          }
+        },
+        "xenoid-vulkan-msaa8-probe": {
+          "exitCode": 0,
+          "measured": {
+            "ok": true,
+            "pixelsChecked": 3072
+          }
+        },
+        "xenoid-vulkan-probe": {
+          "exitCode": 0,
+          "measured": {
+            "ok": true
+          }
+        },
+        "xenoid-vulkan-stage-readback-probe": {
+          "exitCode": 0,
+          "measured": {
+            "ok": true,
+            "pixelsChecked": 512
+          }
+        },
+        "xenoid-vulkan-sync-fd-probe": {
+          "exitCode": 0,
+          "measured": {
+            "ok": true
+          }
+        }
+      },
+      "nativeProbeCount": 9,
+      "nativeUidScope": "Android shell2000, not ordinary app UID",
+      "ordinaryApps": {
+        "gles": {
+          "height": 2400,
+          "nativeFenceCycles": 32,
+          "ok": true,
+          "pixelMismatches": 0,
+          "pixelsChecked": 2592000,
+          "renderedFrames": 27,
+          "renderer": "Mali-G78",
+          "vendor": "ARM",
+          "version": "OpenGL ES 3.2",
+          "width": 1080
+        },
+        "vulkan": {
+          "apiVersion": 4206811,
+          "deviceName": "Mali-G78",
+          "height": 2400,
+          "ok": true,
+          "pixelMismatches": 0,
+          "pixelsChecked": 2592000,
+          "presentedFrames": 8,
+          "width": 1080
+        },
+        "webview": {
+          "canvas2dSamples": 25,
+          "ok": true,
+          "pixelChecks": 100,
+          "webgl": {
+            "renderer": "WebKit WebGL",
+            "unmaskedRenderer": "Mali-G78",
+            "unmaskedVendor": "ARM",
+            "vendor": "WebKit",
+            "version": "WebGL 1.0 (OpenGL ES 2.0 Chromium)"
+          },
+          "webgl2": {
+            "renderer": "WebKit WebGL",
+            "unmaskedRenderer": "Mali-G78",
+            "unmaskedVendor": "ARM",
+            "vendor": "WebKit",
+            "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)"
+          },
+          "webglFramesPerApi": 25
+        }
+      }
+    }
+  ],
+  "nativeManifestSha256": "6afba9807dfc6803cbcc86ff211dc9277c3620f72ec6ae458d62d0355d00127f",
+  "patchId": "a9d7f42ae65e747e87ce3d9f52482891e9c2c8d69f37340b808db8c687f24dfa",
+  "payloadArchiveSha256": "9c1049795bc32dc1293bce4d4f5e1c8bc85b56c8b7c270879d375ee0d5ac4311",
+  "publicationReady": true,
+  "sameImageBaseDataInputAndStableNative13Preserved": true,
+  "schema": "dev.xenoid.public-same-image-graphics-validation/v2",
+  "sdkManifestSha256": "7e99e630fb159c9aa80547a0c102022ddd8c1e80dfdd084d7c30cb16be161bed",
+  "sourceArchiveSha256": "b3e888c835a283d0d0a5ab423d947b818af9462dba02b4efd65e685fcfdc547a",
+  "status": "completed"
 }

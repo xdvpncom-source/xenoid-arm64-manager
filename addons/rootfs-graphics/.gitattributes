@@ -1,3 +1,6 @@
 # Unified diffs use a single space for an empty context line.
 rootfs-graphics.patch whitespace=-blank-at-eol
 sdk-compat/script_host.patch whitespace=-blank-at-eol
+# Preserve upstream license bytes and unified-diff context lines.
+qa-tools/scrcpy/LICENSE whitespace=-blank-at-eof
+qa-tools/scrcpy/timeout-publication.patch whitespace=-blank-at-eol

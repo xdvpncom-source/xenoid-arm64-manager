@@ -1,54 +1,55 @@
 {
+  "baseRelease": "v0.1.54",
   "files": [
     {
-      "bytes": 137657,
-      "path": "rootfs-graphics.patch",
-      "sha256": "6566da30b7f1c9b7f5ba264c51b84b9d3062d43849df0990198fc813573a2896"
-    },
-    {
-      "bytes": 858116,
+      "bytes": 2354121,
       "path": "xenoid-rootfs-graphics-source.tar.gz",
-      "sha256": "9da6a074134c55539bb8442010f26965906371743b502b445518bafdf400ed18"
+      "sha256": "b3e888c835a283d0d0a5ab423d947b818af9462dba02b4efd65e685fcfdc547a"
     },
     {
-      "bytes": 28036251,
+      "bytes": 43807,
+      "path": "xenoid-rootfs-graphics-controller.tar.gz",
+      "sha256": "613ba31d4c8015cb2af9e8ddaaa2902c448bd5d15dee9501a5f612e924b0cd98"
+    },
+    {
+      "bytes": 71798,
+      "path": "xenoid-manager-sdk-compat.tar.gz",
+      "sha256": "138cfed27eb2aa7c685601d049011accb126288ab7d021ab2d469afb61773b48"
+    },
+    {
+      "bytes": 27799917,
       "path": "xenoid-rootfs-graphics-payload.tar.gz",
-      "sha256": "66e0a8ca03e15c8f9b6081069ab9c2f7c314ad11f494fed3e513118216a4b17a"
+      "sha256": "9c1049795bc32dc1293bce4d4f5e1c8bc85b56c8b7c270879d375ee0d5ac4311"
     },
     {
-      "bytes": 49232492,
+      "bytes": 49262774,
       "path": "xenoid-rootfs-graphics-sources-licenses.tar.gz",
-      "sha256": "8f28507ba8617c6fe9f6164ffbd6b02308230f8d05ee35bb02175e423692f066"
+      "sha256": "2cb5318cb18e617d8f45769c116a3441e288d05cc99f60ccc59b1a2621b00de9"
     },
     {
-      "bytes": 8345,
-      "path": "README.en.md",
-      "sha256": "b5d1199a4181bee55ab219b9bda49169e43204fefdb9505fd7932f4ab8cd3411"
+      "bytes": 4781,
+      "path": "qa-tools/full52-cpu/policy.json",
+      "sha256": "5384183e1580c6f4f9e06e5049b7ef378038e527f5ee597c5ffd274b9b23c863"
     },
     {
-      "bytes": 12395,
-      "path": "README.fa.md",
-      "sha256": "c9d02fc4369f6142274bc8ef66a2613876cb53e9b966a73fb1f139e643abf12f"
+      "bytes": 18022,
+      "path": "qa-tools/full52-cpu/runner-v2.py",
+      "sha256": "b1a2a9694c6b0e1472c90d14c8218bd31254a7f3860ddcbe87b24b5f294ea0ef"
     },
     {
-      "bytes": 1895,
-      "path": "SOURCE-NOTICES.md",
-      "sha256": "8e01d5cc05dc5929cd2ba115280381aac00cb80d98bb5d2b3b901ebb3b2c465b"
+      "bytes": 18094,
+      "path": "qa-tools/full52-cpu/runner.py",
+      "sha256": "b46111465a9d74289a244b8b253a90fb677ec961d65d59af81835bd2ba5d7976"
     },
     {
-      "bytes": 3340,
-      "path": "same-image-graphics-validation.json",
-      "sha256": "675a47326ff01d9b4a6bd05f33838c8a53dc619217a0526eb51d4a17b41dd945"
-    },
-    {
-      "bytes": 53070,
+      "bytes": 57386,
       "path": "install-addon.py",
-      "sha256": "2d18e1b38628243cbda15af1234e4948ce8a6a0e74afa5ce647c2b41927779de"
+      "sha256": "441f5a57a78d96fbad69679bf50a2fc97c7fa919532d06e8515dfa63bf0e17c5"
     },
     {
-      "bytes": 18124,
+      "bytes": 26351,
       "path": "test_install_addon.py",
-      "sha256": "d26e439083880efcffd2121d2615d58acb3cbe0bc19babc2fdb0b6f6b46245c1"
+      "sha256": "b04d6ba85848f870ebffd4b7e700fc4893f57462b9077a9bdabd33aa31d8b8ba"
     },
     {
       "bytes": 23800,
@@ -56,57 +57,69 @@
       "sha256": "d98940d2f930a0e549552005a554e9fdeb14591342427c836a7f5a8df422bfb5"
     },
     {
-      "bytes": 2072,
+      "bytes": 3506,
+      "path": "README.en.md",
+      "sha256": "bfaf75fa0933aa2751bd7fb302071dcd0efb34e7deeb0ed62f62a26a8c068cae"
+    },
+    {
+      "bytes": 5071,
+      "path": "README.fa.md",
+      "sha256": "96690e2ff67e8767b35e6819dfa19999eb29d16e5fa93c39316af4adcbfc542d"
+    },
+    {
+      "bytes": 3044,
       "path": "INSTALL.md",
-      "sha256": "9c87abf2150a7bd266043402c8445af2642cdc89de2c2a9ec908f514318a9a98"
+      "sha256": "fa6c1bb42dc505acf109ac6ada1dd31d3d9dbecd27fc8351200e0536ce54f8de"
     },
     {
-      "bytes": 71800,
-      "path": "xenoid-manager-sdk-compat.tar.gz",
-      "sha256": "fa22a2e014854f0ce6205fba98408ae05a66531d209224a553bc9bea89038852"
-    },
-    {
-      "bytes": 40451,
-      "path": "xenoid-rootfs-graphics-controller.tar.gz",
-      "sha256": "3482a4ed7b79efa41d171a9427a7574d1a3f8e74819bdf02375598d951085a65"
-    },
-    {
-      "bytes": 2615,
+      "bytes": 2520,
       "path": "CONTROLLER-INSTALL.md",
-      "sha256": "a2186aaddfc41dc3d3123dc3d7b7803f7c67630ce3ce75c843b90c67557dfc73"
+      "sha256": "94799912d04bab5a3811c59f7766cdeb2eb3c48da68f3b4e63485918d967a6d6"
     },
     {
-      "bytes": 1142,
+      "bytes": 1593,
+      "path": "SOURCE-NOTICES.md",
+      "sha256": "04786513b15b1f5a4bc4b158ac47f733ae91b0a473a8ae9340fb6efc229eb033"
+    },
+    {
+      "bytes": 3199,
+      "path": "CPU-QA.md",
+      "sha256": "6a4e3474b31c4a7f6a9b079881ca8de6017660d3bb57605f03a2c2898dffbe03"
+    },
+    {
+      "bytes": 1442,
       "path": "controller-overlay-pins.json",
-      "sha256": "c9911adf6c66b528f466b75d7c97cceaea6144f57bb25c5ef148c8132488e481"
+      "sha256": "4d267cad5df4f6b919b72d89829f1f910912e5012c6f7c87b8771a04ca9cc4fc"
     },
     {
-      "bytes": 1373,
+      "bytes": 14149,
+      "path": "same-image-graphics-validation.json",
+      "sha256": "adc92ae99aea748fe341b24dc68cd9bdeeec48b23061d9515636634d0fcb8662"
+    },
+    {
+      "bytes": 2763,
       "path": "manager-sdk-compat-validation.json",
-      "sha256": "5a977049d46e65664037a529bd5a8b8fd2a29d7e845b0512d1839ee305dc85ed"
+      "sha256": "b12027d82b7bb9f859d1837675de8110ce388014bbecda808a5791f59cd229fd"
     },
     {
-      "bytes": 5785,
-      "path": "cpu-doctor.py",
-      "sha256": "f0085294f502ccf634e63bc7fd98d00880bc5ced84e999eb0cd7ac35b516a55b"
+      "bytes": 3125146,
+      "path": "rootfs-graphics.patch",
+      "sha256": "73de2a33a518b53b454f340c1e6a5bcd32606076f855f8f2f48bd548c56903e6"
     },
     {
-      "bytes": 3778,
-      "path": "diagnostic_cold_profile_budget.py",
-      "sha256": "e3e68063724c3ec5696b5dece31982410bb7283ca9be2b7593b2d1e56a067221"
-    },
-    {
-      "bytes": 8348,
-      "path": "test_cpu_doctor.py",
-      "sha256": "65dbf68338d89c50ccbe23e7ebfa64e8de0dc8e79ad8c340295ae0b9c7dc19c4"
+      "bytes": 20505,
+      "path": "xenoid-scrcpy-qa-sources.tar.gz",
+      "sha256": "81b1a6773b97406c15a80f83ecd439e5d13058e6d8adfe1eedc64e08c3c08e63"
     }
   ],
-  "nativeManifestSha256": "0842e9b5b2158f76238e954310078c13910e018658a996a5802909dd6ac25d9c",
+  "nativeManifestSha256": "6afba9807dfc6803cbcc86ff211dc9277c3620f72ec6ae458d62d0355d00127f",
   "published": false,
+  "releaseLatest": false,
+  "releaseTag": "rootfs-graphics-addon-v2",
   "schema": "dev.xenoid.graphics-publication-files/v1",
   "sdkCompat": {
     "archive": "xenoid-manager-sdk-compat.tar.gz",
-    "manifestSha256": "0db5d5556feac7175f8ed11692de206725744d5b350cf87418705b26ce865a18",
+    "manifestSha256": "7e99e630fb159c9aa80547a0c102022ddd8c1e80dfdd084d7c30cb16be161bed",
     "sdkSha256": "73a1446e4eebd591de9d5103ffc62428a0715248322367e104cb69a97690a356"
   },
   "sourceBaseTree": "1e632d71b9b35bfd616aa0361c491799ffccbf2a"

@@ -24,21 +24,21 @@ import time
 SOURCE = "xenoid-rootfs-graphics-source.tar.gz"
 PAYLOAD = "xenoid-rootfs-graphics-payload.tar.gz"
 SDK = "xenoid-manager-sdk-compat.tar.gz"
-NATIVE_MANIFEST = "0842e9b5b2158f76238e954310078c13910e018658a996a5802909dd6ac25d9c"
-SOURCE_ARCHIVE_SHA256 = "9da6a074134c55539bb8442010f26965906371743b502b445518bafdf400ed18"
-SDK_MANIFEST = "0db5d5556feac7175f8ed11692de206725744d5b350cf87418705b26ce865a18"
+NATIVE_MANIFEST = '6afba9807dfc6803cbcc86ff211dc9277c3620f72ec6ae458d62d0355d00127f'
+SOURCE_ARCHIVE_SHA256 = 'b3e888c835a283d0d0a5ab423d947b818af9462dba02b4efd65e685fcfdc547a'
+SDK_MANIFEST = '7e99e630fb159c9aa80547a0c102022ddd8c1e80dfdd084d7c30cb16be161bed'
 SDK_BEFORE = "e6e3980c8d91179b0c10fcb3caf6f9629d531e1d7100b81c7eced5f6b7ddad6f"
 SDK_AFTER = "73a1446e4eebd591de9d5103ffc62428a0715248322367e104cb69a97690a356"
 SDK_IDENTITY_OWNER = "23df019e4699d8687401858bf38f4629794637bcc84fb46697f1f6c8d71e7bf3"
 SDK_FILES = {
-    "install-sdk-compat.py": ("28e08c93eabfc583d0f16d5a359ee96337c85a5784de6f8db4cf3a4329303dfa", 14641),
-    "overlay_registry_v3.py": ("148acb1d0034ccae51828275d60e7880d8c1d089c9737324bd4c53c7caa1f5df", 11591),
+    "install-sdk-compat.py": ("abb8ab2442f388dbacd0bb8c98d839e4a45ee95af139d0aa2de2509753d47907", 14641),
+    "overlay_registry_v3.py": ('83a18ea19a7d2a1feebeae46b73443eb75cc3f2d3cf20e8f35d601d2b53078b7', 11591),
     "manifest.json": (SDK_MANIFEST, 433),
     "script_host.py": (SDK_AFTER, 246619),
     "script_host.patch": ("30ceb02fa2ca1b6b7df3a0196fffb480821b544b4cee1a8811bfae1dc0675dbb", 3072),
 }
 UPSTREAM = "c07e56b4aef8cd7e4d56eed11c84781369d29997"
-APPLIER = "256b74a271241b407425d8e44547c363881d13125709dc4ef05e7cb2caa8e305"
+APPLIER = 'a99fa2abbef1fe72de2c8bceb542b7996662b3b078b0e668df56c548b65d6183'
 GRAPHICS_ADDON = Path("/opt/xenoid-fleet/panel-scripts/qa_graphics.py")
 HOST_MEMORY_ADDON = Path("/opt/xenoid-fleet/panel-scripts/qa_host_memory.py")
 CHANGE_FIELDS = ("changes", "addonChanges", "hostMemoryAddonChanges", "payloadChanges")
@@ -189,7 +189,7 @@ def validate_sdk_package(root):
     descriptor = document(read(root / "manifest.json", 1024))
     require(descriptor == {
         "schema": "dev.xenoid.manager-sdk-compat/v1",
-        "nativeManifestSha256": "0842e9b5b2158f76238e954310078c13910e018658a996a5802909dd6ac25d9c",
+        "nativeManifestSha256": '6afba9807dfc6803cbcc86ff211dc9277c3620f72ec6ae458d62d0355d00127f',
         "path": "script_host.py", "mode": "0755", "bytes": 246619,
         "beforeSha256": SDK_BEFORE, "afterSha256": SDK_AFTER,
         "patchSha256": SDK_FILES["script_host.patch"][0]}, "sdk_descriptor_invalid")
@@ -279,7 +279,7 @@ def sdk_installed(base, sdk_root, upstream, *, owner=0):
             "schema": "dev.xenoid.manager-sdk-compat-event/v1", "sequence": record["sequence"],
             "state": "committed", "manifestSha256": SDK_MANIFEST, "sdkSha256": SDK_AFTER,
             "originalScriptSha256": SDK_BEFORE, "sdkPointerSha256": sha(pointer),
-            "graphicsPointerSha256": sha(graphics), "nativeFilesVerified": 101, "managerFilesVerified": 2},
+            "graphicsPointerSha256": sha(graphics), "nativeFilesVerified": 113, "managerFilesVerified": 2},
             "sdk_commit_event_changed")
         return sha(current) == SDK_AFTER
     finally:
@@ -645,14 +645,87 @@ class Host:
         return {row["unit"]: row["active"] for row in rows
                 if row.get("unit") in TIMERS + SERVICES or WORKER.fullmatch(str(row.get("unit", "")))}
 
+    def _graphics_gate_initializer(self):
+        # Both pinned SDK versions enter this exact helper before running a
+        # worker. An unrecognised worker implementation must never get a gate.
+        import types
+        require(self.addon == GRAPHICS_ADDON, "drain_gate_helper_target_invalid")
+        helper_raw = None
+        for path, pins in (
+                (self.addon, {"3dde4657f65bb41f2c972666d9645db8c24ca2e50df242889e38515759f01dcc"}),
+                (self.addon.parent / "script_host.py", {SDK_BEFORE, SDK_AFTER})):
+            require(path.resolve(strict=True) == path, "drain_gate_owner_alias")
+            for parent in path.parents:
+                info = parent.lstat()
+                require(stat.S_ISDIR(info.st_mode) and info.st_uid == 0
+                        and not info.st_mode & 0o022, "drain_gate_owner_parent_untrusted")
+            info = path.lstat()
+            require(stat.S_ISREG(info.st_mode) and info.st_uid == info.st_gid == 0
+                    and info.st_nlink == 1 and not info.st_mode & 0o022,
+                    "drain_gate_owner_untrusted")
+            raw = read(path, 4 * 1024 * 1024)
+            require(sha(raw) in pins, "drain_gate_protocol_unverified")
+            if path == self.addon:
+                helper_raw = raw
+        helper = types.ModuleType("original_graphics_gate_initializer")
+        helper.__file__ = str(self.addon)
+        exec(compile(helper_raw, str(self.addon), "exec"), helper.__dict__)
+        require(helper.STATE == GRAPHICS_GATES and helper.OWNER == 0,
+                "drain_gate_owner_namespace_invalid")
+        return helper
+
+    def _initialize_inactive_worker_gate(self, name, path):
+        require(WORKER.fullmatch(name) is not None, "drain_worker_name_invalid")
+        number = name.split("@", 1)[1].split(".", 1)[0]
+        require(path == GRAPHICS_GATES / (number + ".lock"), "drain_gate_path_invalid")
+        helper = self._graphics_gate_initializer()
+
+        def inactive():
+            result = subprocess.run(["systemctl", "show", name,
+                "--property=Id,LoadState,ActiveState,MainPID,ControlPID"],
+                capture_output=True, text=True, timeout=5, check=False)
+            require(result.returncode == 0, "drain_worker_unavailable")
+            rows = result.stdout.splitlines()
+            props = dict(line.split("=", 1) for line in rows if "=" in line)
+            require(len(rows) == 5 and props == {"Id": name, "LoadState": "loaded",
+                    "ActiveState": "inactive", "MainPID": "0", "ControlPID": "0"},
+                    "drain_missing_gate_worker_not_inactive")
+            snapshot = self.worker_snapshot(name)
+            require(snapshot["active"] is False and snapshot["pending"] is False,
+                    "drain_missing_gate_worker_active_or_pending")
+            return props, snapshot
+
+        before = inactive()
+        if os.path.lexists(GRAPHICS_GATES):
+            parent = GRAPHICS_GATES.lstat()
+            require(GRAPHICS_GATES.resolve(strict=True) == GRAPHICS_GATES
+                    and stat.S_ISDIR(parent.st_mode) and parent.st_uid == parent.st_gid == 0
+                    and stat.S_IMODE(parent.st_mode) == 0o700, "drain_gate_unavailable")
+        else:
+            parent = GRAPHICS_GATES.parent.lstat()
+            require(GRAPHICS_GATES.parent.resolve(strict=True) == GRAPHICS_GATES.parent
+                    and stat.S_ISDIR(parent.st_mode) and parent.st_uid == 0
+                    and not parent.st_mode & 0o022, "drain_gate_parent_untrusted")
+        # The source-owned helper creates and validates its ordinary gate and
+        # takes an exclusive, nonblocking lock. It starts no worker or job.
+        with helper.lifecycle_gate(number, worker=False) as fd:
+            held, current = os.fstat(fd), path.lstat()
+            require((held.st_dev, held.st_ino) == (current.st_dev, current.st_ino)
+                    and held.st_size == 0, "drain_initialized_gate_changed")
+            require(inactive() == before, "drain_worker_changed_during_gate_initialization")
+            self._graphics_gate_initializer()
+
     @contextmanager
     def hold_worker_gates(self, names, deadline):
         with ExitStack() as stack:
             for name in names:
                 number = name.split("@", 1)[1].split(".", 1)[0]
                 path = GRAPHICS_GATES / (number + ".lock")
-                # No creation: an absent gate cannot prove the installed worker
-                # participates in this drain protocol.
+                # A loaded, inactive historical slot may not have run since
+                # this protocol was installed. Initialise only its proven
+                # source-owned gate, retaining the normal shared drain below.
+                if not os.path.lexists(path):
+                    self._initialize_inactive_worker_gate(name, path)
                 parent = path.parent.lstat()
                 require(stat.S_ISDIR(parent.st_mode) and parent.st_uid == 0 and not parent.st_mode & 0o077,
                         "drain_gate_unavailable")
