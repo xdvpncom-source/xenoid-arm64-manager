@@ -2,7 +2,7 @@
 
 Release `rootfs-graphics-addon-v2`, base `v0.1.54`,
 `--latest=false`. Publication metadata SHA:
-`3c6c1a27bbfa3c1a0b9d878418e8f0e3b296f45d60fe7ac515c07085cb9f2b02`.
+`889943ef503983b922eaa97e2ff88674fd056d9c1e7c14db314f31ba3921f34a`.
 
 The release keeps the existing base image, data binding and Xenoid touch input,
 and applies the graphics payload through the existing creation hook. It has113
@@ -55,15 +55,21 @@ and does not authorize rollout.
 sha256sum --check SHA256SUMS
 sudo -H python3 install-addon.py \
   --release-metadata publication-files.json \
-  --release-metadata-sha256 3c6c1a27bbfa3c1a0b9d878418e8f0e3b296f45d60fe7ac515c07085cb9f2b02 \
+  --release-metadata-sha256 889943ef503983b922eaa97e2ff88674fd056d9c1e7c14db314f31ba3921f34a \
   --source-archive xenoid-rootfs-graphics-source.tar.gz \
   --payload-archive xenoid-rootfs-graphics-payload.tar.gz \
   --sdk-archive xenoid-manager-sdk-compat.tar.gz \
   --check
 ```
 
+Keep `qa-tools/graphics_abi.py` beside the installer at that relative path.
+The installer pins this offline checker and rejects incompatible gralloc exports
+and Mesa lookup names before host checks, source publication or service actions.
+A package check does not execute Android libraries or qualify GPU behavior.
+The source bundle, SDK archive and published graphics payload remain unchanged.
+
 The public installer source has SHA256
-`441f5a57a78d96fbad69679bf50a2fc97c7fa919532d06e8515dfa63bf0e17c5` and 33 passing
+`259dd4922b85d11d7cabf920c95c748dc6fc25b9a29e5eb46598bdd6e9f35f89` and 38 passing
 local regression tests. The recorded fleet operations used the original
 installer SHA256 `691455dab9a7223898f00a0b440fdf61e149d31e22c8a7d2bc605d3e8140c113`.
 Those runtime results do not claim that the public installer successor

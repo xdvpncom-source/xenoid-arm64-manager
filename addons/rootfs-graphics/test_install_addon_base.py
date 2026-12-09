@@ -11,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import tarfile
 import tempfile
+import struct
 import unittest
 from unittest.mock import patch
 
@@ -47,16 +48,41 @@ def archive(root):
     return out.getvalue()
 
 
+def elf(getter="gralloc_get_linear_buffer_info_v1", *, malformed=False):
+    """Bounded ELF parser input, never a runnable graphics driver."""
+    strings = b"\0" + getter.encode() + b"\0"
+    text = (320 + len(strings) + 3) & ~3
+    symbols = (text + 4 + 7) & ~7
+    raw = bytearray(symbols + 48)
+    struct.pack_into("<16sHHIQQQIHHHHHH", raw, 0,
+                     b"\x7fELF\x02\x01\x01" + bytes(9),
+                     3, 183, 1, 0, 0, 64, 0, 64, 0, 0, 64, 4, 0)
+    struct.pack_into("<IIQQQQIIQQ", raw, 128, 0, 1, 6, 0x1000, text, 4, 0, 0, 4, 0)
+    struct.pack_into("<IIQQQQIIQQ", raw, 192, 0, 3, 0, 0, 320, len(strings), 0, 0, 1, 0)
+    struct.pack_into("<IIQQQQIIQQ", raw, 256, 0, 11, 0, 0, symbols, 48, 2, 0, 8, 24)
+    raw[320:320+len(strings)] = strings
+    raw[text:text+4] = b"\xc0\x03\x5f\xd6"
+    struct.pack_into("<IBBHQQ", raw, symbols + 24, 1, 0x12, 0,
+                     65534 if malformed else 1, 0x1000, 4)
+    return bytes(raw)
+
+
 def fixture(root):
     package = root / "input"
     source, payload = package / "source", package / "payload"
+    assets = {"vendor/lib64/test.so": b"graphics"}
+    assets.update({"vendor/lib64/hw/gralloc." + alias + ".so": elf()
+                   for alias in ("redroid", "raven", "bluejay")})
+    assets.update({name: elf() for name in ("vendor/lib64/egl/libEGL_mesa.so",
+                                          "vendor/lib64/hw/vulkan.lvp.so")})
     body = {"schema": "dev.xenoid.rootfs-graphics-patch/v1", "baseImageIds": [],
-            "files": [row("vendor/lib64/test.so", b"graphics", 0o644)]}
+            "files": [row(name, raw) for name, raw in sorted(assets.items())]}
     body["id"] = addon.sha(json_bytes(body))
     graphics = json_bytes(body)
     write(source / "nativebundle/source/data/graphics/rootfs-patch.json", graphics)
     write(payload / "manifest.json", graphics)
-    write(payload / "payload/vendor/lib64/test.so", b"graphics")
+    for name, raw in assets.items():
+        write(payload / "payload" / name, raw)
     qa, memory, rollback = b"# pinned addon\n", b"# pinned host memory addon\n", b"# pinned rollback\n"
     qa_row, rollback_row = row("manager-qa/qa_graphics.py", qa), row("rollback-instance.py", rollback, 0o755)
     memory_row = row("manager-qa/qa_host_memory.py", memory)
@@ -96,6 +122,40 @@ def fixture(root):
     metadata_path = root / "publication-files.json"
     write(metadata_path, json_bytes(metadata))
     return package, metadata, metadata_path, source_path, payload_path
+
+
+def reseal_fixture(root, package, metadata, relative_path, raw):
+    """Change only controlled fixture inputs and honestly recompute all pins."""
+    source, payload = package / "source", package / "payload"
+    descriptor = source / "nativebundle/source/data/graphics/rootfs-patch.json"
+    specification = json.loads(descriptor.read_bytes())
+    target = next(item for item in specification["files"] if item["path"] == relative_path)
+    target.update(bytes=len(raw), sha256=addon.sha(raw))
+    body = {key: value for key, value in specification.items() if key != "id"}
+    specification["id"] = addon.sha(json_bytes(body))
+    graphics = json_bytes(specification)
+    write(descriptor, graphics)
+    write(payload / "manifest.json", graphics)
+    write(payload / "payload" / relative_path, raw)
+    manifest_path = source / "nativebundle/manifest.json"
+    native = json.loads(manifest_path.read_bytes())
+    next(item for item in native["files"] if item["path"] == "data/graphics/rootfs-patch.json").update(
+        bytes=len(graphics), sha256=addon.sha(graphics))
+    manifest = json_bytes(native)
+    write(manifest_path, manifest)
+    distribution_path = source / "distribution.json"
+    distribution = json.loads(distribution_path.read_bytes())
+    distribution.update(nativeManifestSha256=addon.sha(manifest), graphicsPatchId=specification["id"])
+    write(distribution_path, json_bytes(distribution))
+    metadata["nativeManifestSha256"] = addon.sha(manifest)
+    for name, folder in ((addon.SOURCE, source), (addon.PAYLOAD, payload)):
+        archive_raw = archive(folder)
+        write(root / name, archive_raw)
+        next(item for item in metadata["files"] if item["path"] == name).update(
+            bytes=len(archive_raw), sha256=addon.sha(archive_raw))
+    write(root / "publication-files.json", json_bytes(metadata))
+    addon.NATIVE_MANIFEST = metadata["nativeManifestSha256"]
+    addon.SOURCE_ARCHIVE_SHA256 = addon.sha((root / addon.SOURCE).read_bytes())
 
 
 class FakeHost:
@@ -182,6 +242,82 @@ class DrainHost(FakeHost):
 
 def safety_cases():
     class Tests(unittest.TestCase):
+        def linear_abi_arguments(self, root, check):
+            args = ["install-addon.py", "--release-metadata", str(root / "publication-files.json"),
+                    "--release-metadata-sha256", addon.sha((root / "publication-files.json").read_bytes()),
+                    "--source-archive", str(root / addon.SOURCE), "--payload-archive", str(root / addon.PAYLOAD),
+                    "--sdk-archive", str(root / addon.SDK), "--state-root", str(root / "never-created")]
+            return args + (["--check"] if check else [])
+
+        def test_mixed_abi_rejected_after_valid_hashes_before_any_host_or_state_change(self):
+            for check in (True, False):
+                with self.subTest(check=check), tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory).resolve(); package, metadata, *_ = fixture(root)
+                    reseal_fixture(root, package, metadata, "vendor/lib64/hw/vulkan.lvp.so",
+                                   elf("xenoid_gralloc_get_linear_buffer_info_v1"))
+                    host = FakeHost()
+                    with patch.object(host, "prerequisite") as prerequisite, \
+                            patch.object(addon, "Host", return_value=host), \
+                            patch.object(addon.sys, "argv", self.linear_abi_arguments(root, check)), \
+                            self.assertRaisesRegex(addon.Error, "consumer_lookup_mismatch"):
+                        addon.main()
+                    prerequisite.assert_not_called(); self.assertEqual(host.calls, [])
+                    self.assertFalse((root / "never-created").exists())
+
+        def test_malformed_export_rejected_before_any_host_or_state_change(self):
+            for check in (True, False):
+                with self.subTest(check=check), tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory).resolve(); package, metadata, *_ = fixture(root)
+                    reseal_fixture(root, package, metadata, "vendor/lib64/hw/gralloc.redroid.so", elf(malformed=True))
+                    host = FakeHost()
+                    with patch.object(host, "prerequisite") as prerequisite, \
+                            patch.object(addon, "Host", return_value=host), \
+                            patch.object(addon.sys, "argv", self.linear_abi_arguments(root, check)), \
+                            self.assertRaisesRegex(addon.Error, "elf_symbol_section"):
+                        addon.main()
+                    prerequisite.assert_not_called(); self.assertEqual(host.calls, [])
+                    self.assertFalse((root / "never-created").exists())
+
+        def test_missing_or_changed_checker_never_executes_or_reaches_host(self):
+            for check in (True, False):
+                for missing in (True, False):
+                    with self.subTest(check=check, missing=missing), tempfile.TemporaryDirectory() as directory:
+                        root = Path(directory).resolve(); fixture(root); guard = root / "checker.py"
+                        if not missing:
+                            guard.write_bytes(b"raise AssertionError('unverified code executed')\n")
+                        host = FakeHost()
+                        with patch.object(host, "prerequisite") as prerequisite, \
+                                patch.object(addon, "Host", return_value=host), \
+                                patch.object(addon, "LINEAR_ABI_GUARD", guard), \
+                                patch.object(addon.sys, "argv", self.linear_abi_arguments(root, check)), \
+                                self.assertRaisesRegex(addon.Error, "linear_abi_guard_missing" if missing else "linear_abi_guard_changed"):
+                            addon.main()
+                        prerequisite.assert_not_called(); self.assertEqual(host.calls, [])
+                        self.assertFalse((root / "never-created").exists())
+
+        def test_checker_executes_the_pinned_snapshot_without_reopening_loader_path(self):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve(); guard = root / "checker.py"
+                guard.write_bytes(addon.LINEAR_ABI_GUARD.read_bytes())
+                original = addon.importlib.util.module_from_spec
+                def replace_path(spec):
+                    module = original(spec)
+                    guard.write_bytes(b"raise AssertionError('reopened changed code')\n")
+                    return module
+                with patch.object(addon, "LINEAR_ABI_GUARD", guard), \
+                        patch.object(addon.importlib.util, "module_from_spec", side_effect=replace_path):
+                    checker = addon.linear_abi_guard()
+                self.assertEqual(checker.GETTER, "gralloc_get_linear_buffer_info_v1")
+                checker.check_producer(elf())
+
+        def test_matched_fixture_has_no_runtime_or_gpu_acceptance_claim(self):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve(); package, metadata, *_ = fixture(root)
+                self.assertTrue(addon.validate_package(package, metadata))
+                result = addon.linear_abi_guard().validate_payload(package / "payload/payload")
+                self.assertEqual(result, {"getter": "gralloc_get_linear_buffer_info_v1", "producerAliases": 3,
+                                          "consumerLibraries": 2, "runtimeTested": False})
+
         def test_embedded_overlay_registers_both_helpers_and_preserves_exact_pins(self):
             with tempfile.TemporaryDirectory() as directory:
                 import os

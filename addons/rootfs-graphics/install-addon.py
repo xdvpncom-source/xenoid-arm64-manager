@@ -21,6 +21,10 @@ import tarfile
 import tempfile
 import time
 
+LINEAR_ABI_GUARD = Path(__file__).resolve().parent / "qa-tools/graphics_abi.py"
+LINEAR_ABI_GUARD_SHA256 = "c367cfefea95de88c4a78566b90cd96d1b8badc4de8a47508fadb0381768446f"
+LINEAR_ABI_GUARD_BYTES = 5645
+
 SOURCE = "xenoid-rootfs-graphics-source.tar.gz"
 PAYLOAD = "xenoid-rootfs-graphics-payload.tar.gz"
 SDK = "xenoid-manager-sdk-compat.tar.gz"
@@ -286,6 +290,22 @@ def sdk_installed(base, sdk_root, upstream, *, owner=0):
         os.close(fd)
 
 
+def linear_abi_guard():
+    """Execute only the published checker bytes, without importing native source."""
+    try:
+        raw = read(LINEAR_ABI_GUARD, 65536)
+    except FileNotFoundError:
+        raise Error("graphics_addon_linear_abi_guard_missing") from None
+    require(len(raw) == LINEAR_ABI_GUARD_BYTES and sha(raw) == LINEAR_ABI_GUARD_SHA256,
+            "linear_abi_guard_changed")
+    spec = importlib.util.spec_from_file_location("_pinned_linear_gralloc_abi", LINEAR_ABI_GUARD)
+    require(spec is not None, "linear_abi_guard_invalid")
+    module = importlib.util.module_from_spec(spec)
+    # Compile the exact checked snapshot; never reopen it through the loader.
+    exec(compile(raw, str(LINEAR_ABI_GUARD), "exec"), module.__dict__)
+    return module
+
+
 def validate_package(root, metadata):
     source, payload = root / "source", root / "payload"
     validate_sdk_package(root / "sdk")
@@ -341,6 +361,11 @@ def validate_package(root, metadata):
         allowed_payload.add(name)
     actual = {path.relative_to(payload).as_posix() for path in payload.rglob("*") if path.is_file()}
     require(actual == allowed_payload, "undeclared_payload_file")
+    checker = linear_abi_guard()
+    try:
+        checker.validate_payload(payload / "payload")
+    except checker.GraphicsAbiError as error:
+        raise Error(str(error)) from None
     return info
 
 

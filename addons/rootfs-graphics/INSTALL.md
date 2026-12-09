@@ -45,8 +45,14 @@ complete restoration. Do not weaken receipt schemas or improvise missing
 backup/pointer state. This is a manual recipe, not a recorded successful cold
 rollback.
 
+Keep `qa-tools/graphics_abi.py` beside the installer at that relative path.
+The installer pins this offline checker and rejects incompatible gralloc exports
+and Mesa lookup names before host checks, source publication or service actions.
+A package check does not execute Android libraries or qualify GPU behavior.
+The source bundle, SDK archive and published graphics payload remain unchanged.
+
 The public installer source has SHA256
-`441f5a57a78d96fbad69679bf50a2fc97c7fa919532d06e8515dfa63bf0e17c5` and 33 passing
+`259dd4922b85d11d7cabf920c95c748dc6fc25b9a29e5eb46598bdd6e9f35f89` and 38 passing
 local regression tests. The recorded fleet operations used the original
 installer SHA256 `691455dab9a7223898f00a0b440fdf61e149d31e22c8a7d2bc605d3e8140c113`.
 Those runtime results do not claim that the public installer successor

@@ -42,9 +42,9 @@
       "sha256": "b46111465a9d74289a244b8b253a90fb677ec961d65d59af81835bd2ba5d7976"
     },
     {
-      "bytes": 57386,
+      "bytes": 58543,
       "path": "install-addon.py",
-      "sha256": "441f5a57a78d96fbad69679bf50a2fc97c7fa919532d06e8515dfa63bf0e17c5"
+      "sha256": "259dd4922b85d11d7cabf920c95c748dc6fc25b9a29e5eb46598bdd6e9f35f89"
     },
     {
       "bytes": 26351,
@@ -52,24 +52,24 @@
       "sha256": "b04d6ba85848f870ebffd4b7e700fc4893f57462b9077a9bdabd33aa31d8b8ba"
     },
     {
-      "bytes": 23800,
+      "bytes": 32555,
       "path": "test_install_addon_base.py",
-      "sha256": "d98940d2f930a0e549552005a554e9fdeb14591342427c836a7f5a8df422bfb5"
+      "sha256": "86a04f6f6f7dc222160cd5912b06fc2c67f9cb6bb89d49de8bb31dd7dbe68eaa"
     },
     {
-      "bytes": 3506,
+      "bytes": 3901,
       "path": "README.en.md",
-      "sha256": "bfaf75fa0933aa2751bd7fb302071dcd0efb34e7deeb0ed62f62a26a8c068cae"
+      "sha256": "0f5442f40de9e3fa8160287ee7aec6d7e73c1560dfc870c0ab4b669bdcf14060"
     },
     {
-      "bytes": 5071,
+      "bytes": 5724,
       "path": "README.fa.md",
-      "sha256": "96690e2ff67e8767b35e6819dfa19999eb29d16e5fa93c39316af4adcbfc542d"
+      "sha256": "3cfc6e51e03e95258602846f923bbada0696e092b4e08607b30afe9a791318d5"
     },
     {
-      "bytes": 3044,
+      "bytes": 3439,
       "path": "INSTALL.md",
-      "sha256": "fa6c1bb42dc505acf109ac6ada1dd31d3d9dbecd27fc8351200e0536ce54f8de"
+      "sha256": "1e360eb51d32ea2a1eddc243dc66bee609819bd044022ed8b84d13cdb5f30ad6"
     },
     {
       "bytes": 2520,
@@ -110,6 +110,11 @@
       "bytes": 20505,
       "path": "xenoid-scrcpy-qa-sources.tar.gz",
       "sha256": "81b1a6773b97406c15a80f83ecd439e5d13058e6d8adfe1eedc64e08c3c08e63"
+    },
+    {
+      "bytes": 5645,
+      "path": "qa-tools/graphics_abi.py",
+      "sha256": "c367cfefea95de88c4a78566b90cd96d1b8badc4de8a47508fadb0381768446f"
     }
   ],
   "nativeManifestSha256": "6afba9807dfc6803cbcc86ff211dc9277c3620f72ec6ae458d62d0355d00127f",
