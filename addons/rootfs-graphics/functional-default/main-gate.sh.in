@@ -1,0 +1,45 @@
+# Central entry is selected explicitly before the host installer or its help.
+if [[ ${1:-} == --controller ]]; then
+ shift
+ controller_relative=install-controller.sh
+ controller_sha='@CONTROLLER_ENTRY_SHA@'
+ controller_root=
+ if [[ -n ${BASH_SOURCE[0]:-} && -f ${BASH_SOURCE[0]:-} ]]; then
+  controller_root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+ fi
+ if [[ -n $controller_root && -f "$controller_root/$controller_relative" && ! -L "$controller_root/$controller_relative" ]]; then
+  printf '%s  %s\n' "$controller_sha" "$controller_root/$controller_relative" | sha256sum --check --status
+  exec bash "$controller_root/$controller_relative" "$@"
+ fi
+ controller_stage=$(mktemp -d /tmp/xenoid-controller-entry.XXXXXXXX)
+ trap 'rm -rf -- "$controller_stage"' EXIT
+ curl --proto '=https' --tlsv1.2 -fsSL --retry 3 'https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/rootfs-graphics-addon-v3/xenoid-functional-controller-install.sh' -o "$controller_stage/install.sh"
+ printf '%s  %s\n' "$controller_sha" "$controller_stage/install.sh" | sha256sum --check --status
+ bash "$controller_stage/install.sh" "$@"
+ exit $?
+fi
+# Complete source128 before the unchanged base's automatic-create tail.
+if [[ ${1:-} == --help ]]; then
+ cat <<'HELP'
+Normal install: pinned v0.1.54 base, then qualified functional source128, then official create.
+Options: --install-only, --accept-android-licenses, --check, --recover-owned.
+Central controller: --controller [--check|--rollback|--recover-owned].
+HELP
+ exit 0
+fi
+entry_relative=addons/rootfs-graphics/functional-default/install-entry.sh
+entry_sha='@ENTRY_SHA@'
+entry_root=
+if [[ -n ${BASH_SOURCE[0]:-} && -f ${BASH_SOURCE[0]:-} ]]; then
+ entry_root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+fi
+if [[ -n $entry_root && -f "$entry_root/$entry_relative" && ! -L "$entry_root/$entry_relative" ]]; then
+ printf '%s  %s\n' "$entry_sha" "$entry_root/$entry_relative" | sha256sum --check --status
+ exec bash "$entry_root/$entry_relative" "$@"
+fi
+entry_stage=$(mktemp -d /tmp/xenoid-functional-entry.XXXXXXXX)
+trap 'rm -rf -- "$entry_stage"' EXIT
+curl --proto '=https' --tlsv1.2 -fsSL --retry 3 'https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/rootfs-graphics-addon-v3/xenoid-functional-install.sh' -o "$entry_stage/install.sh"
+printf '%s  %s\n' "$entry_sha" "$entry_stage/install.sh" | sha256sum --check --status
+bash "$entry_stage/install.sh" "$@"
+exit $?

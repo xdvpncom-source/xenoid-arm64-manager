@@ -12,6 +12,21 @@ import shutil
 import stat
 import tempfile
 
+
+import types as _integration_types
+def _integration_need(value, code):
+ if not value:raise RuntimeError('manager_source_integration_'+code)
+def _integration_stamp(s):return(s.st_dev,s.st_ino,s.st_mode,s.st_uid,s.st_gid,s.st_nlink,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
+def _integration_raw(path, pin, owner):
+ path=Path(path);s=path.lstat();_integration_need(path.resolve(strict=True)==path and stat.S_ISREG(s.st_mode)and s.st_uid==owner and s.st_nlink==1 and not s.st_mode&0o022 and s.st_size<=2*1024**2,'module_trust')
+ with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW),'rb')as f:raw=f.read(2*1024**2+1);a=os.fstat(f.fileno())
+ _integration_need(_integration_stamp(s)==_integration_stamp(a)==_integration_stamp(path.lstat())and len(raw)==s.st_size and(hashlib.sha256(raw).hexdigest(),len(raw))==tuple(pin),'module_pin_or_identity')
+ return raw
+def _integration_module(raw, path, name, extra=None):
+ value=_integration_types.ModuleType(name);value.__file__=str(path)
+ if extra:value.__dict__.update(extra)
+ exec(compile(raw,str(path),'exec'),value.__dict__);return value
+
 NATIVE_APPLY_SHA256 = 'a99fa2abbef1fe72de2c8bceb542b7996662b3b078b0e668df56c548b65d6183'
 
 
@@ -151,6 +166,8 @@ def main():
     actions.add_argument("--inspect-native-source-transition", action="store_true")
     actions.add_argument("--rollback-native-source-transition", action="store_true")
     args = parser.parse_args()
+    if args.manifest_sha256 in FUNCTIONAL_NATIVE_FAMILIES:
+        raise RuntimeError("functional_source_requires_explicit_typed_api")
     root = Path(__file__).resolve().parent
     bundle = root / "nativebundle"
     if hashlib.sha256((bundle / "apply.py").read_bytes()).hexdigest() != NATIVE_APPLY_SHA256:
@@ -208,6 +225,29 @@ def main():
                       "hostMemoryAddonChanges": int(memory_addon["changed"]), "payloadChanges": int(payload_changed),
                       "runtimeCommandsExecuted": False}, sort_keys=True))
 
+
+
+
+FUNCTIONAL_MODULE_PINS = {'install-sdk-compat.py': ('c94211c1803ba080cb1d230c9ebb5f979962dcc13276a9ea5ae758f25443a09f', 68073), 'nativebundle/apply.py': ('a99fa2abbef1fe72de2c8bceb542b7996662b3b078b0e668df56c548b65d6183', 26480)}
+FUNCTIONAL_NATIVE_FAMILIES = ('08906f46c448a336cf617eebbf0ab1c48e7c890333c6c996b53beba0bc4957f1', '0b9d8483b7a473653ef08f3b0a2e736ddbe3bf93288f6c90f05800493f798965', '0c3fdcf7d2aa1c86511ac23a55d66bb6ac28e80d45d08319a90a79f79da15d6a', '2c58d98bd3160c35d389c2958b056a9bc7744a3a9a155fae88764a2039843fdb', '3ba56589cbf3eb27a7b5f2e64466696f691d06cd46f86c53d7b4c3cb2abfb211', 'a1fe83627a4ad0823ce3ebdc344b0d0784eb59824301216a070ebe3aa379a03f')
+
+def functional_source_modules(*, owner=0, sdk_root=None):
+ root=Path(__file__).resolve().parent;sdk_root=root/'sdk-compat'if sdk_root is None else Path(sdk_root)
+ raw=_integration_raw(sdk_root/'install-sdk-compat.py',FUNCTIONAL_MODULE_PINS['install-sdk-compat.py'],owner)
+ sdk=_integration_module(raw,sdk_root/'install-sdk-compat.py','_pinned_functional_sdk')
+ compat,transition,unused=sdk.functional_source_modules(owner=owner)
+ owner_raw=_integration_raw(root/'nativebundle/apply.py',FUNCTIONAL_MODULE_PINS['nativebundle/apply.py'],owner)
+ source_owner=_integration_module(owner_raw,root/'nativebundle/apply.py','_original_native_source_owner')
+ return sdk,compat,transition,source_owner
+def observe_registered_source(base,upstream,*,owner=0,sdk_root=None):
+ package=Path(__file__).resolve().parent/'sdk-compat'if sdk_root is None else Path(sdk_root);sdk,compat,transition,source_owner=functional_source_modules(owner=owner,sdk_root=package)
+ return sdk.observe_registered(Path(base),package,Path(upstream),owner=owner)
+def promote_registered_source(upstream,base,new_native_raw,new_sdk_raw,payload,parent_raw,bundle,*,assert_quiescent,assert_preserved,owner=0,parent_evidence=None,sdk_root=None):
+ """Explicit code-only API. Caller supplies its existing lifecycle guards."""
+ _integration_need(callable(assert_quiescent)and callable(assert_preserved),'caller_guards_required')
+ package=Path(__file__).resolve().parent/'sdk-compat'if sdk_root is None else Path(sdk_root);sdk,compat,transition,source_owner=functional_source_modules(owner=owner,sdk_root=package)
+ old=lambda:sdk.observe_registered(Path(base),package,Path(upstream),owner=owner)
+ return transition.promote(Path(upstream),Path(base),new_native_raw,new_sdk_raw,payload,parent_raw,compat,source_owner,Path(bundle),old,assert_quiescent=assert_quiescent,assert_preserved=assert_preserved,owner=owner,parent_evidence=parent_evidence)
 
 if __name__ == "__main__":
     main()

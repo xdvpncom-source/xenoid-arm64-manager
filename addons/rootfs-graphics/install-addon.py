@@ -29,18 +29,12 @@ SOURCE = "xenoid-rootfs-graphics-source.tar.gz"
 PAYLOAD = "xenoid-rootfs-graphics-payload.tar.gz"
 SDK = "xenoid-manager-sdk-compat.tar.gz"
 NATIVE_MANIFEST = '6afba9807dfc6803cbcc86ff211dc9277c3620f72ec6ae458d62d0355d00127f'
-SOURCE_ARCHIVE_SHA256 = 'b3e888c835a283d0d0a5ab423d947b818af9462dba02b4efd65e685fcfdc547a'
+SOURCE_ARCHIVE_SHA256 = 'b9a922a33a9eb50c261180d7062f6b972984016af9c4b3518741d3e419e3127e'
 SDK_MANIFEST = '7e99e630fb159c9aa80547a0c102022ddd8c1e80dfdd084d7c30cb16be161bed'
 SDK_BEFORE = "e6e3980c8d91179b0c10fcb3caf6f9629d531e1d7100b81c7eced5f6b7ddad6f"
 SDK_AFTER = "73a1446e4eebd591de9d5103ffc62428a0715248322367e104cb69a97690a356"
 SDK_IDENTITY_OWNER = "23df019e4699d8687401858bf38f4629794637bcc84fb46697f1f6c8d71e7bf3"
-SDK_FILES = {
-    "install-sdk-compat.py": ("abb8ab2442f388dbacd0bb8c98d839e4a45ee95af139d0aa2de2509753d47907", 14641),
-    "overlay_registry_v3.py": ('83a18ea19a7d2a1feebeae46b73443eb75cc3f2d3cf20e8f35d601d2b53078b7', 11591),
-    "manifest.json": (SDK_MANIFEST, 433),
-    "script_host.py": (SDK_AFTER, 246619),
-    "script_host.patch": ("30ceb02fa2ca1b6b7df3a0196fffb480821b544b4cee1a8811bfae1dc0675dbb", 3072),
-}
+SDK_FILES = {'install-sdk-compat.py': ('c94211c1803ba080cb1d230c9ebb5f979962dcc13276a9ea5ae758f25443a09f', 68073), 'overlay_registry_v3.py': ('96dba76be9b2dccdaaf7bc20a0e74a12c66181fe8f2481f170c86bee9e42ee5e', 30371), 'manifest.json': ('7e99e630fb159c9aa80547a0c102022ddd8c1e80dfdd084d7c30cb16be161bed', 433), 'script_host.py': ('73a1446e4eebd591de9d5103ffc62428a0715248322367e104cb69a97690a356', 246619), 'script_host.patch': ('30ceb02fa2ca1b6b7df3a0196fffb480821b544b4cee1a8811bfae1dc0675dbb', 3072), 'source_transition.py': ('50283ae3f4b792070347d4ef360926b0f294a6e6b13f938329c12dff9b5fdfbf', 217366)}
 UPSTREAM = "c07e56b4aef8cd7e4d56eed11c84781369d29997"
 APPLIER = 'a99fa2abbef1fe72de2c8bceb542b7996662b3b078b0e668df56c548b65d6183'
 GRAPHICS_ADDON = Path("/opt/xenoid-fleet/panel-scripts/qa_graphics.py")
@@ -219,7 +213,7 @@ def load_sdk_tools(root):
             del sys.modules["overlay_registry_v3"]
         else:
             sys.modules["overlay_registry_v3"] = previous
-    return registry, installer
+    return installer.registry, installer
 
 
 def sdk_installed(base, sdk_root, upstream, *, owner=0):
@@ -1061,6 +1055,23 @@ def main():
     print(json.dumps(result, sort_keys=True))
 
 
+
+
+FUNCTIONAL_CONSUMERS = {'sdk-compat/overlay_registry_v3.py': ('96dba76be9b2dccdaaf7bc20a0e74a12c66181fe8f2481f170c86bee9e42ee5e', 30371), 'sdk-compat/source_transition.py': ('50283ae3f4b792070347d4ef360926b0f294a6e6b13f938329c12dff9b5fdfbf', 217366), 'sdk-compat/install-sdk-compat.py': ('c94211c1803ba080cb1d230c9ebb5f979962dcc13276a9ea5ae758f25443a09f', 68073), 'install-source.py': ('5b8c4a290813811e4d932b88ecb8b011fe7335a4af8b27e2c2a7aa554acdd716', 15075), 'controller-update/functional/device_scripts.py': ('aef7c38cea98727e52234c137270b21c5acdf94fd23516d81907df9c42d5f8d6', 147206), 'controller-update/functional/install-controller-functional-overlay.py': ('b346df871ea82f4ce14c751a62b4cbad6b7eef98c449c7fb8e172eb53e0df475', 18814)}
+PUBLIC128_RELEASE_BINDING = None
+
+def functional_source_components(source_root,sdk_root,*,owner=0):
+ """Load exact code-only integration; distribution/activation is separate."""
+ source_root=Path(source_root);sdk_root=Path(sdk_root)
+ def load(path,pin,name):
+  info=path.lstat();require(path.resolve(strict=True)==path and stat.S_ISREG(info.st_mode)and info.st_uid==owner and info.st_nlink==1 and not info.st_mode&0o022,'functional_module_trust')
+  raw=read(path,2*1024**2);require((sha(raw),len(raw))==tuple(pin),'functional_module_pin');module=type(sys)(name);module.__file__=str(path);exec(compile(raw,str(path),'exec'),module.__dict__);return module
+ sdk=load(sdk_root/'install-sdk-compat.py',FUNCTIONAL_CONSUMERS['sdk-compat/install-sdk-compat.py'],'_source_functional_sdk');sdk.functional_source_modules(owner=owner)
+ source=load(source_root/'install-source.py',FUNCTIONAL_CONSUMERS['install-source.py'],'_source_functional_installer')
+ return source,sdk
+
+COMPATIBLE_RELEASE_BINDING=None
+EXTERNAL_CALLER_EVIDENCE=None
 if __name__ == "__main__":
     try:
         main()

@@ -1,0 +1,99 @@
+{
+  "actualLoadedControllerProof": null,
+  "codeArchive": {
+    "bytes": 10945,
+    "file": "xenoid-functional-controller-normal-tools.tar.gz",
+    "sha256": "dddf9d5c54f23bfae5c32bb2e5f0a3f3f808295c1910c636eb93dd329575987e",
+    "url": "https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/rootfs-graphics-addon-v3/xenoid-functional-controller-normal-tools.tar.gz"
+  },
+  "codeFiles": {
+    "install.py": {
+      "bytes": 21631,
+      "mode": "0755",
+      "sha256": "e9df19aa781143c7ecb02b3130f4eb3ab9501fe6bc7cbcb234f4ef67969b06e2"
+    },
+    "observe.py": {
+      "bytes": 12304,
+      "mode": "0644",
+      "sha256": "dbe33172cc0e9811bbbb0d04452a3f5b256740d96d47efaed6803efb0c7c3539"
+    }
+  },
+  "controllerArchive": {
+    "bytes": 85872,
+    "file": "xenoid-functional-controller-addon.tar.gz",
+    "sha256": "1bbdbb51762e3588a830e8d107004a5f25bdc638cf3818061658740a6f472bd0",
+    "url": "https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/rootfs-graphics-addon-v3/xenoid-functional-controller-addon.tar.gz"
+  },
+  "controllerFiles": {
+    "controller-overlay-pins.json": {
+      "bytes": 1442,
+      "mode": "0644",
+      "sha256": "4d267cad5df4f6b919b72d89829f1f910912e5012c6f7c87b8771a04ca9cc4fc"
+    },
+    "controller-update/README.md": {
+      "bytes": 539,
+      "mode": "0644",
+      "sha256": "44bfa32680c23df491e07b3b34c2539c4e176aaa5a53f97b89afc8aec4d46387"
+    },
+    "controller-update/functional/device_scripts.py": {
+      "bytes": 147206,
+      "mode": "0644",
+      "sha256": "aef7c38cea98727e52234c137270b21c5acdf94fd23516d81907df9c42d5f8d6"
+    },
+    "controller-update/functional/install-controller-functional-overlay.py": {
+      "bytes": 18814,
+      "mode": "0755",
+      "sha256": "b346df871ea82f4ce14c751a62b4cbad6b7eef98c449c7fb8e172eb53e0df475"
+    },
+    "controller-update/install-controller-addon.py": {
+      "bytes": 6388,
+      "mode": "0644",
+      "sha256": "ba5caf68c44485017ad59fc5b4d8bc2f2a592fdd70884091876b950b7b47c321"
+    },
+    "controller-update/maintenance/device_scripts.py": {
+      "bytes": 119919,
+      "mode": "0644",
+      "sha256": "a24f20f790aa621eb0f2594b2aae393c68978d29a2b1b2c0919cb2626d8875bf"
+    },
+    "controller-update/maintenance/install-maintenance-tail.py": {
+      "bytes": 10885,
+      "mode": "0644",
+      "sha256": "c5f3b73c345a6850b9735741382149d62914952318c214c93b784f63c91e6b46"
+    },
+    "controller-update/maintenance/maintenance_tail.py": {
+      "bytes": 35095,
+      "mode": "0644",
+      "sha256": "a49aace7d94a5af1711b39de7ce8f583ac3bc52b56a9b77cd6a10b1cc9e2f2ba"
+    },
+    "controller-update/sdk/install-controller-sdk-overlay.py": {
+      "bytes": 29504,
+      "mode": "0644",
+      "sha256": "2c1dbb4d11dedcfdabdf413b301aedfadc30b96517ffbba1b9089d7e4e9c4ea6"
+    },
+    "functional-source/README.md": {
+      "bytes": 4674,
+      "mode": "0644",
+      "sha256": "cbe2115bff511c07d6fec764412e785dba55bdaeca86e07f8a8a6e2c8ae76ec0"
+    },
+    "functional-source/controller-distribution.json": {
+      "bytes": 2577,
+      "mode": "0644",
+      "sha256": "9e56d221250c3ce60063fbe37c3b9722f83ca84b36b2014a9b2f19517878adbe"
+    },
+    "sdk-compat/overlay_registry_v3.py": {
+      "bytes": 30371,
+      "mode": "0644",
+      "sha256": "96dba76be9b2dccdaaf7bc20a0e74a12c66181fe8f2481f170c86bee9e42ee5e"
+    }
+  },
+  "defaultActivation": false,
+  "livePrivate565UsesSeparateOwnedFormatBridge": true,
+  "normalCentralEntry": "install.sh --controller",
+  "originalOwnersAndArchivesUnchanged": true,
+  "qualification": null,
+  "runtimeQualified": false,
+  "schema": "dev.xenoid.normal-public-controller-release/v1",
+  "tag": "rootfs-graphics-addon-v3",
+  "target": "aef7c38cea98727e52234c137270b21c5acdf94fd23516d81907df9c42d5f8d6",
+  "upstreamPanelBootstrapModified": false
+}

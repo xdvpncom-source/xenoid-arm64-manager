@@ -43,7 +43,7 @@
     "path": "manager-qa/qa_host_memory.py",
     "sha256": "edf6df324a6236a9bf94a349e746c97b428916616125da1d47c651821dea1c3d"
   },
-  "installerSha256": "0bb4c55371f65afc5a14270786937a93a280a2e2995f5e592326d36994ca23f5",
+  "installerSha256": "5b8c4a290813811e4d932b88ecb8b011fe7335a4af8b27e2c2a7aa554acdd716",
   "nativeApplySha256": "a99fa2abbef1fe72de2c8bceb542b7996662b3b078b0e668df56c548b65d6183",
   "nativeManifestSha256": "6afba9807dfc6803cbcc86ff211dc9277c3620f72ec6ae458d62d0355d00127f",
   "rollback": {

@@ -1,6 +1,10 @@
 # Xenoid ARM64 Fleet
 
-The `main` branch includes the optional [CPU graphics addon v2](addons/rootfs-graphics/README.md) for the existing `v0.1.54` base. The addon uses Mesa llvmpipe/Lavapipe on the CPU and retains the base image, persistent data and Xenoid touch input. Download the verified payload from the [addon release](https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/tag/rootfs-graphics-addon-v2) and follow its installation steps; cloning `main` or running the base installer alone does not install that payload. Measured scope and remaining limitations are recorded with the addon.
+The normal `main` installer applies the [qualified source128 and CPU graphics patches](addons/rootfs-graphics/functional-default/README.md) through the existing installation workflow. The pinned `v0.1.54` base and original113 bootstrap precede the typed128/SDKee78 patch and verified27 default, then official device creation. The Android base, persistent data and original Xenoid touch client/protocol are retained. Rendering uses Mesa llvmpipe/Lavapipe on the CPU.
+
+The central controller has a separate [held optional entry](addons/rootfs-graphics/functional-controller-default/README.md). Normal `--controller` mutation remains unavailable until its own measured AEF release gates pass. Host-only publication leaves the current live565 controller/default and the separate upstream panel bootstrap unchanged; current565 identity evidence does not qualify the AEF path.
+
+The [CPU graphics addon v2](addons/rootfs-graphics/README.md) and its [published release](https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/tag/rootfs-graphics-addon-v2) remain frozen historical inputs with their recorded scope and limitations. The byte-exact v0.1.54 base installer remains a bootstrap input; it does not install the addon by itself.
 
 The unchanged v0.1.54 base release adds an independent, panel-controlled reported OpenGL renderer name for QA. Its default label is `Mali-G78`; without the addon, its actual ANGLE/SwiftShader backend and capabilities remain unchanged. Safe idle and worker-boundary convergence preserves existing identity profiles and regeneration targets. See the [base release notes](docs/releases/v0.1.54.md). Official Xenoid native input remains in use.
 
@@ -19,7 +23,7 @@ Long-running fleet qualification is recorded separately.
 Use an **ARM64 (aarch64) server running Ubuntu 24.04**, such as a Hetzner CAX server. The installer requires root access, outbound HTTPS, and free disk space for the build toolchain, container images, and Android data. Install and management commands use the same operator account and Xenoid registry.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/xdvpncom-source/xenoid-arm64-manager/v0.1.54/install.sh | sudo -H bash -s -- --accept-android-licenses
+curl -fsSL https://raw.githubusercontent.com/xdvpncom-source/xenoid-arm64-manager/main/install.sh | sudo -H bash -s -- --accept-android-licenses
 ```
 
 The `--accept-android-licenses` flag accepts the Android SDK licenses for the pinned build tools from Google. The installer prepares the host and creates fresh Pixel 6a devices up to the host’s reserved capacity. Allow tens of minutes for the first build on a small server. The CLI is installed as `/usr/local/bin/xenoid-fleet` and the managed checkout lives under `/opt/xenoid-fleet/upstream`. Rerunning the installer reuses the toolchain, creates missing IDs and converges existing matching Pixel 6a instances. An incompatible existing profile is rejected; deletion is a separate explicit operation.
@@ -37,10 +41,20 @@ sudo -H xenoid-fleet run 1 -- adb shell getprop sys.boot_completed
 Use `--install-only` to prepare the host before creating the first device or upgrade an existing installation without issuing a device start. Upgrades also refresh enabled proxies on already-running devices when their native control/process revision has not been verified.
 
 ```bash
+curl -fsSL https://raw.githubusercontent.com/xdvpncom-source/xenoid-arm64-manager/main/install.sh | sudo -H bash -s -- --install-only --accept-android-licenses
+```
+
+The main entry verifies the selected source128/fresh27 host release before the original capacity/create workflow. Existing per-device receipts, journals and disable markers retain their selection. The byte-exact `v0.1.54` installer remains an internal bootstrap input; the Android base remains unchanged. Existing devices require their separately owned patch/upgrade procedure. Keep the corresponding receipts and backups.
+
+### Historical base and addon v2
+
+For reproducing the earlier base-only installation, the pinned command remains:
+
+```bash
 curl -fsSL https://raw.githubusercontent.com/xdvpncom-source/xenoid-arm64-manager/v0.1.54/install.sh | sudo -H bash -s -- --install-only --accept-android-licenses
 ```
 
-For a fresh installation with the CPU graphics addon, prepare the base with `--install-only`, then verify and install the addon using [its pinned instructions](addons/rootfs-graphics/README.md). After addon setup, ordinary fleet/panel device creation uses the existing graphics hook. Existing devices need the documented normal stop/recreate/up workflow with their original data binding; installing host files alone does not activate the patch in a running Android instance. Keep the retained receipts and backups described in [INSTALL.md](addons/rootfs-graphics/INSTALL.md).
+The [addon v2 instructions](addons/rootfs-graphics/README.md) and [rollback documentation](addons/rootfs-graphics/INSTALL.md) retain their historical scope. New ordinary installs use the main entry above.
 
 ## Devices
 

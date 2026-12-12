@@ -1,0 +1,65 @@
+{
+  "actualLoadedControllerProof": null,
+  "automaticInstall": false,
+  "functionalPublicFinalSha256": "aef7c38cea98727e52234c137270b21c5acdf94fd23516d81907df9c42d5f8d6",
+  "historicalControllerMigrationEvidenceChanged": false,
+  "originalInstallerSha256": "2c1dbb4d11dedcfdabdf413b301aedfadc30b96517ffbba1b9089d7e4e9c4ea6",
+  "originalPublic113Sdk7e99DefaultPreserved": true,
+  "originalPublicFinalSha256": "a386a3f57359b60e0a123de0d134f519b5afafa1fb4cb8bc2dea657132feae8d",
+  "registrySha256": "96dba76be9b2dccdaaf7bc20a0e74a12c66181fe8f2481f170c86bee9e42ee5e",
+  "releaseBinding": null,
+  "runtimeMigrationQualified": false,
+  "schema": "dev.xenoid.public-functional-controller-distribution/v1",
+  "sourceFiles": {
+    "controller-update/README.md": {
+      "bytes": 539,
+      "mode": "0644",
+      "sha256": "44bfa32680c23df491e07b3b34c2539c4e176aaa5a53f97b89afc8aec4d46387"
+    },
+    "controller-update/functional/device_scripts.py": {
+      "bytes": 147206,
+      "mode": "0644",
+      "sha256": "aef7c38cea98727e52234c137270b21c5acdf94fd23516d81907df9c42d5f8d6"
+    },
+    "controller-update/functional/install-controller-functional-overlay.py": {
+      "bytes": 18814,
+      "mode": "0755",
+      "sha256": "b346df871ea82f4ce14c751a62b4cbad6b7eef98c449c7fb8e172eb53e0df475"
+    },
+    "controller-update/install-controller-addon.py": {
+      "bytes": 6388,
+      "mode": "0644",
+      "sha256": "ba5caf68c44485017ad59fc5b4d8bc2f2a592fdd70884091876b950b7b47c321"
+    },
+    "controller-update/maintenance/device_scripts.py": {
+      "bytes": 119919,
+      "mode": "0644",
+      "sha256": "a24f20f790aa621eb0f2594b2aae393c68978d29a2b1b2c0919cb2626d8875bf"
+    },
+    "controller-update/maintenance/install-maintenance-tail.py": {
+      "bytes": 10885,
+      "mode": "0644",
+      "sha256": "c5f3b73c345a6850b9735741382149d62914952318c214c93b784f63c91e6b46"
+    },
+    "controller-update/maintenance/maintenance_tail.py": {
+      "bytes": 35095,
+      "mode": "0644",
+      "sha256": "a49aace7d94a5af1711b39de7ce8f583ac3bc52b56a9b77cd6a10b1cc9e2f2ba"
+    },
+    "controller-update/sdk/install-controller-sdk-overlay.py": {
+      "bytes": 29504,
+      "mode": "0644",
+      "sha256": "2c1dbb4d11dedcfdabdf413b301aedfadc30b96517ffbba1b9089d7e4e9c4ea6"
+    },
+    "sdk-compat/overlay_registry_v3.py": {
+      "bytes": 30371,
+      "mode": "0644",
+      "sha256": "96dba76be9b2dccdaaf7bc20a0e74a12c66181fe8f2481f170c86bee9e42ee5e"
+    }
+  },
+  "stageOrder": [
+    "original-maintenance-a24",
+    "original-public-sdk-a386",
+    "explicit-owned-public-registry96-aef7"
+  ]
+}

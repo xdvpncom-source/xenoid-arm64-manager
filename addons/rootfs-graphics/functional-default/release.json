@@ -1,0 +1,194 @@
+{
+  "archives": {
+    "bootstrapSdk": {
+      "bytes": 129708,
+      "file": "xenoid-manager-sdk-compat.tar.gz",
+      "sha256": "aa2fa60759ebeac77c99c59e1ba8572bbeee4b9a35e2f47df9cf252323fa88bf",
+      "url": "https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/rootfs-graphics-addon-v3/xenoid-manager-sdk-compat.tar.gz"
+    },
+    "bootstrapSource": {
+      "bytes": 2349982,
+      "file": "xenoid-rootfs-graphics-source.tar.gz",
+      "sha256": "b9a922a33a9eb50c261180d7062f6b972984016af9c4b3518741d3e419e3127e",
+      "url": "https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/rootfs-graphics-addon-v3/xenoid-rootfs-graphics-source.tar.gz"
+    },
+    "canonical25Payload": {
+      "bytes": 27799917,
+      "file": "xenoid-rootfs-graphics-payload.tar.gz",
+      "sha256": "9c1049795bc32dc1293bce4d4f5e1c8bc85b56c8b7c270879d375ee0d5ac4311",
+      "url": "https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/rootfs-graphics-addon-v3/xenoid-rootfs-graphics-payload.tar.gz"
+    },
+    "fresh27Payload": {
+      "bytes": 27693462,
+      "file": "xenoid-fresh27-payload.tar.gz",
+      "sha256": "b453d80fd06252c0462829c5f2caaae8eacb89ddb552d09ca1549116d77e6d94",
+      "url": "https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/rootfs-graphics-addon-v3/xenoid-fresh27-payload.tar.gz"
+    },
+    "functional128": {
+      "bytes": 2372251,
+      "file": "xenoid-functional-source-0b9d8483b7a473653ef08f3b0a2e736ddbe3bf93288f6c90f05800493f798965.tar.gz",
+      "sha256": "c93edea810239eddb525b4e3b4f0a73bd3592a5bef61d2ae4b2c000c3748fef1",
+      "url": "https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/rootfs-graphics-addon-v3/xenoid-functional-source-0b9d8483b7a473653ef08f3b0a2e736ddbe3bf93288f6c90f05800493f798965.tar.gz"
+    }
+  },
+  "baseImageChanged": false,
+  "baseRelease": "v0.1.54",
+  "codeArchive": {
+    "bytes": 42099,
+    "file": "xenoid-functional-default-tools.tar.gz",
+    "sha256": "612d507aed4726b462b75df1dec28d0649e895616ce411e392ed2b3a1bdff761",
+    "url": "https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/rootfs-graphics-addon-v3/xenoid-functional-default-tools.tar.gz"
+  },
+  "codeFiles": {
+    "base-install-v54.sh": {
+      "bytes": 17700,
+      "mode": "0644",
+      "sha256": "c2c2360479a159072c060be1d80746d80a58d8fbfadc5a1571f337d30ce50a7d"
+    },
+    "fresh-default.py": {
+      "bytes": 15906,
+      "mode": "0644",
+      "sha256": "bf2f3cab3af6a0aba4642c7e9759b6a506fe6a5539779e1a228aadc5913a4d98"
+    },
+    "fresh27-manifest.json": {
+      "bytes": 7233,
+      "mode": "0644",
+      "sha256": "63234058e7ac2fe83a2cddd364e44e7f4521171601664855b3d3324a66680ec4"
+    },
+    "install.py": {
+      "bytes": 23548,
+      "mode": "0755",
+      "sha256": "ada5991798fdcf76a0090c46cc2bf9a7c5ea5e47460130421d142097760c57ff"
+    },
+    "legacy-install-addon.py": {
+      "bytes": 60509,
+      "mode": "0644",
+      "sha256": "f7ba1691f3cba5a708fb048b376d2ae039ca152b1152ab3d88a648a852423d9b"
+    },
+    "preservation.py": {
+      "bytes": 14796,
+      "mode": "0644",
+      "sha256": "8ba979149bd26f132951b035a07b311f3689cbd00e1c5f37ed711baa83646cea"
+    },
+    "qa-tools/graphics_abi.py": {
+      "bytes": 5645,
+      "mode": "0644",
+      "sha256": "c367cfefea95de88c4a78566b90cd96d1b8badc4de8a47508fadb0381768446f"
+    }
+  },
+  "controllerFinalSha256": "aef7c38cea98727e52234c137270b21c5acdf94fd23516d81907df9c42d5f8d6",
+  "defaultActivation": true,
+  "existingInstanceGraphicsOrInputChanged": false,
+  "freshGraphicsDefault": {
+    "existingReceiptJournalAndDisableSelectionWins": true,
+    "files": 27,
+    "futureUnrecordedInstancesOnly": true,
+    "manifestSha256": "63234058e7ac2fe83a2cddd364e44e7f4521171601664855b3d3324a66680ec4",
+    "patchId": "4349e17d77942f3f2205105002f3c161a38dde663396f962f26b0e78593022f0"
+  },
+  "historical113BootstrapAndControllerOwnersUnchanged": true,
+  "qualification": {
+    "centralControllerActivated": false,
+    "coldUndoRehearsalExecuted": false,
+    "currentLiveControllerSha256": "565fe2fdf0bdd4b63779c0cab27a0a2e3b7c13011c0a4412fc41822b738f49a7",
+    "defaultObservationsAreAtomic": false,
+    "evidenceDigests": {
+      "components70": {
+        "bytes": 57858,
+        "sha256": "7a1e98940bbe95d3ce1894ce7f04e7ac68c944f4d3c8e126d50e8bf50d3132ca"
+      },
+      "defaultCanary8": {
+        "captureBytes": 73522,
+        "captureSha256": "6319d439a616f520e87e2d27ac358edabf1fa53c374e32b0fd96352c6ed7ff39",
+        "sourceBytes": 265539,
+        "sourceSha256": "8e68c72d8e6a12f299a945e393781782a4a93c13f668599f3670feae71cacb9d"
+      },
+      "defaultsBeforeIndex": {
+        "bytes": 28071,
+        "sha256": "ca7b655532365d7643d00955bb1515841cf83957152374d74e3214b795b3fe74"
+      },
+      "doctorClosed": {
+        "captureBytes": 6701,
+        "captureSha256": "541995c2bd621c5b1912aac4093afde31570b3ba7e22b37c3214d2d6e1671570",
+        "sourceBytes": 81401,
+        "sourceSha256": "f8fd71a4632f2db066d9347e70942ea845f1cd36a87c6c72963b009a5772c4aa"
+      },
+      "doctorRefresh": {
+        "captureBytes": 6654,
+        "captureSha256": "8958d0b9e9e95970750c10e50db773e4c4e44fef47c82a779e20e4d1199deb46",
+        "sourceBytes": 88038,
+        "sourceSha256": "11e8f5e0325695a479947c94262ba8c40ac8d7805c8f431543c892d8dcc8c274"
+      },
+      "inventory70": {
+        "bytes": 193626,
+        "sha256": "4726bb58aea8a1e9d95cd63f15f03557f14487ca3d35e528f5e277ae88d53061"
+      },
+      "native13": {
+        "captureBytes": 2115101,
+        "captureSha256": "412dd084b81f72a34204372033540239083c604296b3fb65e2c6a1bf74eeb1cb",
+        "sourceBytes": 5723484,
+        "sourceSha256": "a3a920a718b796c2ca386c36133da8a237e025277d86be7e8c5fb1c75d20c993"
+      },
+      "qaPauseCatalog": {
+        "bytes": 104942,
+        "sha256": "2215a8fc2c334a239b383f3e9044ded71b4092deda989297866a46b74804f891"
+      },
+      "qaRestore11": {
+        "captureBytes": 10987,
+        "captureSha256": "a7abbdb52ed82779d2f67b78155522422c2fe3f0b957505a370c86c7e2346c31",
+        "sourceBytes": 177480,
+        "sourceSha256": "3c16a24108eceb609bf3822b28c37be23150896884c1afbc4d47b235b8fc8369"
+      },
+      "qaRestore21": {
+        "bytes": 208036,
+        "sha256": "40d68cc2685cc2664be362f46b3ca4fc59b08a309d8ce41c444642d7cc5f4b13"
+      },
+      "remainingDefaults8": {
+        "captureBytes": 612935,
+        "captureSha256": "c369a6d605c392f79aeb960ab35d54221db267173632820de1973fe3bb068cc8",
+        "sourceBytes": 40248174,
+        "sourceSha256": "00b0f6037bd738bf1027a11e870eb9361f42786407ea353a365dc32db6427baf"
+      },
+      "rollback70": {
+        "bytes": 874397,
+        "sha256": "8386b52d2746070b43fbe31acf96ef095b7e10a481e62b47477ed5f637bf5e98"
+      }
+    },
+    "existingRecordedGraphicsSelectionsPreserved": true,
+    "freshComponentReadyDevices": 70,
+    "freshLiveAcceptancePassed": true,
+    "freshNewHostBootRuntimeQualified": false,
+    "fullDoctorSamples": 2,
+    "fullUserdataBackupClaimed": false,
+    "futureUnrecordedDefaultVerifiedHosts": 22,
+    "googleOrHardwareDrmCertificationClaimed": false,
+    "graphicsAndInputEvidenceDevices": 70,
+    "historicalGateReportsReexecuted": false,
+    "historicalGateTimesAndOriginsPreserved": true,
+    "historicalOriginalGateChecks": 104,
+    "native13OriginalFreshnessLimitSeconds": 180,
+    "nativeIdentityFieldsPerDevice": 13,
+    "optional976Activated": false,
+    "originalOwnedPointerUndoRetained": true,
+    "originalUniqueHmacFieldsPerDevice": 12,
+    "originalXenoidInputClientAndProtocolPreserved": true,
+    "physicalPixel6aEquivalenceClaimed": false,
+    "preservedAndroidBaseAndPersistentData": true,
+    "qualifiedAtUtc": "2026-12-12T19:15:19.167919Z",
+    "resourceMonitorPriorStateRestoredHosts": 22,
+    "schema": "dev.xenoid.host-only-runtime-qualification/v1",
+    "sdkScriptsResumed": false,
+    "softwareRenderingOnly": true,
+    "stockSdkMachineGetterFixedClaimed": false
+  },
+  "runtimeQualified": true,
+  "schema": "dev.xenoid.normal-functional-default-release/v1",
+  "tag": "rootfs-graphics-addon-v3",
+  "target": {
+    "graphicsManifestSha256": "d22029150723e45cd336d3d7e909605ce38f329c14e7b139ad9991f0359913c8",
+    "native": "0b9d8483b7a473653ef08f3b0a2e736ddbe3bf93288f6c90f05800493f798965",
+    "sdk": "ee78d99cbddb03430b533d36b0309243573e6f00defb7869b6525cd436321019",
+    "sourceFiles": 128,
+    "worker": "73a1446e4eebd591de9d5103ffc62428a0715248322367e104cb69a97690a356"
+  }
+}
