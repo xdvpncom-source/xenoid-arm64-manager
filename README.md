@@ -1,5 +1,11 @@
 # Xenoid ARM64 Fleet
 
+The [CPU graphics installer](addons/rootfs-graphics/cpu-pair/README.md) selects
+the two updated Mesa libraries for new instances. It runs GLES and Vulkan
+in software using llvmpipe and Lavapipe. Programs can see a CPU Vulkan device.
+The [Mesa notes](docs/graphics/mesa-25.2.8/README.md) describe the ASTC,
+RGB9E5 and render pass feedback checks.
+
 After a cold boot, Android can lose the serial number or hostname that Xenoid saved for an instance. With the [v4 installer](addons/rootfs-graphics/functional-successor/README.md), the normal Xenoid `up` operation restores only missing values from that same instance and checks the result. It leaves conflicting values untouched.
 
 The host and [controller reader](addons/rootfs-graphics/functional-successor/normal-controller/README.md) ship together. On a managed installation, update or verify the controller first with `bash install.sh --controller`. The host update retains the pinned `v0.1.54` base, Android image, application data, SDK worker and official Xenoid touch input. Graphics still run on the CPU using Mesa llvmpipe and Lavapipe.
@@ -44,7 +50,14 @@ Use `--install-only` to prepare the host before creating the first device or upg
 curl -fsSL https://raw.githubusercontent.com/xdvpncom-source/xenoid-arm64-manager/main/install.sh | sudo -H bash -s -- --install-only --accept-android-licenses
 ```
 
-The installer verifies the host patch before creating devices. The `fresh27` graphics default applies to future instances. Existing graphics receipts, journals and disable markers keep their prior selection. Keep the installation backups. Use `--rollback-successor` to restore the previous host source and registration. See [host recovery instructions](addons/rootfs-graphics/functional-successor/README.md#before-updating-or-rolling-back).
+The installer verifies the host patch before it creates devices.
+Existing instances keep their recorded graphics package. A pending
+transaction or an unrecorded existing instance stops the default change.
+Keep the installation backups and the previous graphics package.
+Use `bash install.sh --rollback-cpu-default` to restore the previous choice for
+future instances. Use `--rollback-successor` only after restoring the old
+graphics default if you also need to restore the host source.
+See the [host recovery instructions](addons/rootfs-graphics/functional-successor/README.md#before-updating-or-rolling-back).
 
 ### Historical base and addon v2
 

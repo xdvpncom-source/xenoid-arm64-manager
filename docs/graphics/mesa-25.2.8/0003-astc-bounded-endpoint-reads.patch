@@ -1,0 +1,74 @@
+diff --git a/src/util/format/u_format_astc.cpp b/src/util/format/u_format_astc.cpp
+--- a/src/util/format/u_format_astc.cpp
++++ b/src/util/format/u_format_astc.cpp
+@@ -643,7 +643,7 @@
+    decode_error::type decode_void_extent(InputBitVector in);
+    void decode_cem(InputBitVector in);
+    void unpack_colour_endpoints(InputBitVector in);
+-   void decode_colour_endpoints();
++   decode_error::type decode_colour_endpoints();
+    void unpack_weights(InputBitVector in);
+    void compute_infill_weights(int block_w, int block_h, int block_d);
+
+@@ -998,11 +998,21 @@
+    }
+ }
+
+-void Block::decode_colour_endpoints()
++decode_error::type Block::decode_colour_endpoints()
+ {
+    int cem_values_idx = 0;
+    for (int part = 0; part < num_parts; ++part) {
+-      uint8_t *v = &colour_endpoints[cem_values_idx];
++      /* Each partition supplies 2, 4, 6 or 8 values. Keep the unused
++       * inputs zero without reading the next partition or the array tail.
++       */
++      uint8_t v[8] = {};
++      const int count = 2 * ((cems[part] >> 2) + 1);
++      if (count < 2 || count > (int)ARRAY_SIZE(v) ||
++          count > num_cem_values - cem_values_idx)
++         return decode_error::invalid_colour_endpoints_count;
++      memcpy(v, &colour_endpoints[cem_values_idx], count);
++      cem_values_idx += count;
++
+       int v0 = v[0];
+       int v1 = v[1];
+       int v2 = v[2];
+@@ -1011,7 +1021,6 @@
+       int v5 = v[5];
+       int v6 = v[6];
+       int v7 = v[7];
+-      cem_values_idx += ((cems[part] >> 2) + 1) * 2;
+
+       uint8x4_t e0, e1;
+       int s0, s1, L0, L1;
+@@ -1146,6 +1155,9 @@
+                e1.v[0], e1.v[1], e1.v[2], e1.v[3]);
+       }
+    }
++
++   return cem_values_idx == num_cem_values ? decode_error::ok :
++                                            decode_error::invalid_colour_endpoints_count;
+ }
+
+ void Block::unpack_weights(InputBitVector in)
+@@ -1546,7 +1558,7 @@
+    num_cem_values = num_cem_pairs * 2;
+
+    /* Reject before unpacking can index the fixed endpoint arrays. */
+-   if (num_cem_values > 18)
++   if (num_cem_values > (int)ARRAY_SIZE(colour_endpoints))
+       return decode_error::invalid_colour_endpoints_count;
+
+    calculate_remaining_bits();
+@@ -1584,7 +1596,9 @@
+       printf("]\n");
+    }
+
+-   decode_colour_endpoints();
++   err = decode_colour_endpoints();
++   if (err != decode_error::ok)
++      return err;
+
+    if (dual_plane) {
+       int ccs_offset = 128 - weight_bits - num_extra_cem_bits - 2;

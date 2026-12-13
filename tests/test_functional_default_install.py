@@ -46,9 +46,25 @@ def selected_successor():
                     ('normal-controller','xenoid-functional-successor-controller-install.sh')):
   if (folder/name/'normal-entry.sh').read_bytes()!=pair[entry]:
    raise ValueError('successor_dispatch_entry_mismatch')
- return {name:pair[name] for name in ('install.sh','install-controller.sh')}
+ return {'install.sh':checked_host_entry(pair['install.sh']), 'install-controller.sh':pair['install-controller.sh']}
+
+def checked_host_entry(v4):
+ # Rebuild the selected entry from the exact v4 bytes and the separate CPU descriptor.
+ folder=D.parent/'cpu-pair'
+ descriptor=folder/'cpu-pair-release.json'
+ if not descriptor.is_file():return v4
+ builder=load('_cpu_pair_dispatch',folder/'build_release.py')
+ raw=descriptor.read_bytes()
+ active=builder.cpu.release(raw,builder.sha(raw),checking=False)
+ if active['sources']!=builder.SOURCES:raise ValueError('cpu_source_pin')
+ entry=(folder/'entry.sh.in').read_bytes().replace(b'@RELEASE@',builder.sha(raw).encode())
+ entry=entry.replace(b'@PROGRAM@',active['program'].encode())
+ if entry!=(folder/'entry.sh').read_bytes():raise ValueError('cpu_entry_pin')
+ return builder.entrypoint(v4,entry)
 
 def entry_url(successor,controller=False):
+ if successor and not controller and (D.parent/'cpu-pair/cpu-pair-release.json').is_file():
+  return 'https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/rootfs-graphics-cpu-pair-v1/xenoid-cpu-pair-install.sh'
  release='v4/xenoid-functional-successor' if successor else 'v3/xenoid-functional'
  suffix='-controller-install.sh' if controller else '-install.sh'
  return 'https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/rootfs-graphics-addon-'+release+suffix

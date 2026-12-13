@@ -13,6 +13,7 @@ import types
 import unittest
 from unittest.mock import patch
 
+from test_functional_default_install import checked_host_entry
 import test_functional_successor as fixture
 
 B = fixture.load("normal/build_release")
@@ -114,7 +115,7 @@ class Tests(unittest.TestCase):
             active = B.outputs(on_disk, (B.ROOT.parent / "normal-controller/release.json").read_bytes())
             self.assertEqual((B.ROOT / "normal-entry.sh").read_bytes(),
                              active["xenoid-functional-successor-install.sh"])
-            self.assertEqual((B.ADDON.parents[1] / "install.sh").read_bytes(), active["install.sh"])
+            self.assertEqual((B.ADDON.parents[1] / "install.sh").read_bytes(), checked_host_entry(active["install.sh"]))
         self.assertIn(N.sha(entry).encode(), gate)
         for raw in (entry, gate):
             subprocess.run(["bash", "-n"], input=raw, check=True)

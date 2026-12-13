@@ -24,20 +24,21 @@ fi
 # Complete source128 before the unchanged base's automatic-create tail.
 if [[ ${1:-} == --help ]]; then
  cat <<'HELP'
-Normal install: pinned v0.1.54 base, then qualified functional source128, then official create.
-Options: --install-only, --accept-android-licenses, --check, --recover-owned, --rollback-successor.
+Normal install: pinned v0.1.54 base, qualified v4 source128 and CPU graphics for new devices, then official create.
+Options: --install-only, --accept-android-licenses, --check, --recover-owned, --rollback-successor, --rollback-cpu-default, --recover-cpu-default.
+Optional with explicit pointer operations: --include-stopped-inheritors.
 Central controller: --controller [--check|--rollback|--recover-owned].
 HELP
  exit 0
 fi
-entry_relative=addons/rootfs-graphics/functional-successor/normal/normal-entry.sh
-entry_sha='be64fed067a8d704f3e45017ad145d4ab979f12e38f77ae731efebf4f17301a0'
+entry_relative=addons/rootfs-graphics/cpu-pair/entry.sh
+entry_sha='8dcfb6f5fc0016f73caf43acaaf73a608f9135a8ac46b85e6560b12b04cfcf8e'
 entry_root=
 if [[ -n ${BASH_SOURCE[0]:-} && -f ${BASH_SOURCE[0]:-} ]]; then
  entry_root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 fi
-if [[ -n $entry_root && -f "$entry_root/xenoid-functional-successor-install.sh" ]]; then
- entry_relative=xenoid-functional-successor-install.sh
+if [[ -n $entry_root && -f "$entry_root/xenoid-cpu-pair-install.sh" ]]; then
+ entry_relative=xenoid-cpu-pair-install.sh
 fi
 if [[ -n $entry_root && -f "$entry_root/$entry_relative" && ! -L "$entry_root/$entry_relative" ]]; then
  printf '%s  %s\n' "$entry_sha" "$entry_root/$entry_relative" | sha256sum --check --status
@@ -45,7 +46,7 @@ if [[ -n $entry_root && -f "$entry_root/$entry_relative" && ! -L "$entry_root/$e
 fi
 entry_stage=$(mktemp -d /tmp/xenoid-functional-entry.XXXXXXXX)
 trap 'rm -rf -- "$entry_stage"' EXIT
-curl --proto '=https' --tlsv1.2 -fsSL --retry 3 'https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/rootfs-graphics-addon-v4/xenoid-functional-successor-install.sh' -o "$entry_stage/install.sh"
+curl --proto '=https' --tlsv1.2 -fsSL --retry 3 'https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/rootfs-graphics-cpu-pair-v1/xenoid-cpu-pair-install.sh' -o "$entry_stage/install.sh"
 printf '%s  %s\n' "$entry_sha" "$entry_stage/install.sh" | sha256sum --check --status
 bash "$entry_stage/install.sh" "$@"
 exit $?

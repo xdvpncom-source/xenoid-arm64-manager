@@ -1,0 +1,245 @@
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_format_aos.c b/src/gallium/auxiliary/gallivm/lp_bld_format_aos.c
+--- a/src/gallium/auxiliary/gallivm/lp_bld_format_aos.c
++++ b/src/gallium/auxiliary/gallivm/lp_bld_format_aos.c
+@@ -899,10 +899,14 @@
+    util_format_fetch_rgba_func_ptr fetch_rgba =
+       util_format_fetch_rgba_func(format_desc->format);
+    if (format_desc->layout == UTIL_FORMAT_LAYOUT_ASTC &&
+-       format_desc->colorspace != UTIL_FORMAT_COLORSPACE_SRGB &&
+-       gallivm->astc_decode_format == PIPE_ASTC_DECODE_FORMAT_UNORM8)
+-      fetch_rgba = util_format_astc_unorm8_fetch_func(format_desc->block.width,
+-                                                     format_desc->block.height);
++       format_desc->colorspace != UTIL_FORMAT_COLORSPACE_SRGB) {
++      const unsigned w = format_desc->block.width, h = format_desc->block.height;
++      if (gallivm->astc_decode_format == PIPE_ASTC_DECODE_FORMAT_UNORM8)
++         fetch_rgba = util_format_astc_unorm8_fetch_func(w, h);
++      else if (gallivm->astc_decode_format == PIPE_ASTC_DECODE_FORMAT_RGB9E5)
++         fetch_rgba = util_format_astc_rgb9e5_fetch_func(
++            w, h, util_format_is_astc_hdr(format_desc->format));
++   }
+    if (fetch_rgba) {
+       /*
+        * Fallback to calling util_format_description::fetch_rgba_float.
+diff --git a/src/gallium/frontends/lavapipe/lvp_device.c b/src/gallium/frontends/lavapipe/lvp_device.c
+--- a/src/gallium/frontends/lavapipe/lvp_device.c
++++ b/src/gallium/frontends/lavapipe/lvp_device.c
+@@ -469,7 +469,7 @@
+
+ /* The basic decode-mode extension needs both mandatory intermediate paths. */
+ static bool
+-lvp_has_astc_decode_modes(const struct lvp_physical_device *pdevice)
++lvp_has_astc_decode_modes(const struct lvp_physical_device *pdevice, bool shared)
+ {
+    static const unsigned dimensions[][2] = {
+       {4,4},{5,4},{5,5},{6,5},{6,6},{8,5},{8,6},{8,8},
+@@ -477,9 +477,14 @@
+    };
+    if (!lvp_has_astc_ldr_formats(pdevice))
+       return false;
+-   for (unsigned i = 0; i < ARRAY_SIZE(dimensions); ++i)
+-      if (!util_format_astc_unorm8_fetch_func(dimensions[i][0], dimensions[i][1]))
++   for (unsigned i = 0; i < ARRAY_SIZE(dimensions); ++i) {
++      unsigned w = dimensions[i][0], h = dimensions[i][1];
++      if (!util_format_astc_unorm8_fetch_func(w, h))
+          return false;
++      if (shared && (!util_format_astc_rgb9e5_fetch_func(w, h, false) ||
++                     !util_format_astc_rgb9e5_fetch_func(w, h, true)))
++         return false;
++   }
+    return true;
+ }
+
+@@ -620,7 +625,7 @@
+       .computeFullSubgroups = true,
+       .synchronization2 = true,
+       .textureCompressionASTC_HDR = lvp_has_astc_hdr_formats(pdevice),
+-      .decodeModeSharedExponent = false,
++      .decodeModeSharedExponent = lvp_has_astc_decode_modes(pdevice, true),
+       .shaderZeroInitializeWorkgroupMemory = true,
+       .dynamicRendering = true,
+       .shaderIntegerDotProduct = true,
+@@ -1472,8 +1477,7 @@
+    device->vk.supported_extensions = lvp_device_extensions_supported;
+    device->vk.supported_extensions.EXT_texture_compression_astc_hdr =
+       lvp_has_astc_hdr_formats(device);
+-   device->vk.supported_extensions.EXT_astc_decode_mode = lvp_has_astc_decode_modes(device);
+-   /* Shared-exponent conversion is intentionally not implemented/enabled. */
++   device->vk.supported_extensions.EXT_astc_decode_mode = lvp_has_astc_decode_modes(device, false);
+ #ifdef HAVE_LIBDRM
+    int dmabuf_bits = DRM_PRIME_CAP_EXPORT | DRM_PRIME_CAP_IMPORT;
+    int supported_dmabuf_bits = device->pscreen->caps.dmabuf;
+@@ -1660,7 +1664,7 @@
+    /* New CPU shader/JIT ABI must never reuse a cache from the old 4-sample
+     * implementation. Bind to the loaded driver and its real build identity,
+     * independently of any optional display profile. */
+-   static const char domain[] = "lavapipe-cpu-astc-view-subpass-feedback-abi-v4";
++   static const char domain[] = "lavapipe-cpu-astc-shared-exponent-abi-v5";
+    struct mesa_sha1 ctx;
+    unsigned char digest[20];
+    _mesa_sha1_init(&ctx);
+diff --git a/src/gallium/frontends/lavapipe/lvp_image.c b/src/gallium/frontends/lavapipe/lvp_image.c
+--- a/src/gallium/frontends/lavapipe/lvp_image.c
++++ b/src/gallium/frontends/lavapipe/lvp_image.c
+@@ -385,16 +385,21 @@
+       vk_find_struct_const(pCreateInfo->pNext, IMAGE_VIEW_ASTC_DECODE_MODE_EXT);
+    if (decode) {
+       const struct util_format_description *desc = util_format_description(view->pformat);
++      const bool shared = decode->decodeMode == VK_FORMAT_E5B9G9R9_UFLOAT_PACK32;
+       if (desc->layout != UTIL_FORMAT_LAYOUT_ASTC ||
++          (shared && !device->vk.enabled_features.decodeModeSharedExponent) ||
+           (decode->decodeMode != VK_FORMAT_R16G16B16A16_SFLOAT &&
+-           decode->decodeMode != VK_FORMAT_R8G8B8A8_UNORM)) {
++           decode->decodeMode != VK_FORMAT_R8G8B8A8_UNORM && !shared)) {
+          vk_image_view_destroy(&device->vk, pAllocator, &view->vk);
+          return vk_error(device, VK_ERROR_FORMAT_NOT_SUPPORTED);
+       }
+-      /* sRGB always uses its specified8-bit RGB decode, irrespective of mode. */
+-      if (decode->decodeMode == VK_FORMAT_R8G8B8A8_UNORM &&
+-          desc->colorspace != UTIL_FORMAT_COLORSPACE_SRGB)
+-         view->astc_decode_format = PIPE_ASTC_DECODE_FORMAT_UNORM8;
++      /* sRGB retains its prescribed decoding and alpha in all modes. */
++      if (desc->colorspace != UTIL_FORMAT_COLORSPACE_SRGB) {
++         if (shared)
++            view->astc_decode_format = PIPE_ASTC_DECODE_FORMAT_RGB9E5;
++         else if (decode->decodeMode == VK_FORMAT_R8G8B8A8_UNORM)
++            view->astc_decode_format = PIPE_ASTC_DECODE_FORMAT_UNORM8;
++      }
+    }
+    view->image = image;
+    view->surface.texture = NULL;
+diff --git a/src/util/format/u_format_astc.cpp b/src/util/format/u_format_astc.cpp
+--- a/src/util/format/u_format_astc.cpp
++++ b/src/util/format/u_format_astc.cpp
+@@ -1906,6 +1906,34 @@
+           (w == 12 && (h == 10 || h == 12));
+ }
+
++/* Quantize before filtering. The half decoder truncates LDR interpolation
++ * results, preserving all bits needed for the shorter shared mantissas.
++ * Express the three components as integer multiples of 2^-24, then drop
++ * low bits together until all mantissas fit in nine bits. A conventional
++ * RGB9E5 packer would round, which is not the ASTC decode operation.
++ */
++static void
++astc_shared_rgb(const uint16_t *rgba, float *out)
++{
++   uint64_t units[3];
++   uint64_t mask = 0;
++   for (unsigned c = 0; c < 3; ++c) {
++      const unsigned bits = rgba[c];
++      /* Clamp negative values and NaNs to zero, +Inf to max finite. */
++      const unsigned v = bits > 0x7c00 ? 0 : MIN2(bits, 0x7bffu);
++      const unsigned e = v >> 10;
++      const uint64_t fraction = v & 1023;
++      units[c] = e ? (1024 + fraction) << (e - 1) : fraction;
++      mask |= units[c];
++   }
++   unsigned shift = 0;
++   while ((mask >> shift) > 511)
++      ++shift;
++   for (unsigned c = 0; c < 3; ++c)
++      out[c] = float((units[c] >> shift) << shift) * (1.0f / 16777216.0f);
++   out[3] = 1.0f;
++}
++
+ /* The generic Gallivm callback fetches a texel at a time. Cache by compressed
+  * CONTENT, footprint and profile, not address, so mutable/reused texture
+  * storage cannot return stale data. POD TLS keeps independent worker state. */
+@@ -1913,7 +1941,7 @@
+    bool valid;
+    bool decoded_ok;
+    unsigned width, height;
+-   bool srgb, hdr, unorm8;
++   bool srgb, hdr, unorm8, rgb9e5;
+    uint8_t compressed[16];
+    float pixels[12 * 12 * 4];
+ };
+@@ -1921,15 +1949,23 @@
+
+ static const float *
+ decode_ldr_block(const uint8_t *src, unsigned w, unsigned h, bool srgb,
+-                 bool *decoded_ok, bool hdr = false, bool unorm8 = false)
++                 bool *decoded_ok, bool hdr = false, bool unorm8 = false,
++                 bool rgb9e5 = false)
+ {
+    AstcLdrCache &cache = astc_ldr_cache;
+-   if (!cache.valid || cache.width != w || cache.height != h || cache.srgb != srgb || cache.hdr != hdr || cache.unorm8 != unorm8 ||
++   assert(!rgb9e5 || (!srgb && !unorm8));
++   if (!cache.valid || cache.width != w || cache.height != h ||
++       cache.srgb != srgb || cache.hdr != hdr || cache.unorm8 != unorm8 ||
++       cache.rgb9e5 != rgb9e5 ||
+        memcmp(cache.compressed, src, 16) != 0) {
+       uint16_t decoded[12 * 12 * 4];
+       Decoder decoder(w, h, 1, srgb, srgb || unorm8, hdr);
+       cache.decoded_ok = decoder.decode(src, decoded) == decode_error::ok;
+       for (unsigned p = 0; p < w * h; ++p) {
++         if (rgb9e5) {
++            astc_shared_rgb(decoded + 4 * p, cache.pixels + 4 * p);
++            continue;
++         }
+          for (unsigned c = 0; c < 4; ++c) {
+             const uint16_t value = decoded[p * 4 + c];
+             if (srgb) {
+@@ -1949,6 +1985,7 @@
+       cache.srgb = srgb;
+       cache.hdr = hdr;
+       cache.unorm8 = unorm8;
++      cache.rgb9e5 = rgb9e5;
+       cache.valid = true;
+    }
+    if (decoded_ok)
+@@ -2116,6 +2153,43 @@
+ ASTC_HDR_CALLBACKS(12,12)
+ #undef ASTC_HDR_CALLBACKS
+
++template <unsigned W, unsigned H, bool HDR>
++static void
++astc_rgb9e5_fetch(void *dst, const uint8_t *src, unsigned i, unsigned j)
++{
++   if (i >= W || j >= H) {
++      const float error[4] = {1, 0, 1, 1};
++      memcpy(dst, error, sizeof(error));
++      return;
++   }
++   const float *block = decode_ldr_block(src, W, H, false, nullptr, HDR, false, true);
++   memcpy(dst, block + (j * W + i) * 4, 4 * sizeof(float));
++}
++
++extern "C" util_format_astc_fetch_func_ptr
++util_format_astc_rgb9e5_fetch_func(unsigned w, unsigned h, bool hdr)
++{
++#define CHOOSE_FETCH(W, H) \
++   if (w == W && h == H) \
++      return hdr ? astc_rgb9e5_fetch<W, H, true> : astc_rgb9e5_fetch<W, H, false>
++   CHOOSE_FETCH(4, 4);
++   CHOOSE_FETCH(5, 4);
++   CHOOSE_FETCH(5, 5);
++   CHOOSE_FETCH(6, 5);
++   CHOOSE_FETCH(6, 6);
++   CHOOSE_FETCH(8, 5);
++   CHOOSE_FETCH(8, 6);
++   CHOOSE_FETCH(8, 8);
++   CHOOSE_FETCH(10, 5);
++   CHOOSE_FETCH(10, 6);
++   CHOOSE_FETCH(10, 8);
++   CHOOSE_FETCH(10, 10);
++   CHOOSE_FETCH(12, 10);
++   CHOOSE_FETCH(12, 12);
++#undef CHOOSE_FETCH
++   return nullptr;
++}
++
+ /* Same parser/weights/endpoints, exact ASTC UNORM8 post-interpolator path. */
+ static void
+ astc_unorm8_fetch(void *dst,const uint8_t*src,unsigned i,unsigned j,unsigned w,unsigned h)
+diff --git a/src/util/format/u_format_astc.h b/src/util/format/u_format_astc.h
+--- a/src/util/format/u_format_astc.h
++++ b/src/util/format/u_format_astc.h
+@@ -117,6 +117,7 @@
+
+ typedef void (*util_format_astc_fetch_func_ptr)(void*, const uint8_t*, unsigned, unsigned);
+ util_format_astc_fetch_func_ptr util_format_astc_unorm8_fetch_func(unsigned width, unsigned height);
++util_format_astc_fetch_func_ptr util_format_astc_rgb9e5_fetch_func(unsigned width, unsigned height, bool hdr);
+
+ #ifdef __cplusplus
+ }

@@ -17,6 +17,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from test_functional_default_install import checked_host_entry
 import test_functional_successor as source
 import test_normal_controller_entry as prior
 
@@ -129,7 +130,8 @@ class Tests(unittest.TestCase):
         else:
             active = N.outputs((N.ROOT / "release.json").read_bytes(), on_disk)
             for name in ("install-controller.sh", "install.sh"):
-                self.assertEqual(active[name], (prior.ROOT / name).read_bytes())
+                expected = checked_host_entry(active[name]) if name == "install.sh" else active[name]
+                self.assertEqual(expected, (prior.ROOT / name).read_bytes())
 
     def test_local_controller_dispatch_and_invalid_flags_no_network(self):
         root = self.assets
