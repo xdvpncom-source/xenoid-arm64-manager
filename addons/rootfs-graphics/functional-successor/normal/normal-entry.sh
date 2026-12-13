@@ -18,7 +18,7 @@ for arg in "$@"; do
  esac
 done
 [[ $EUID == 0 ]] || { echo 'Run the installer with sudo -H.' >&2; exit 1; }
-descriptor_sha='b3aa9b535851cb37c97ba739a32ebed9e7b58fa96b45ea189105ab0c092aaa2c'
+descriptor_sha='e143c31c4ada7e70c4077f51ee1d49f1fc146dc241b81a8a5ea49882ec37ba8f'
 stage=$(mktemp -d /tmp/xenoid-source-installer.XXXXXXXX)
 trap 'rm -rf -- "$stage"' EXIT
 base='https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/'

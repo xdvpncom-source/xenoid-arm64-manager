@@ -23,7 +23,7 @@ while (( $# )); do
  esac
 done
 [[ $EUID == 0 ]] || { echo 'Run the controller installer with sudo -H.' >&2; exit 1; }
-manifest_sha='242ba57d60a168bfd18fe57ce00371b2dc4bfc30accda72a49ab257c358e47a3'
+manifest_sha='aa22ebc1196208073e9feb6bbc21709241bc936e7a8c8e18998b6d2f86ca391f'
 stage=$(mktemp -d /tmp/xenoid-controller-install.XXXXXXXX)
 trap 'rm -rf -- "$stage"' EXIT
 base='https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/rootfs-graphics-addon-v4/'

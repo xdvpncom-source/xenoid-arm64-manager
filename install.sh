@@ -5,7 +5,7 @@ set -euo pipefail
 if [[ ${1:-} == --controller ]]; then
  shift
  controller_relative=install-controller.sh
- controller_sha='1b3a53f394711b0853c04160bea718d95a47e220165f19064d9f7cabb0ee5900'
+ controller_sha='b6606b8a3f6f762f6f84da8be27c5aada0f57960347ce83f9027035ec31802ca'
  controller_root=
  if [[ -n ${BASH_SOURCE[0]:-} && -f ${BASH_SOURCE[0]:-} ]]; then
   controller_root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -16,7 +16,7 @@ if [[ ${1:-} == --controller ]]; then
  fi
  controller_stage=$(mktemp -d /tmp/xenoid-controller-entry.XXXXXXXX)
  trap 'rm -rf -- "$controller_stage"' EXIT
- curl --proto '=https' --tlsv1.2 -fsSL --retry 3 'https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/rootfs-graphics-addon-v3/xenoid-functional-controller-install.sh' -o "$controller_stage/install.sh"
+ curl --proto '=https' --tlsv1.2 -fsSL --retry 3 'https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/rootfs-graphics-addon-v4/xenoid-functional-successor-controller-install.sh' -o "$controller_stage/install.sh"
  printf '%s  %s\n' "$controller_sha" "$controller_stage/install.sh" | sha256sum --check --status
  bash "$controller_stage/install.sh" "$@"
  exit $?
@@ -25,16 +25,19 @@ fi
 if [[ ${1:-} == --help ]]; then
  cat <<'HELP'
 Normal install: pinned v0.1.54 base, then qualified functional source128, then official create.
-Options: --install-only, --accept-android-licenses, --check, --recover-owned.
+Options: --install-only, --accept-android-licenses, --check, --recover-owned, --rollback-successor.
 Central controller: --controller [--check|--rollback|--recover-owned].
 HELP
  exit 0
 fi
-entry_relative=addons/rootfs-graphics/functional-default/install-entry.sh
-entry_sha='b9af7b47a2b6c049a56b6b3fa90d96467ff54a820a8df7e2530881fd78240d1b'
+entry_relative=addons/rootfs-graphics/functional-successor/normal/normal-entry.sh
+entry_sha='be64fed067a8d704f3e45017ad145d4ab979f12e38f77ae731efebf4f17301a0'
 entry_root=
 if [[ -n ${BASH_SOURCE[0]:-} && -f ${BASH_SOURCE[0]:-} ]]; then
  entry_root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+fi
+if [[ -n $entry_root && -f "$entry_root/xenoid-functional-successor-install.sh" ]]; then
+ entry_relative=xenoid-functional-successor-install.sh
 fi
 if [[ -n $entry_root && -f "$entry_root/$entry_relative" && ! -L "$entry_root/$entry_relative" ]]; then
  printf '%s  %s\n' "$entry_sha" "$entry_root/$entry_relative" | sha256sum --check --status
@@ -42,7 +45,7 @@ if [[ -n $entry_root && -f "$entry_root/$entry_relative" && ! -L "$entry_root/$e
 fi
 entry_stage=$(mktemp -d /tmp/xenoid-functional-entry.XXXXXXXX)
 trap 'rm -rf -- "$entry_stage"' EXIT
-curl --proto '=https' --tlsv1.2 -fsSL --retry 3 'https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/rootfs-graphics-addon-v3/xenoid-functional-install.sh' -o "$entry_stage/install.sh"
+curl --proto '=https' --tlsv1.2 -fsSL --retry 3 'https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/rootfs-graphics-addon-v4/xenoid-functional-successor-install.sh' -o "$entry_stage/install.sh"
 printf '%s  %s\n' "$entry_sha" "$entry_stage/install.sh" | sha256sum --check --status
 bash "$entry_stage/install.sh" "$@"
 exit $?

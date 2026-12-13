@@ -6,12 +6,14 @@ ROOT=Path(__file__).resolve().parents[1];D=ROOT/'addons/rootfs-graphics/function
 def load(name,path):
  s=importlib.util.spec_from_file_location(name,path);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);return m
 B=load('_normal_controller_release_finite',D/'build_release.py');HOST=load('_unchanged_normal_host_candidate_finite',H/'build_release.py')
+dispatch=load('_paired_root_dispatch_tests',ROOT/'tests/test_functional_default_install.py')
 def checked_in_host_release():
  raw=(H/'release.json').read_bytes();candidate=HOST.candidate()
  return candidate if raw==candidate[1] else HOST.selected_release(raw)
 class Tests(unittest.TestCase):
  def test_new_descriptor_tools_and_old_controller_archive_are_deterministic(self):
-  a=B.candidate();b=B.candidate();self.assertEqual(a,b);m,raw,tools,payload=a;self.assertFalse(m['runtimeQualified']);self.assertFalse(m['defaultActivation']);self.assertIsNone(m['qualification']);self.assertIsNone(m['actualLoadedControllerProof']);self.assertEqual((B.sha(payload),len(payload)),('1bbdbb51762e3588a830e8d107004a5f25bdc638cf3818061658740a6f472bd0',85872));self.assertEqual((D/'release.json').read_bytes(),raw);self.assertEqual((ROOT/'install-controller.sh').read_bytes(),B.entry_source(B.sha(raw)))
+  a=B.candidate();b=B.candidate();self.assertEqual(a,b);m,raw,tools,payload=a;self.assertFalse(m['runtimeQualified']);self.assertFalse(m['defaultActivation']);self.assertIsNone(m['qualification']);self.assertIsNone(m['actualLoadedControllerProof']);self.assertEqual((B.sha(payload),len(payload)),('1bbdbb51762e3588a830e8d107004a5f25bdc638cf3818061658740a6f472bd0',85872));self.assertEqual((D/'release.json').read_bytes(),raw)
+  self.assertEqual(B.sha(B.entry_source(B.sha(raw))),'1b3a53f394711b0853c04160bea718d95a47e220165f19064d9f7cabb0ee5900')
  def test_current_host_candidate_preserves_legacy_archives_and_declares_fresh_default(self):
   # The earlier controller-only change froze the entire host wrapper. The
   # approved future-default feature changes that wrapper, not these payloads.
@@ -34,9 +36,14 @@ class Tests(unittest.TestCase):
    for name,row in m['codeFiles'].items():
     value=archive.extractfile(name).read();self.assertEqual((B.sha(value),len(value)),(row['sha256'],row['bytes']));self.assertEqual(archive.getmember(name).mode,int(row['mode'],8))
  def test_main_gate_is_exact_both_current_entry_pins(self):
-  _,raw,_=checked_in_host_release();entry=HOST.entry_source(B.sha(raw));held=B.candidate();self.assertEqual((D/'release.json').read_bytes(),held[1]);controller=B.entry_source(B.sha(held[1]));self.assertEqual((H/'install-entry.sh').read_bytes(),entry);self.assertEqual((ROOT/'install-controller.sh').read_bytes(),controller)
+  _,raw,_=checked_in_host_release();entry=HOST.entry_source(B.sha(raw));held=B.candidate();self.assertEqual((D/'release.json').read_bytes(),held[1]);controller=B.entry_source(B.sha(held[1]));self.assertEqual((H/'install-entry.sh').read_bytes(),entry)
   gate=HOST.main_gate(B.sha(entry),B.sha(controller));self.assertEqual(gate,HOST.main_gate(B.sha(entry)));self.assertIn(B.sha(entry).encode(),gate);self.assertIn(B.sha(controller).encode(),gate)
-  base=(H/'base-install-v54.sh').read_bytes();expected=base.replace(b'set -euo pipefail\n',b'set -euo pipefail\n\n'+gate+b'\n',1);self.assertEqual((ROOT/'install.sh').read_bytes(),expected);self.assertLess(expected.index(b'--controller'),expected.index(b'# Complete source128'))
+  base=(H/'base-install-v54.sh').read_bytes();expected=base.replace(b'set -euo pipefail\n',b'set -euo pipefail\n\n'+gate+b'\n',1)
+  self.assertEqual(B.sha(expected),'29f26ba98b612203fc3d7f2f3429f7cb28bca3e103461588fe762c091f9414e5')
+  roots=dispatch.selected_successor() or {'install.sh':expected,'install-controller.sh':controller}
+  for name in ('install.sh','install-controller.sh'):
+   self.assertEqual((ROOT/name).read_bytes(),roots[name])
+  self.assertLess(roots['install.sh'].index(b'--controller'),roots['install.sh'].index(b'# Complete source128'))
  def test_selected_host_and_held_central_compose_in_both_orders_without_activation(self):
   host,_,code=HOST.candidate();host.update(runtimeQualified=True,defaultActivation=True,qualification={'fixtureOnlyNotLive':'metadata composition, not runtime proof'})
   raw=(json.dumps(host,sort_keys=True,indent=2)+'\n').encode();selected,selected_raw,selected_code=HOST.selected_release(raw)
@@ -90,11 +97,26 @@ class Tests(unittest.TestCase):
    return original(path)
   with patch.object(Path,'read_bytes',guarded):value=HOST.main_gate(B.sha(HOST.entry_source(B.sha(HOST.candidate()[1]))))
   self.assertIn(B.sha(B.entry_source(B.sha(B.candidate()[1]))).encode(),value)
- def tools(self,root):
-  bin=root/'bin';bin.mkdir();sha=bin/'sha256sum';sha.write_text('#!/usr/bin/env python3\nimport hashlib,pathlib,sys\nfor line in sys.stdin:\n d,p=line.rstrip("\\n").split("  ",1)\n if hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()!=d:sys.exit(1)\n');sha.chmod(0o755);curl=bin/'curl';curl.write_text('#!/usr/bin/env python3\nimport pathlib,sys\nargs=sys.argv[1:];url=next(x for x in args if x.startswith("https://"));assert url.endswith("/xenoid-functional-controller-install.sh"),url\npathlib.Path(args[args.index("-o")+1]).write_bytes(pathlib.Path('+repr(str(ROOT/'install-controller.sh'))+').read_bytes())\n');curl.chmod(0o755);return {**os.environ,'PATH':str(bin)+os.pathsep+os.environ['PATH']}
+ def tools(self,root,successor=False):
+  bin=root/'bin';bin.mkdir();sha=bin/'sha256sum';sha.write_text('#!/usr/bin/env python3\nimport hashlib,pathlib,sys\nfor line in sys.stdin:\n d,p=line.rstrip("\\n").split("  ",1)\n if hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()!=d:sys.exit(1)\n');sha.chmod(0o755)
+  curl=bin/'curl'
+  curl.write_text("""#!/usr/bin/env python3
+import os,pathlib,sys
+args=sys.argv[1:]
+urls=[arg for arg in args if arg.startswith("https://")]
+if urls!=[os.environ["EXPECTED_CONTROLLER_URL"]]:sys.exit(43)
+pathlib.Path(args[args.index("-o")+1]).write_bytes(pathlib.Path(os.environ["CONTROLLER_FILE"]).read_bytes())
+""")
+  curl.chmod(0o755)
+  return {**os.environ,'PATH':str(bin)+os.pathsep+os.environ['PATH'],
+          'EXPECTED_CONTROLLER_URL':dispatch.entry_url(successor,controller=True),
+          'CONTROLLER_FILE':str(ROOT/'install-controller.sh')}
  def test_actual_main_and_stdin_controller_help_dispatch_without_host_or_network(self):
   with tempfile.TemporaryDirectory()as tmp:
-   env=self.tools(Path(tmp));a=subprocess.run(['bash',str(ROOT/'install.sh'),'--controller','--help'],capture_output=True,env=env,check=False);self.assertEqual(a.returncode,0,a.stderr);self.assertIn(b'Normal central controller install/update',a.stdout);self.assertNotIn(b'Normal install: pinned',a.stdout)
+   successor=dispatch.selected_successor() is not None
+   expected=b'Install the successor controller reader' if successor else b'Normal central controller install/update'
+   env=self.tools(Path(tmp),successor)
+   a=subprocess.run(['bash',str(ROOT/'install.sh'),'--controller','--help'],capture_output=True,env=env,check=False);self.assertEqual(a.returncode,0,a.stderr);self.assertIn(expected,a.stdout);self.assertNotIn(b'Normal install: pinned',a.stdout)
    b=subprocess.run(['bash','-s','--','--controller','--help'],input=(ROOT/'install.sh').read_bytes(),capture_output=True,env=env,check=False);self.assertEqual(b.returncode,0,b.stderr);self.assertEqual(a.stdout,b.stdout)
    host=subprocess.run(['bash',str(ROOT/'install.sh'),'--help'],capture_output=True,env=env,check=False);self.assertEqual(host.returncode,0,host.stderr);self.assertIn(b'Normal install: pinned',host.stdout)
 if __name__=='__main__':unittest.main()

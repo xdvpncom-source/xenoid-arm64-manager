@@ -30,6 +30,29 @@ def checked_in_host_release():
  # selected_release still refuses altered archives and incomplete qualification.
  return candidate if raw==candidate[1] else B.selected_release(raw)
 
+def selected_successor():
+ # Keep the v3 roots until the two exact v4 descriptors are selected together.
+ folder=D.parent/'functional-successor'
+ host=(folder/'normal/release.json').read_bytes()
+ controller=(folder/'normal-controller/release.json').read_bytes()
+ flags=[record[key] for record in (json.loads(host),json.loads(controller))
+        for key in ('runtimeQualified','defaultActivation')]
+ if all(flag is False for flag in flags):return None
+ if not all(flag is True for flag in flags):
+  raise ValueError('inconsistent_successor_activation')
+ builder=load('_paired_successor_dispatch_tests',folder/'normal/build_release.py')
+ pair=builder.outputs(host,controller)
+ for name,entry in (('normal','xenoid-functional-successor-install.sh'),
+                    ('normal-controller','xenoid-functional-successor-controller-install.sh')):
+  if (folder/name/'normal-entry.sh').read_bytes()!=pair[entry]:
+   raise ValueError('successor_dispatch_entry_mismatch')
+ return {name:pair[name] for name in ('install.sh','install-controller.sh')}
+
+def entry_url(successor,controller=False):
+ release='v4/xenoid-functional-successor' if successor else 'v3/xenoid-functional'
+ suffix='-controller-install.sh' if controller else '-install.sh'
+ return 'https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/rootfs-graphics-addon-'+release+suffix
+
 class FixtureHost:
  def __init__(self,state='base',fail=False,drift=False):
   self.state=state;self.events=[];self.fail=fail;self.drift=drift;self.promoted=False
@@ -121,11 +144,16 @@ class Tests(unittest.TestCase):
   central=B.central_builder();_,held_central_raw,_,_=central.candidate()
   self.assertEqual((central.HERE/'release.json').read_bytes(),held_central_raw)
   held_central_entry=central.entry_source(I.sha(held_central_raw))
-  self.assertEqual((ROOT/'install-controller.sh').read_bytes(),held_central_entry)
+  self.assertEqual(I.sha(held_central_entry),'1b3a53f394711b0853c04160bea718d95a47e220165f19064d9f7cabb0ee5900')
+  self.assertEqual(I.sha(selected_entry),'b9af7b47a2b6c049a56b6b3fa90d96467ff54a820a8df7e2530881fd78240d1b')
   self.assertEqual((D/'install-entry.sh').read_bytes(),selected_entry)
   selected_gate=B.main_gate(I.sha(selected_entry),I.sha(held_central_entry))
   base=(D/'base-install-v54.sh').read_bytes();needle=b'set -euo pipefail\n'
-  self.assertEqual((ROOT/'install.sh').read_bytes(),base.replace(needle,needle+b'\n'+selected_gate+b'\n',1))
+  legacy=base.replace(needle,needle+b'\n'+selected_gate+b'\n',1)
+  self.assertEqual(I.sha(legacy),'29f26ba98b612203fc3d7f2f3429f7cb28bca3e103461588fe762c091f9414e5')
+  expected=selected_successor() or {'install.sh':legacy,'install-controller.sh':held_central_entry}
+  for name in ('install.sh','install-controller.sh'):
+   self.assertEqual((ROOT/name).read_bytes(),expected[name])
   result=subprocess.run(['bash',str(ROOT/'install.sh'),'--help'],capture_output=True,check=False)
   self.assertEqual(result.returncode,0,result.stderr);self.assertIn(b'source128',result.stdout)
   with tempfile.TemporaryDirectory()as tmp:
@@ -146,8 +174,17 @@ class Tests(unittest.TestCase):
    self.assertTrue(host.readers_pending())
  def test_stdin_normal_entry_uses_pinned_fallback_without_unbound_source_or_network(self):
   with tempfile.TemporaryDirectory()as tmp:
-   fake=Path(tmp)/'curl';fake.write_text('#!/usr/bin/env bash\necho CURL_STDIN_FALLBACK_REACHED >&2\nexit 42\n');fake.chmod(0o755)
-   env={**os.environ,'PATH':str(Path(tmp))+os.pathsep+os.environ['PATH']}
+   fake=Path(tmp)/'curl'
+   fake.write_text("""#!/usr/bin/env python3
+import os,sys
+urls=[arg for arg in sys.argv[1:] if arg.startswith("https://")]
+if urls!=[os.environ["EXPECTED_HOST_URL"]]:sys.exit(43)
+print("CURL_STDIN_FALLBACK_REACHED",file=sys.stderr)
+sys.exit(42)
+""")
+   fake.chmod(0o755)
+   env={**os.environ,'PATH':str(Path(tmp))+os.pathsep+os.environ['PATH'],
+        'EXPECTED_HOST_URL':entry_url(selected_successor() is not None)}
    result=subprocess.run(['bash','-s'],input=(ROOT/'install.sh').read_bytes(),capture_output=True,env=env,check=False)
    self.assertEqual(result.returncode,42,result.stderr);self.assertIn(b'CURL_STDIN_FALLBACK_REACHED',result.stderr)
    self.assertNotIn(b'unbound',result.stderr)
