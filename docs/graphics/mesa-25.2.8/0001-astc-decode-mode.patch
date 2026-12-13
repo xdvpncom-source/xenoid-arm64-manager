@@ -1,0 +1,319 @@
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_format_aos.c b/src/gallium/auxiliary/gallivm/lp_bld_format_aos.c
+index ed9c0ba520bb5eb92f1035a8d35f244475bad405..03187a772b7d8b3b12872f6a45ce85f944cec830 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_format_aos.c
++++ b/src/gallium/auxiliary/gallivm/lp_bld_format_aos.c
+@@ -34,6 +34,8 @@
+
+
+ #include "util/format/u_format.h"
++#include "util/format/u_format_astc.h"
++#include "pipe/p_defines.h"
+ #include "util/u_memory.h"
+ #include "util/u_math.h"
+ #include "util/u_pointer.h"
+@@ -896,6 +898,11 @@ lp_build_fetch_rgba_aos(struct gallivm_state *gallivm,
+
+    util_format_fetch_rgba_func_ptr fetch_rgba =
+       util_format_fetch_rgba_func(format_desc->format);
++   if (format_desc->layout == UTIL_FORMAT_LAYOUT_ASTC &&
++       format_desc->colorspace != UTIL_FORMAT_COLORSPACE_SRGB &&
++       gallivm->astc_decode_format == PIPE_ASTC_DECODE_FORMAT_UNORM8)
++      fetch_rgba = util_format_astc_unorm8_fetch_func(format_desc->block.width,
++                                                     format_desc->block.height);
+    if (fetch_rgba) {
+       /*
+        * Fallback to calling util_format_description::fetch_rgba_float.
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_init.h b/src/gallium/auxiliary/gallivm/lp_bld_init.h
+index e58661fdf62c846ce73eb5b3fb8e3860510b63fa..19134202cd85f3ce88c5173d747c20faa3a4c712 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_init.h
++++ b/src/gallium/auxiliary/gallivm/lp_bld_init.h
+@@ -85,6 +85,7 @@ struct gallivm_state
+
+    LLVMValueRef texture_descriptor;
+    struct lp_jit_texture *texture_dynamic_state;
++   unsigned astc_decode_format; /**< codegen-scoped ASTC fetch precision */
+    LLVMValueRef sampler_descriptor;
+ };
+
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_sample.c b/src/gallium/auxiliary/gallivm/lp_bld_sample.c
+index c306a50a4d1c28a7cf80dfce1665bcb8c46fb69a..ad971f9422f2ba76f1f9e499538389a6f7c54b31 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_sample.c
++++ b/src/gallium/auxiliary/gallivm/lp_bld_sample.c
+@@ -107,6 +107,8 @@ lp_sampler_static_texture_state(struct lp_static_texture_state *state,
+    const struct pipe_resource *texture = view->texture;
+
+    state->format = view->format;
++   if (util_format_description(view->format)->layout == UTIL_FORMAT_LAYOUT_ASTC)
++      state->astc_decode_format = view->astc_decode_format;
+    state->res_format = texture->format;
+    state->swizzle_r = view->swizzle_r;
+    state->swizzle_g = view->swizzle_g;
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_sample.h b/src/gallium/auxiliary/gallivm/lp_bld_sample.h
+index b37cbb56dedcb933abfc11bd5742c6a4c89dfe2b..f9ffbe3ac8cf0d39356cc97cfde39391af6321a4 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_sample.h
++++ b/src/gallium/auxiliary/gallivm/lp_bld_sample.h
+@@ -220,6 +220,7 @@ struct lp_static_texture_state
+    unsigned level_zero_only:1;
+    unsigned tiled:1;
+    unsigned tiled_samples:5;
++   unsigned astc_decode_format:2; /**< per-view intermediate precision */
+ };
+
+
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_sample_soa.c b/src/gallium/auxiliary/gallivm/lp_bld_sample_soa.c
+index 2fb0b601f5cbfcdef1533837cd53d396a5c06f86..b066c545660710fbcc3dd0dde25b7913e17c8af9 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_sample_soa.c
++++ b/src/gallium/auxiliary/gallivm/lp_bld_sample_soa.c
+@@ -231,6 +231,8 @@ lp_build_sample_texel_soa(struct lp_build_sample_context *bld,
+                                real_offset, &bld->resident);
+    }
+
++   unsigned saved_astc_decode_format = bld->gallivm->astc_decode_format;
++   bld->gallivm->astc_decode_format = bld->static_texture_state->astc_decode_format;
+    lp_build_fetch_rgba_soa(bld->gallivm,
+                            bld->format_desc,
+                            bld->texel_type, true,
+@@ -238,6 +240,7 @@ lp_build_sample_texel_soa(struct lp_build_sample_context *bld,
+                            i, j,
+                            bld->cache,
+                            texel_out);
++   bld->gallivm->astc_decode_format = saved_astc_decode_format;
+
+    /*
+     * Note: if we find an app which frequently samples the texture border
+@@ -3079,6 +3082,8 @@ lp_build_fetch_texel(struct lp_build_sample_context *bld,
+
+    offset = lp_build_andnot(int_coord_bld, offset, out_of_bounds);
+
++   unsigned saved_astc_decode_format = bld->gallivm->astc_decode_format;
++   bld->gallivm->astc_decode_format = bld->static_texture_state->astc_decode_format;
+    lp_build_fetch_rgba_soa(bld->gallivm,
+                            bld->format_desc,
+                            bld->texel_type, true,
+@@ -3086,6 +3091,7 @@ lp_build_fetch_texel(struct lp_build_sample_context *bld,
+                            i, j,
+                            bld->cache,
+                            colors_out);
++   bld->gallivm->astc_decode_format = saved_astc_decode_format;
+
+    if (out_of_bound_ret_zero) {
+       /*
+diff --git a/src/gallium/frontends/lavapipe/lvp_device.c b/src/gallium/frontends/lavapipe/lvp_device.c
+index 974aa80aaecfbee547e6d8b15097c15fda27387d..46b78ceefedfa2dc8c9cc1a9b572cb4dbdbcfbcf 100644
+--- a/src/gallium/frontends/lavapipe/lvp_device.c
++++ b/src/gallium/frontends/lavapipe/lvp_device.c
+@@ -31,6 +31,7 @@
+ #include "vk_sampler.h"
+ #include "vk_util.h"
+ #include "util/detect.h"
++#include "util/format/u_format_astc.h"
+ #include "util/disk_cache.h"
+ #include "pipe/p_defines.h"
+ #include "pipe/p_state.h"
+@@ -465,6 +466,22 @@ lvp_has_astc_hdr_formats(const struct lvp_physical_device *pdevice)
+    return true;
+ }
+
++/* The basic decode-mode extension needs both mandatory intermediate paths. */
++static bool
++lvp_has_astc_decode_modes(const struct lvp_physical_device *pdevice)
++{
++   static const unsigned dimensions[][2] = {
++      {4,4},{5,4},{5,5},{6,5},{6,6},{8,5},{8,6},{8,8},
++      {10,5},{10,6},{10,8},{10,10},{12,10},{12,12},
++   };
++   if (!lvp_has_astc_ldr_formats(pdevice))
++      return false;
++   for (unsigned i = 0; i < ARRAY_SIZE(dimensions); ++i)
++      if (!util_format_astc_unorm8_fetch_func(dimensions[i][0], dimensions[i][1]))
++         return false;
++   return true;
++}
++
+ static void
+ lvp_get_features(const struct lvp_physical_device *pdevice,
+                  struct vk_features *features)
+@@ -602,6 +619,7 @@ lvp_get_features(const struct lvp_physical_device *pdevice,
+       .computeFullSubgroups = true,
+       .synchronization2 = true,
+       .textureCompressionASTC_HDR = lvp_has_astc_hdr_formats(pdevice),
++      .decodeModeSharedExponent = false,
+       .shaderZeroInitializeWorkgroupMemory = true,
+       .dynamicRendering = true,
+       .shaderIntegerDotProduct = true,
+@@ -1451,6 +1469,8 @@ lvp_physical_device_init(struct lvp_physical_device *device,
+    device->vk.supported_extensions = lvp_device_extensions_supported;
+    device->vk.supported_extensions.EXT_texture_compression_astc_hdr =
+       lvp_has_astc_hdr_formats(device);
++   device->vk.supported_extensions.EXT_astc_decode_mode = lvp_has_astc_decode_modes(device);
++   /* Shared-exponent conversion is intentionally not implemented/enabled. */
+ #ifdef HAVE_LIBDRM
+    int dmabuf_bits = DRM_PRIME_CAP_EXPORT | DRM_PRIME_CAP_IMPORT;
+    int supported_dmabuf_bits = device->pscreen->caps.dmabuf;
+@@ -1638,7 +1658,7 @@ lvp_device_get_cache_uuid(void *uuid)
+    /* New CPU shader/JIT ABI must never reuse a cache from the old 4-sample
+     * implementation. Bind to the loaded driver and its real build identity,
+     * independently of any optional display profile. */
+-   static const char domain[] = "lavapipe-cpu-noattach16-mask4-cache-abi-v3";
++   static const char domain[] = "lavapipe-cpu-astc-view-subpass-feedback-abi-v4";
+    struct mesa_sha1 ctx;
+    unsigned char digest[20];
+    _mesa_sha1_init(&ctx);
+diff --git a/src/gallium/frontends/lavapipe/lvp_image.c b/src/gallium/frontends/lavapipe/lvp_image.c
+index 6d862737032f9dd432206435977cf74572b608bf..94fbe7f0888193a6c561237d2fc54e4d1e6a04b1 100644
+--- a/src/gallium/frontends/lavapipe/lvp_image.c
++++ b/src/gallium/frontends/lavapipe/lvp_image.c
+@@ -308,6 +308,7 @@ lvp_create_samplerview(struct pipe_context *pctx, struct lvp_image_view *iv, VkF
+       templ.target = PIPE_TEXTURE_CUBE;
+    if (iv->vk.view_type == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY)
+       templ.target = PIPE_TEXTURE_CUBE_ARRAY;
++   templ.astc_decode_format = iv->astc_decode_format;
+    templ.u.tex.first_layer = iv->vk.base_array_layer;
+    templ.u.tex.last_layer = iv->vk.base_array_layer + iv->vk.layer_count - 1;
+    templ.u.tex.first_level = iv->vk.base_mip_level;
+@@ -379,6 +380,22 @@ lvp_CreateImageView(VkDevice _device,
+       return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
+
+    view->pformat = lvp_vk_format_to_pipe_format(view->vk.format);
++   view->astc_decode_format = PIPE_ASTC_DECODE_FORMAT_FLOAT16;
++   const VkImageViewASTCDecodeModeEXT *decode =
++      vk_find_struct_const(pCreateInfo->pNext, IMAGE_VIEW_ASTC_DECODE_MODE_EXT);
++   if (decode) {
++      const struct util_format_description *desc = util_format_description(view->pformat);
++      if (desc->layout != UTIL_FORMAT_LAYOUT_ASTC ||
++          (decode->decodeMode != VK_FORMAT_R16G16B16A16_SFLOAT &&
++           decode->decodeMode != VK_FORMAT_R8G8B8A8_UNORM)) {
++         vk_image_view_destroy(&device->vk, pAllocator, &view->vk);
++         return vk_error(device, VK_ERROR_FORMAT_NOT_SUPPORTED);
++      }
++      /* sRGB always uses its specified8-bit RGB decode, irrespective of mode. */
++      if (decode->decodeMode == VK_FORMAT_R8G8B8A8_UNORM &&
++          desc->colorspace != UTIL_FORMAT_COLORSPACE_SRGB)
++         view->astc_decode_format = PIPE_ASTC_DECODE_FORMAT_UNORM8;
++   }
+    view->image = image;
+    view->surface.texture = NULL;
+
+diff --git a/src/gallium/frontends/lavapipe/lvp_private.h b/src/gallium/frontends/lavapipe/lvp_private.h
+index d44b6771426d53f9d679d73a73848812f0367349..d29800a40ce51457381bb3b1046b8b7867a28a9e 100644
+--- a/src/gallium/frontends/lavapipe/lvp_private.h
++++ b/src/gallium/frontends/lavapipe/lvp_private.h
+@@ -300,6 +300,7 @@ struct lvp_image_view {
+
+    enum pipe_format pformat;
+
++   unsigned astc_decode_format;
+    struct pipe_surface surface; /* have we created a pipe surface for this? */
+    struct lvp_image_view *multisample; //VK_EXT_multisampled_render_to_single_sampled
+
+diff --git a/src/util/format/u_format_astc.cpp b/src/util/format/u_format_astc.cpp
+index 0c2decf16225fd65a93961b9376218d6a51cd4fd..658c1c665d738e79eaa5612a50b988938edacd38 100644
+--- a/src/util/format/u_format_astc.cpp
++++ b/src/util/format/u_format_astc.cpp
+@@ -1899,7 +1899,7 @@ struct AstcLdrCache {
+    bool valid;
+    bool decoded_ok;
+    unsigned width, height;
+-   bool srgb, hdr;
++   bool srgb, hdr, unorm8;
+    uint8_t compressed[16];
+    float pixels[12 * 12 * 4];
+ };
+@@ -1907,13 +1907,13 @@ static thread_local AstcLdrCache astc_ldr_cache;
+
+ static const float *
+ decode_ldr_block(const uint8_t *src, unsigned w, unsigned h, bool srgb,
+-                 bool *decoded_ok, bool hdr = false)
++                 bool *decoded_ok, bool hdr = false, bool unorm8 = false)
+ {
+    AstcLdrCache &cache = astc_ldr_cache;
+-   if (!cache.valid || cache.width != w || cache.height != h || cache.srgb != srgb || cache.hdr != hdr ||
++   if (!cache.valid || cache.width != w || cache.height != h || cache.srgb != srgb || cache.hdr != hdr || cache.unorm8 != unorm8 ||
+        memcmp(cache.compressed, src, 16) != 0) {
+       uint16_t decoded[12 * 12 * 4];
+-      Decoder decoder(w, h, 1, srgb, srgb, hdr);
++      Decoder decoder(w, h, 1, srgb, srgb || unorm8, hdr);
+       cache.decoded_ok = decoder.decode(src, decoded) == decode_error::ok;
+       for (unsigned p = 0; p < w * h; ++p) {
+          for (unsigned c = 0; c < 4; ++c) {
+@@ -1921,6 +1921,8 @@ decode_ldr_block(const uint8_t *src, unsigned w, unsigned h, bool srgb,
+             if (srgb) {
+                cache.pixels[p * 4 + c] = c == 3 ? value / 255.0f :
+                   util_format_srgb_to_linear_float(value / 255.0f);
++            } else if (unorm8) {
++               cache.pixels[p * 4 + c] = value / 255.0f;
+             } else {
+                /* Core ASTC LDR UNORM sampling requires FP16 precision. */
+                cache.pixels[p * 4 + c] = _mesa_half_to_float(value);
+@@ -1932,6 +1934,7 @@ decode_ldr_block(const uint8_t *src, unsigned w, unsigned h, bool srgb,
+       cache.height = h;
+       cache.srgb = srgb;
+       cache.hdr = hdr;
++      cache.unorm8 = unorm8;
+       cache.valid = true;
+    }
+    if (decoded_ok)
+@@ -2098,3 +2101,49 @@ ASTC_HDR_CALLBACKS(10,10)
+ ASTC_HDR_CALLBACKS(12,10)
+ ASTC_HDR_CALLBACKS(12,12)
+ #undef ASTC_HDR_CALLBACKS
++
++/* Same parser/weights/endpoints, exact ASTC UNORM8 post-interpolator path. */
++static void
++astc_unorm8_fetch(void *dst,const uint8_t*src,unsigned i,unsigned j,unsigned w,unsigned h)
++{
++   if(i>=w||j>=h){const float error[4]={1,0,1,1};memcpy(dst,error,sizeof(error));return;}
++   const float *block=decode_ldr_block(src,w,h,false,NULL,false,true);
++   memcpy(dst,block+(j*w+i)*4,4*sizeof(float));
++}
++#define ASTC_UNORM8_FETCH(W,H) \
++static void astc_##W##x##H##_unorm8_fetch(void*d,const uint8_t*s,unsigned i,unsigned j) \
++{ astc_unorm8_fetch(d,s,i,j,W,H); }
++ASTC_UNORM8_FETCH(4,4)
++ASTC_UNORM8_FETCH(5,4)
++ASTC_UNORM8_FETCH(5,5)
++ASTC_UNORM8_FETCH(6,5)
++ASTC_UNORM8_FETCH(6,6)
++ASTC_UNORM8_FETCH(8,5)
++ASTC_UNORM8_FETCH(8,6)
++ASTC_UNORM8_FETCH(8,8)
++ASTC_UNORM8_FETCH(10,5)
++ASTC_UNORM8_FETCH(10,6)
++ASTC_UNORM8_FETCH(10,8)
++ASTC_UNORM8_FETCH(10,10)
++ASTC_UNORM8_FETCH(12,10)
++ASTC_UNORM8_FETCH(12,12)
++#undef ASTC_UNORM8_FETCH
++extern "C" util_format_astc_fetch_func_ptr
++util_format_astc_unorm8_fetch_func(unsigned w,unsigned h)
++{
++   if(w==4&&h==4)return astc_4x4_unorm8_fetch;
++   if(w==5&&h==4)return astc_5x4_unorm8_fetch;
++   if(w==5&&h==5)return astc_5x5_unorm8_fetch;
++   if(w==6&&h==5)return astc_6x5_unorm8_fetch;
++   if(w==6&&h==6)return astc_6x6_unorm8_fetch;
++   if(w==8&&h==5)return astc_8x5_unorm8_fetch;
++   if(w==8&&h==6)return astc_8x6_unorm8_fetch;
++   if(w==8&&h==8)return astc_8x8_unorm8_fetch;
++   if(w==10&&h==5)return astc_10x5_unorm8_fetch;
++   if(w==10&&h==6)return astc_10x6_unorm8_fetch;
++   if(w==10&&h==8)return astc_10x8_unorm8_fetch;
++   if(w==10&&h==10)return astc_10x10_unorm8_fetch;
++   if(w==12&&h==10)return astc_12x10_unorm8_fetch;
++   if(w==12&&h==12)return astc_12x12_unorm8_fetch;
++   return NULL;
++}
+diff --git a/src/util/format/u_format_astc.h b/src/util/format/u_format_astc.h
+index f33490e650459bce71f89f42a5996261312f166e..95a4a98ee3d73897b73726ef9586e632e4048dae 100644
+--- a/src/util/format/u_format_astc.h
++++ b/src/util/format/u_format_astc.h
+@@ -115,6 +115,9 @@ ASTC_HDR_DECL(12,10)
+ ASTC_HDR_DECL(12,12)
+ #undef ASTC_HDR_DECL
+
++typedef void (*util_format_astc_fetch_func_ptr)(void*, const uint8_t*, unsigned, unsigned);
++util_format_astc_fetch_func_ptr util_format_astc_unorm8_fetch_func(unsigned width, unsigned height);
++
+ #ifdef __cplusplus
+ }
+ #endif

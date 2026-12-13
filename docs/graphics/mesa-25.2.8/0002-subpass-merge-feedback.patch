@@ -1,0 +1,112 @@
+diff --git a/src/gallium/frontends/lavapipe/lvp_device.c b/src/gallium/frontends/lavapipe/lvp_device.c
+index 46b78ceefedfa2dc8c9cc1a9b572cb4dbdbcfbcf..8d5b82ef0a7cab634367c9d58bd92455fabeb313 100644
+--- a/src/gallium/frontends/lavapipe/lvp_device.c
++++ b/src/gallium/frontends/lavapipe/lvp_device.c
+@@ -267,6 +267,7 @@ static const struct vk_device_extension_table lvp_device_extensions_supported =
+    .EXT_shader_subgroup_ballot            = true,
+    .EXT_shader_subgroup_vote              = true,
+    .EXT_shader_viewport_index_layer       = true,
++   .EXT_subpass_merge_feedback            = true,
+    .EXT_subgroup_size_control             = true,
+ #ifdef LVP_USE_WSI_PLATFORM
+    .EXT_swapchain_maintenance1            = true,
+@@ -817,6 +818,9 @@ lvp_get_features(const struct lvp_physical_device *pdevice,
+       .extendedDynamicState3RepresentativeFragmentTestEnable = false,
+       .extendedDynamicState3ColorBlendAdvanced = false,
+
++      /* VK_EXT_subpass_merge_feedback: common rendering never merges. */
++      .subpassMergeFeedback = true,
++
+       /* VK_EXT_dynamic_rendering_unused_attachments */
+       .dynamicRenderingUnusedAttachments = true,
+
+diff --git a/src/vulkan/runtime/vk_render_pass.c b/src/vulkan/runtime/vk_render_pass.c
+index 7addf5b5691be8e54b586ba31452d6c022e81fb1..632c20d60fc60a6daf480eabdb2f4756fcf923b7 100644
+--- a/src/vulkan/runtime/vk_render_pass.c
++++ b/src/vulkan/runtime/vk_render_pass.c
+@@ -33,6 +33,7 @@
+ #include "vk_util.h"
+
+ #include "util/log.h"
++#include "vk_render_pass_no_merge_feedback.h"
+
+ static void
+ translate_references(VkAttachmentReference2 **reference_ptr,
+@@ -881,6 +882,9 @@ vk_common_CreateRenderPass2(VkDevice _device,
+       pass->fragment_density_map.layout = VK_IMAGE_LAYOUT_UNDEFINED;
+    }
+
++   /* Publish feedback only after render-pass creation has succeeded. */
++   vk_render_pass_fill_no_merge_feedback(pCreateInfo);
++
+    *pRenderPass = vk_render_pass_to_handle(pass);
+
+    return VK_SUCCESS;
+diff --git a/src/vulkan/runtime/vk_render_pass_no_merge_feedback.h b/src/vulkan/runtime/vk_render_pass_no_merge_feedback.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..634357cf503a467cc934359357505da6bc3237b8
+--- /dev/null
++++ b/src/vulkan/runtime/vk_render_pass_no_merge_feedback.h
+@@ -0,0 +1,62 @@
++/* SPDX-License-Identifier: MIT
++ * The common render-pass lowering ends rendering and begins a distinct
++ * rendering instance at every subpass boundary. It never merges subpasses.
++ * Keep this feedback coupled to that execution invariant.
++ */
++#ifndef VK_RENDER_PASS_NO_MERGE_FEEDBACK_H
++#define VK_RENDER_PASS_NO_MERGE_FEEDBACK_H
++#include <stdbool.h>
++#include <stdio.h>
++#include <vulkan/vulkan_core.h>
++
++static inline const void *
++vk_render_pass_no_merge_find(const void *chain, VkStructureType type)
++{
++   for (const VkBaseInStructure *item = chain; item; item = item->pNext)
++      if (item->sType == type)
++         return item;
++   return NULL;
++}
++
++static inline void
++vk_render_pass_fill_no_merge_feedback(const VkRenderPassCreateInfo2 *info)
++{
++   const VkRenderPassCreationControlEXT *pass_control =
++      vk_render_pass_no_merge_find(info->pNext,
++         VK_STRUCTURE_TYPE_RENDER_PASS_CREATION_CONTROL_EXT);
++   const bool pass_disallowed = pass_control && pass_control->disallowMerging;
++   const VkRenderPassCreationFeedbackCreateInfoEXT *pass_feedback =
++      vk_render_pass_no_merge_find(info->pNext,
++         VK_STRUCTURE_TYPE_RENDER_PASS_CREATION_FEEDBACK_CREATE_INFO_EXT);
++   if (pass_feedback && pass_feedback->pRenderPassFeedback)
++      pass_feedback->pRenderPassFeedback->postMergeSubpassCount = info->subpassCount;
++
++   for (uint32_t s = 0; s < info->subpassCount; ++s) {
++      const VkSubpassDescription2 *subpass = &info->pSubpasses[s];
++      const VkRenderPassSubpassFeedbackCreateInfoEXT *feedback =
++         vk_render_pass_no_merge_find(subpass->pNext,
++            VK_STRUCTURE_TYPE_RENDER_PASS_SUBPASS_FEEDBACK_CREATE_INFO_EXT);
++      if (!feedback || !feedback->pSubpassFeedback)
++         continue;
++      const VkRenderPassCreationControlEXT *control =
++         vk_render_pass_no_merge_find(subpass->pNext,
++            VK_STRUCTURE_TYPE_RENDER_PASS_CREATION_CONTROL_EXT);
++      VkRenderPassSubpassFeedbackInfoEXT *out = feedback->pSubpassFeedback;
++      *out = (VkRenderPassSubpassFeedbackInfoEXT) { 0 };
++      out->postMergeIndex = s;
++      const char *reason;
++      if (pass_disallowed || (control && control->disallowMerging)) {
++         out->subpassMergeStatus = VK_SUBPASS_MERGE_STATUS_DISALLOWED_EXT;
++         reason = pass_disallowed ? "Render pass explicitly disallows merging." :
++                                   "This subpass explicitly disallows merging.";
++      } else if (info->subpassCount == 1) {
++         out->subpassMergeStatus = VK_SUBPASS_MERGE_STATUS_NOT_MERGED_SINGLE_SUBPASS_EXT;
++         reason = "The render pass contains only one subpass.";
++      } else {
++         out->subpassMergeStatus = VK_SUBPASS_MERGE_STATUS_NOT_MERGED_UNSPECIFIED_EXT;
++         reason = "Common render-pass lowering uses separate rendering per subpass.";
++      }
++      snprintf(out->description, sizeof(out->description), "%s", reason);
++   }
++}
++#endif
