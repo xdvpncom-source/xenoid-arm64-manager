@@ -1,5 +1,7 @@
 # Xenoid ARM64 Fleet
 
+The optional [boot health check](addons/boot-health/README.md) helps the panel recover an already-running instance after an external container restart. It leaves the existing installer and input service in place.
+
 The [CPU graphics installer](addons/rootfs-graphics/cpu-pair/README.md) selects
 the two updated Mesa libraries for new instances. It runs GLES and Vulkan
 in software using llvmpipe and Lavapipe. Programs can see a CPU Vulkan device.
@@ -480,6 +482,10 @@ sudo -H xenoid-fleet run 1 -- up
 ## راهنمای سریع فارسی
 
 روی سرور Ubuntu 24.04 با معماری ARM64، دستور بخش Install را اجرا کنید. برای ساخت دستگاه شمارهٔ ۲ از `sudo -H xenoid-fleet create 2` و برای ساخت یا بازسازی همان دستگاه با پروفایل از `sudo -H xenoid-fleet create 2 ./qa-profile.json` استفاده کنید. `list` وضعیت دستگاه‌ها را نشان می‌دهد. برای اجرای یک فرمان روی چند دستگاه، IDها را با کاما جدا کنید. برای نمونه، `sudo -H xenoid-fleet run 2,3 -- status` وضعیت دستگاه‌های ۲ و ۳ را می‌دهد. دستور `delete` داده‌های اندروید دستگاه‌های انتخاب‌شده را پاک می‌کند. اول با `--dry-run` مقصدها را بررسی کنید.
+
+## بازیابی راه‌اندازی پس از شروع مستقیم کانتینر
+
+اگر اندروید روشن است و پنل هنوز اجرای جدید را تأیید نکرده، [راهنمای بررسی بوت](addons/boot-health/README.md) را بخوانید. افزونهٔ اختیاری روی میزبان نصب می‌شود و فقط نمونهٔ روشن، ثبت‌شده و آزاد را با دستور رسمی Xenoid بررسی و بازیابی می‌کند.
 
 ## Upstream
 
