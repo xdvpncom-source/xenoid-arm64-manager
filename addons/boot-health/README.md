@@ -16,7 +16,9 @@ does not enable the timer automatically.
 ## Install from a trusted checkout
 
 Use a supported ARM64 Linux host with systemd, Python 3.10 or later and the
-qualified CPU graphics pair. Keep the checkout for rollback. The program checks
+qualified [CPU pair v1](../rootfs-graphics/cpu-pair/README.md) or
+[CPU Vulkan v2](../rootfs-graphics/cpu-vulkan-v2/README.md). Keep the checkout
+for rollback. The program checks
 the installed Fleet, backend and convergence code against the tested revisions.
 It refuses a different revision. It expects the managed panel locks and the
 original data and graphics receipts.
@@ -36,6 +38,34 @@ same start as `needs-review`. Use Doctor for a full runtime assessment. The
 installer refuses unmanaged files and starts only the timer. The
 first scheduled check is about three minutes later.
 
+## Replace an earlier boot helper
+
+The installer owns the exact helper version it deployed. Keep trusted copies
+of both revisions, including each revision's `install.py`, `boot_health.py`
+and `boot_health.sha256`. Use a coordinated maintenance window and wait for
+the current worker to become idle. Keep a backup of the private state.
+Set `OLD` and `NEW` to the respective absolute `addons/boot-health` directories.
+Check the result of every step before continuing.
+
+```bash
+sudo -H /usr/bin/python3 -I -B "$OLD/install.py" --status
+sudo -H /usr/bin/python3 -I -B "$OLD/install.py" --rollback
+sudo -H /usr/bin/python3 -I -B "$NEW/install.py" --check
+sudo -H /usr/bin/python3 -I -B "$NEW/install.py" --install
+sudo -H /usr/bin/python3 -I -B "$NEW/install.py" --status
+sudo -H /usr/bin/python3 -I -B /opt/xenoid-boot-health/boot_health.py --check
+```
+
+Confirm the timer is active. The last command checks boot records only.
+For a failed installation, use the new installer's `--status` to confirm
+whether it owns an installation. If present, use the new installer's
+`--rollback` before reinstalling the previous helper. A version that only
+accepts CPU pair v1 requires all affected graphics selections to be back on
+v1 first. Use the old installer's `--install` and `--status` to verify return.
+If ownership checks fail, investigate the discrepancy before making changes.
+The timer replacement leaves the device graphics selection and private
+attempt records in place.
+
 ## How recovery works
 
 * A running, owned container must have a previous record for the same container
@@ -45,7 +75,10 @@ first scheduled check is about three minutes later.
   at most one recovery per host per tick, with one attempt per observed start.
   Active SDK workers, held locks and pending operations defer the repair.
 * With the panel and Fleet locks held, the helper checks Android boot, storage
-  bindings, the existing graphics receipt and Xenoid input. The Xenoid
+  bindings, the existing graphics receipt and Xenoid input. Each repair
+  snapshot rebuilds the exact 27-file manifest digest and checks the live
+  Vulkan and DRI libraries against the approved pair for that release.
+  Mixed versions and unknown selections block recovery. The Xenoid
   backend verifies the local management connection for this exact running
   instance. It restores a missing route using the existing lease and refuses
   a conflict. This happens before the preview and can leave the correct

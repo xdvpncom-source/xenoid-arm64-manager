@@ -1,0 +1,170 @@
+--- a/src/gallium/frontends/lavapipe/lvp_device.c
++++ b/src/gallium/frontends/lavapipe/lvp_device.c
+@@ -224,6 +224,7 @@
+    .EXT_host_image_copy                   = true,
+    .EXT_host_query_reset                  = true,
+    .EXT_image_2d_view_of_3d               = true,
++   .EXT_image_compression_control         = true,
+    .EXT_image_sliced_view_of_3d           = true,
+    .EXT_image_robustness                  = true,
+    .EXT_index_type_uint8                  = true,
+@@ -697,6 +698,9 @@
+ 
+       /* VK_EXT_vertex_input_dynamic_state */
+       .vertexInputDynamicState = true,
++
++      /* VK_EXT_image_compression_control */
++      .imageCompressionControl = true,
+ 
+       /* VK_EXT_image_sliced_view_of_3d */
+       .imageSlicedViewOf3D = true,
+--- a/src/gallium/frontends/lavapipe/lvp_private.h
++++ b/src/gallium/frontends/lavapipe/lvp_private.h
+@@ -753,6 +753,25 @@
+    }
+ }
+ 
++/* VK_EXT_image_compression_control. The format is the application format,
++ * independent of the texel block encoding (e.g. ASTC). Compression here
++ * refers only to the implementation's additional framebuffer compression.
++ */
++VkImageCompressionFixedRateFlagsEXT
++lvp_image_compression_rates(struct pipe_screen *screen,
++                            VkFormat format, VkImageTiling tiling,
++                            const VkImageCompressionControlEXT *control);
++
++static inline void
++lvp_write_compression_properties(VkImageCompressionPropertiesEXT *out,
++                                 VkImageCompressionFixedRateFlagsEXT rates)
++{
++   /* llvmpipe has no implicit lossless framebuffer compression. */
++   out->imageCompressionFlags = rates ? VK_IMAGE_COMPRESSION_FIXED_RATE_EXPLICIT_EXT
++                                      : VK_IMAGE_COMPRESSION_DISABLED_EXT;
++   out->imageCompressionFixedRateFlags = rates;
++}
++
+ void
+ lvp_sampler_init(struct lvp_device *device, struct lp_descriptor *desc, const VkSamplerCreateInfo *pCreateInfo, const struct vk_sampler *sampler);
+ 
+--- a/src/gallium/frontends/lavapipe/lvp_formats.c
++++ b/src/gallium/frontends/lavapipe/lvp_formats.c
+@@ -449,6 +449,43 @@
+    return VK_ERROR_FORMAT_NOT_SUPPORTED;
+ }
+ 
++VkImageCompressionFixedRateFlagsEXT
++lvp_image_compression_rates(struct pipe_screen *screen,
++                            VkFormat format, VkImageTiling tiling,
++                            const VkImageCompressionControlEXT *control)
++{
++   /* Default and disabled disallow fixed rates. CPU textures are stored
++    * uncompressed unless the underlying screen has a rate implementation.
++    * Linear, explicit modifier and multi-plane allocations keep their
++    * existing layout. Never assume a rate from the requested mask alone.
++    */
++   if (!control || tiling != VK_IMAGE_TILING_OPTIMAL ||
++       (control->flags != VK_IMAGE_COMPRESSION_FIXED_RATE_DEFAULT_EXT &&
++        control->flags != VK_IMAGE_COMPRESSION_FIXED_RATE_EXPLICIT_EXT) ||
++       !screen->query_compression_rates || vk_format_get_plane_count(format) != 1)
++      return VK_IMAGE_COMPRESSION_FIXED_RATE_NONE_EXT;
++
++   const enum pipe_format pf = lvp_vk_format_to_pipe_format(format);
++   if (pf == PIPE_FORMAT_NONE)
++      return VK_IMAGE_COMPRESSION_FIXED_RATE_NONE_EXT;
++
++   uint32_t values[PIPE_COMPRESSION_FIXED_RATE_DEFAULT] = {0};
++   int count = 0;
++   screen->query_compression_rates(screen, pf, ARRAY_SIZE(values), values, &count);
++   VkImageCompressionFixedRateFlagsEXT rates = 0;
++   for (int i = 0; i < count && i < (int)ARRAY_SIZE(values); i++) {
++      if (values[i] > PIPE_COMPRESSION_FIXED_RATE_NONE &&
++          values[i] < PIPE_COMPRESSION_FIXED_RATE_DEFAULT)
++         rates |= 1u << (values[i] - 1);
++   }
++   if (control->flags == VK_IMAGE_COMPRESSION_FIXED_RATE_EXPLICIT_EXT) {
++      if (!control->pFixedRateFlags || control->compressionControlPlaneCount != 1)
++         return VK_IMAGE_COMPRESSION_FIXED_RATE_NONE_EXT;
++      rates &= control->pFixedRateFlags[0];
++   }
++   return rates;
++}
++
+ VKAPI_ATTR VkResult VKAPI_CALL lvp_GetPhysicalDeviceImageFormatProperties2(
+         VkPhysicalDevice                            physicalDevice,
+         const VkPhysicalDeviceImageFormatInfo2     *base_info,
+@@ -484,6 +521,15 @@
+       case VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_IMAGE_FORMAT_PROPERTIES:
+          ycbcr_props = (void *) s;
+          break;
++      case VK_STRUCTURE_TYPE_IMAGE_COMPRESSION_PROPERTIES_EXT: {
++         const VkImageCompressionControlEXT *control =
++            vk_find_struct_const(base_info->pNext, IMAGE_COMPRESSION_CONTROL_EXT);
++         const VkImageCompressionFixedRateFlagsEXT rates =
++            lvp_image_compression_rates(physical_device->pscreen, base_info->format,
++                                        base_info->tiling, control);
++         lvp_write_compression_properties((void *)s, rates);
++         break;
++      }
+       case VK_STRUCTURE_TYPE_HOST_IMAGE_COPY_DEVICE_PERFORMANCE_QUERY_EXT:
+          hic = (void*)s;
+          hic->optimalDeviceAccess = VK_TRUE;
+--- a/src/gallium/frontends/lavapipe/lvp_image.c
++++ b/src/gallium/frontends/lavapipe/lvp_image.c
+@@ -62,6 +62,12 @@
+    modifier = DRM_FORMAT_MOD_LINEAR;
+ #endif
+ 
++   const VkImageCompressionControlEXT *control =
++      vk_find_struct_const(pCreateInfo->pNext, IMAGE_COMPRESSION_CONTROL_EXT);
++   const VkImageCompressionFixedRateFlagsEXT allowed =
++      lvp_image_compression_rates(device->pscreen, pCreateInfo->format,
++                                  pCreateInfo->tiling, control);
++
+    image->size = 0;
+    image->offset = 0;
+    image->alignment = 64;
+@@ -98,6 +104,10 @@
+          ycbcr_info->planes[p].denominator_scales[1] : 1;
+       memset(&template, 0, sizeof(template));
+ 
++      /* Select the lowest allowed rate. ffs(0) requests an ordinary,
++       * uncompressed allocation even for unsupported explicit requests.
++       */
++      template.compression_rate = ffs(allowed);
+       template.screen = device->pscreen;
+       switch (pCreateInfo->imageType) {
+       case VK_IMAGE_TYPE_1D:
+@@ -180,6 +190,16 @@
+       }
+       if (!image->planes[p].bo) {
+          result = vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
++         goto fail;
++      }
++
++      /* An allocator can fall back to uncompressed storage. It must not
++       * silently select a rate the application did not allow.
++       */
++      const unsigned actual = image->planes[p].bo->compression_rate;
++      if (actual && (actual == PIPE_COMPRESSION_FIXED_RATE_DEFAULT ||
++                     !(allowed & (1u << (actual - 1))))) {
++         result = vk_error(device, VK_ERROR_FORMAT_NOT_SUPPORTED);
+          goto fail;
+       }
+ 
+@@ -537,6 +557,16 @@
+     VkSubresourceLayout2KHR*       pLayout)
+ {
+    lvp_GetImageSubresourceLayout(_device, _image, &pSubresource->imageSubresource, &pLayout->subresourceLayout);
++   VkImageCompressionPropertiesEXT *compression =
++      vk_find_struct(pLayout->pNext, IMAGE_COMPRESSION_PROPERTIES_EXT);
++   if (compression) {
++      LVP_FROM_HANDLE(lvp_image, image, _image);
++      const uint8_t plane =
++         lvp_image_aspects_to_plane(image, pSubresource->imageSubresource.aspectMask);
++      const unsigned actual = image->planes[plane].bo->compression_rate;
++      lvp_write_compression_properties(compression, actual ? (1u << (actual - 1)) : 0);
++   }
++
+    VkSubresourceHostMemcpySizeEXT *size = vk_find_struct(pLayout, SUBRESOURCE_HOST_MEMCPY_SIZE_EXT);
+    if (size)
+       size->size = pLayout->subresourceLayout.size;

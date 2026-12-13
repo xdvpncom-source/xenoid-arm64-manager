@@ -1,0 +1,8 @@
+#version 450
+layout(local_size_x=8,local_size_y=8)in;
+layout(set=0,binding=0)uniform sampler2D defaultTexture;
+layout(set=0,binding=1)uniform sampler2D float16Texture;
+layout(set=0,binding=2)uniform sampler2D unorm8Texture;
+layout(set=0,binding=3,std430)buffer Result{vec4 values[];}result;
+layout(push_constant)uniform Parameters{ivec4 data;}pc;
+void main(){ivec2 id=ivec2(gl_GlobalInvocationID.xy);if(any(greaterThanEqual(id,pc.data.xy)))return;int mode=pc.data.z;int view=mode%3;vec4 value;if(mode<3){if(view==0)value=texelFetch(defaultTexture,id,0);else if(view==1)value=texelFetch(float16Texture,id,0);else value=texelFetch(unorm8Texture,id,0);}else{vec2 uv=(vec2(id)+vec2(.25,.75))/vec2(pc.data.xy);if(view==0)value=textureLod(defaultTexture,uv,0);else if(view==1)value=textureLod(float16Texture,uv,0);else value=textureLod(unorm8Texture,uv,0);}result.values[(pc.data.w*6+mode)*pc.data.x*pc.data.y+id.y*pc.data.x+id.x]=value;}

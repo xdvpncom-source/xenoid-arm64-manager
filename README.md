@@ -2,11 +2,21 @@
 
 The optional [boot health check](addons/boot-health/README.md) helps the panel recover an already-running instance after an external container restart. It leaves the existing installer and input service in place.
 
-The [CPU graphics installer](addons/rootfs-graphics/cpu-pair/README.md) selects
-the two updated Mesa libraries for new instances. It runs GLES and Vulkan
-in software using llvmpipe and Lavapipe. Programs can see a CPU Vulkan device.
-The [Mesa notes](docs/graphics/mesa-25.2.8/README.md) describe the ASTC,
-RGB9E5 and render pass feedback checks.
+The [CPU Vulkan installer](addons/rootfs-graphics/cpu-vulkan-v2/README.md)
+builds on the [first CPU release](addons/rootfs-graphics/cpu-pair/README.md).
+New instances use the updated Lavapipe library. It fixes linear image sizes
+and plane offsets and implements Vulkan image compression control without
+claiming fixed-rate compression. GLES stays on llvmpipe. Applications can
+see that Vulkan uses the CPU.
+
+Existing devices keep their recorded graphics version. The
+[cold migration guide](addons/rootfs-graphics/cpu-vulkan-migration/README.md)
+covers backups, Xenoid input ownership on older installations and how to
+return a device to its prior version. Use the
+[Android loader checks](addons/rootfs-graphics/cpu-vulkan-qa/README.md)
+to verify the candidate or the restored driver. The
+[Mesa notes](docs/graphics/mesa-25.2.8/README.md) describe ASTC, RGB9E5 and
+render pass feedback tests.
 
 After a cold boot, Android can lose the serial number or hostname that Xenoid saved for an instance. With the [v4 installer](addons/rootfs-graphics/functional-successor/README.md), the normal Xenoid `up` operation restores only missing values from that same instance and checks the result. It leaves conflicting values untouched.
 
@@ -486,6 +496,8 @@ sudo -H xenoid-fleet run 1 -- up
 ## بازیابی راه‌اندازی پس از شروع مستقیم کانتینر
 
 اگر اندروید روشن است و پنل هنوز اجرای جدید را تأیید نکرده، [راهنمای بررسی بوت](addons/boot-health/README.md) را بخوانید. افزونهٔ اختیاری روی میزبان نصب می‌شود و فقط نمونهٔ روشن، ثبت‌شده و آزاد را با دستور رسمی Xenoid بررسی و بازیابی می‌کند.
+
+[نصب‌کنندهٔ Vulkan](addons/rootfs-graphics/cpu-vulkan-v2/README.md) برای دستگاه‌های جدید محاسبهٔ اندازه و محل صفحه‌های تصویر را اصلاح می‌کند. رندر همچنان روی CPU انجام می‌شود. برای دستگاه‌های موجود، [راهنمای ارتقا و بازگشت سرد](addons/rootfs-graphics/cpu-vulkan-migration/README.md) و [آزمون‌های اندروید](addons/rootfs-graphics/cpu-vulkan-qa/README.md) را ببینید. پیش از بازگشت به نسخه‌های قدیمی‌تر، ابتدا همین پچ را برگردانید تا رسید اولیه و سوابق لمس Xenoid دوباره در جای خود باشند.
 
 ## Upstream
 

@@ -1,0 +1,43 @@
+--- a/src/gallium/frontends/lavapipe/lvp_image.c
++++ b/src/gallium/frontends/lavapipe/lvp_image.c
+@@ -205,6 +205,10 @@
+ 
+       image->planes[p].size = align64(image->planes[p].size, image->alignment);
+ 
++      /* Non-disjoint plane offsets are image-relative and queryable before
++       * binding. Separately bound planes start at their own base address.
++       */
++      image->planes[p].plane_offset = image->disjoint ? 0 : image->size;
+       image->size += image->planes[p].size;
+    }
+ 
+@@ -547,7 +551,17 @@
+       pLayout->arrayPitch = value;
+    }
+    pLayout->offset += plane->plane_offset;
+-   pLayout->size = plane->size;
++   if (image->vk.tiling == VK_IMAGE_TILING_LINEAR) {
++      /* llvmpipe's layer stride includes block rows and row padding.
++       * One subresource covers a single layer, or the full mip depth
++       * of a 3D image. Other layers and levels are separate subresources.
++       */
++      const uint32_t slices = plane->bo->target == PIPE_TEXTURE_3D ?
++         u_minify(plane->bo->depth0, pSubresource->mipLevel) : 1;
++      pLayout->size = value * slices;
++   } else {
++      pLayout->size = plane->size;
++   }
+ }
+ 
+ VKAPI_ATTR void VKAPI_CALL lvp_GetImageSubresourceLayout2KHR(
+--- a/src/gallium/frontends/lavapipe/lvp_device.c
++++ b/src/gallium/frontends/lavapipe/lvp_device.c
+@@ -2556,7 +2556,7 @@
+    }
+    plane->pmem = mem->pmem;
+    plane->memory_offset = memory_offset;
+-   plane->plane_offset = *plane_offset;
++   assert(plane->plane_offset == *plane_offset);
+    *plane_offset += plane->size;
+    return VK_SUCCESS;
+ }

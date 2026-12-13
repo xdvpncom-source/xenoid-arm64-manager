@@ -131,6 +131,24 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(self.calls, [])
         self.assertTrue(self.running)
 
+    def test_version_change_and_return_use_matching_installers(self):
+        current = MODULE.parent
+        self.assertTrue(self.call("install")["changed"])
+        with patch.object(installer, "SOURCE", current):
+            for action in ("install", "status", "rollback"):
+                with self.assertRaisesRegex(RuntimeError, "modified"):
+                    self.call(action)
+        self.assertTrue(self.call("rollback")["changed"])
+        with patch.object(installer, "SOURCE", current):
+            self.assertFalse(self.call("check")["installed"])
+            self.assertTrue(self.call("install")["changed"])
+            self.assertEqual(self.call("status")["timer"], "active")
+            self.assertEqual(self.script.read_bytes(), (current / self.script.name).read_bytes())
+            self.assertTrue(self.call("rollback")["changed"])
+        self.assertTrue(self.call("install")["changed"])
+        self.assertEqual(self.script.read_bytes(), self.code)
+        self.assertEqual(self.backup.read_bytes(), b"keep")
+
     def test_refuse_busy_or_racing_worker(self):
         self.call("install")
         self.working = True

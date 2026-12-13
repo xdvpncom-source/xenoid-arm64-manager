@@ -24,7 +24,15 @@ STATE = Path("/var/lib/xenoid-boot-health")
 HOME = Path("/root/.xenoid")
 PANEL = Path("/var/lib/xenoid-panel-scripts")
 GRAPHICS = Path("/var/lib/xenoid-fleet/qa-graphics")
-PATCH = "f2f5633126dd64d6506477bab006997e6cdffeb9c9d83fdbc48cb401718f823c"
+VULKAN = "vendor/lib64/hw/vulkan.lvp.so"
+DRI = "vendor/lib64/libgallium_dri.so"
+DRI_SHA = "0691564be7dc6eba340602873fd26b2f9e3f1c51d33adf69196342d05f090941"
+CPU_VULKAN = {
+    "f2f5633126dd64d6506477bab006997e6cdffeb9c9d83fdbc48cb401718f823c":
+        "4c667e629bb012329504405621244b92ec13e9b74deef24535e677a5aca811ec",
+    "931d437ff622ccc7bf3a44bc2d1f4c7023202f4dd2c426583e2e5d4b07b2608d":
+        "ea7915f5acc2feb7e9f3d2f01b0b13ece93fdb40cf234b2f4d14c34d7e83afe5",
+}
 PINS = {
     FLEET / "xenoid-fleet": "aa60d00c5eb1a076da171bd84abb917afb2e8f7ae44db27b0c7d6b66f321142a",
     PROJECT / "src/xenoid/backend.py": "3f9947a6626a2e84a8f4638776c851c3dce5763fcfa3a629f8234edf1ee53483",
@@ -174,6 +182,31 @@ def check_idle(slot, binding):
                 "--property=ActiveState", "--value") == b"inactive", "worker-busy")
 
 
+def approved_graphics(patch, image):
+    """Bind the receipt to one exact published CPU manifest and image."""
+    require(isinstance(patch, dict) and isinstance(image, str) and image
+            and patch.get("baseImageId") == image, "unqualified-selection")
+    key, rows = patch.get("patchId"), patch.get("files")
+    require(isinstance(key, str) and key in CPU_VULKAN and isinstance(rows, list)
+            and len(rows) == 27 and all(isinstance(r, dict) for r in rows), "unqualified-selection")
+    # These two releases both use an empty baseImageIds list. Xenoid's
+    # canonical manifest includes a trailing newline and excludes its own id.
+    manifest = dict(schema="dev.xenoid.rootfs-graphics-patch/v1", baseImageIds=[], files=rows)
+    raw = json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
+    require(digest((raw + "\n").encode("ascii")) == key, "unqualified-selection")
+    drivers = {VULKAN: CPU_VULKAN[key], DRI: DRI_SHA}
+    require({r["path"]: r["sha256"] for r in rows if r["path"] in drivers} == drivers,
+            "unqualified-selection")
+    return drivers
+
+
+def verify_drivers(cid, drivers):
+    paths = ["/" + name for name in drivers]
+    lines = run("docker", "exec", "--user", "0:0", cid, "sha256sum", *paths).splitlines()
+    expected = [[sha.encode(), path.encode()] for sha, path in zip(drivers.values(), paths)]
+    require([line.split() for line in lines] == expected, "graphics-readback-failed")
+
+
 def snapshot(slot, binding, expected):
     check_idle(slot, binding)
     state, info = observe(slot, binding)
@@ -182,9 +215,7 @@ def snapshot(slot, binding, expected):
     root = HOME / "instances" / iid
     storage = read(root / "storage.json")
     receipt = root / "graphics-patch/graphics-patch.json"
-    patch = read(receipt)
-    require(info["Image"] == patch["baseImageId"] and patch["patchId"] == PATCH
-            and len(patch["files"]) == 27, "unqualified-selection")
+    drivers = approved_graphics(read(receipt), info["Image"])
     mount, = [v for v in info["Mounts"] if v["Destination"] == "/data"]
     require(mount["Name"] == storage["volumeName"] == lease["volume_name"], "volume-mismatch")
     data = Path(mount["Source"]) / Path(storage["dataImage"]).name
@@ -192,6 +223,7 @@ def snapshot(slot, binding, expected):
     require(stat.S_ISREG(st.st_mode), "storage-type")
     cid = info["Id"]
     require(run("docker", "exec", cid, "getprop", "sys.boot_completed") == b"1", "android-starting")
+    verify_drivers(cid, drivers)
     touch = json.loads(run("docker", "exec", "--user", "0:0", cid, "/system/bin/xenoid-input", "status"))
     require(all(touch.get(key) is True for key in ("ok", "driverLayer", "directTouch", "persistentDevice")),
             "input-not-ready")
