@@ -1,0 +1,19 @@
+{
+  "platform": "Android 13 ARM64",
+  "origin": "Xenoid CPU Vulkan v2 + Mesa 25.2.8",
+  "originalSha256": "ea7915f5acc2feb7e9f3d2f01b0b13ece93fdb40cf234b2f4d14c34d7e83afe5",
+  "candidateSha256": "dba72650e7a9b0f6e5b1ae5a1f1f0d8a2094b9a1d56624d3d325297e0456a596",
+  "patchBytes": 93201,
+  "baseFiles": {
+    "src/gallium/frontends/lavapipe/lvp_private.h": "c8563e7c49a7ed23bcd1a76eb690ad0939cf4849194262c7851d417d37423d61",
+    "src/gallium/frontends/lavapipe/lvp_device.c": "9d663d10d3323f10f767c73d4a5523ebfbb576747aeb99509fe25390fb40367e",
+    "src/gallium/frontends/lavapipe/lvp_execute.c": "5a2dcc4a76d34351fca37e017883bfd699c790286e7c468f091fc6e65ce8c0f9",
+    "src/gallium/frontends/lavapipe/lvp_image.c": "55bb5b5e938c91d52de7eed2197d246154fecffc16ea5afb18850388d84200df"
+  },
+  "patchedFiles": {
+    "src/gallium/frontends/lavapipe/lvp_private.h": "8e933c8587960cdd16594b9ba0055c32edd994c2fda03497b9a5cc247c147d1a",
+    "src/gallium/frontends/lavapipe/lvp_device.c": "8b18ecfae164ce67deaa4b0dd0624ae1631765dec6086a08473b5887ce2713ac",
+    "src/gallium/frontends/lavapipe/lvp_execute.c": "96e41e89dca6adcd58cae6b7f24c0d91fd5ff2a8db82614983debea0516929bc",
+    "src/gallium/frontends/lavapipe/lvp_image.c": "019a57d8a325cc5b605d3190a349a9224bcde066156572de99d4ed0075791346"
+  }
+}

@@ -1,0 +1,153 @@
+--- a/src/gallium/frontends/lavapipe/lvp_private.h
++++ b/src/gallium/frontends/lavapipe/lvp_private.h
+@@ -775,6 +775,12 @@
+ void
+ lvp_sampler_init(struct lvp_device *device, struct lp_descriptor *desc, const VkSamplerCreateInfo *pCreateInfo, const struct vk_sampler *sampler);
+ 
++VkResult
++lvp_copy_image_ds(struct pipe_context *ctx,
++                  struct pipe_resource *src, struct pipe_resource *dst,
++                  const struct pipe_box *src_box, unsigned dstz,
++                  const VkImageCopy2 *region, unsigned map_flags);
++
+ static inline uint8_t
+ lvp_image_aspects_to_plane(ASSERTED const struct lvp_image *image,
+                            VkImageAspectFlags aspectMask)
+--- a/src/gallium/frontends/lavapipe/lvp_image.c
++++ b/src/gallium/frontends/lavapipe/lvp_image.c
+@@ -985,13 +985,14 @@
+ }
+ 
+ /* A resource_copy_region copies the whole packed texel. Preserve the
+- * destination's other aspect on a single-aspect host image copy.
++ * destination's other aspect on a single-aspect image copy. Only a
++ * host copy may opt out of Gallium synchronization.
+  */
+-static VkResult
+-lvp_host_copy_image_ds(struct pipe_context *ctx,
+-                       struct pipe_resource *src, struct pipe_resource *dst,
+-                       const struct pipe_box *src_box, unsigned dstz,
+-                       const VkImageCopy2 *region)
++VkResult
++lvp_copy_image_ds(struct pipe_context *ctx,
++                  struct pipe_resource *src, struct pipe_resource *dst,
++                  const struct pipe_box *src_box, unsigned dstz,
++                  const VkImageCopy2 *region, unsigned map_flags)
+ {
+    const bool z24 = src->format == PIPE_FORMAT_Z24_UNORM_S8_UINT;
+    const bool stencil =
+@@ -999,7 +1000,6 @@
+    const size_t pixel = z24 ? 4 : 8;
+    const unsigned offset = stencil ? (z24 ? 3 : 4) : 0;
+    const unsigned bytes = stencil ? 1 : (z24 ? 3 : 4);
+-   const unsigned flags = PIPE_MAP_UNSYNCHRONIZED | PIPE_MAP_THREAD_SAFE;
+    struct pipe_box dst_box = *src_box;
+    dst_box.x = region->dstOffset.x;
+    dst_box.y = region->dstOffset.y;
+@@ -1007,11 +1007,11 @@
+ 
+    struct pipe_transfer *st, *dt;
+    const uint8_t *in = ctx->texture_map(ctx, src, region->srcSubresource.mipLevel,
+-                                        flags | PIPE_MAP_READ, src_box, &st);
++                                        map_flags | PIPE_MAP_READ, src_box, &st);
+    if (!in)
+       return VK_ERROR_MEMORY_MAP_FAILED;
+    uint8_t *out = ctx->texture_map(ctx, dst, region->dstSubresource.mipLevel,
+-                                   flags | PIPE_MAP_READ_WRITE, &dst_box, &dt);
++                                   map_flags | PIPE_MAP_READ_WRITE, &dst_box, &dt);
+    if (!out) {
+       pipe_texture_unmap(ctx, st);
+       return VK_ERROR_MEMORY_MAP_FAILED;
+@@ -1068,9 +1068,10 @@
+       if (src_aspects == dst_aspects && src->format == dst->format &&
+           src->nr_samples <= 1 && dst->nr_samples <= 1 &&
+           lvp_host_separate_ds(src, src_aspects, pCopyImageToImageInfo->flags)) {
+-         VkResult result = lvp_host_copy_image_ds(device->queue.ctx, src, dst,
+-                                                  &src_box, dstz,
+-                                                  &pCopyImageToImageInfo->pRegions[i]);
++         VkResult result =
++            lvp_copy_image_ds(device->queue.ctx, src, dst, &src_box, dstz,
++                              &pCopyImageToImageInfo->pRegions[i],
++                              PIPE_MAP_UNSYNCHRONIZED | PIPE_MAP_THREAD_SAFE);
+          if (result != VK_SUCCESS)
+             return result;
+          continue;
+--- a/src/gallium/frontends/lavapipe/lvp_execute.c
++++ b/src/gallium/frontends/lavapipe/lvp_execute.c
+@@ -88,6 +88,7 @@
+ };
+ 
+ struct rendering_state {
++   VkResult result;
+    struct pipe_context *pctx;
+    struct lvp_device *device;
+    struct u_upload_mgr *uploader;
+@@ -2414,6 +2415,24 @@
+                       region->dstSubresource.baseArrayLayer;
+       enum pipe_format src_format = src_image->planes[src_plane].bo->format,
+                        dst_format = dst_image->planes[dst_plane].bo->format;
++      if (src_format == dst_format && src_aspects == dst_aspects &&
++          (src_aspects == VK_IMAGE_ASPECT_DEPTH_BIT ||
++           src_aspects == VK_IMAGE_ASPECT_STENCIL_BIT) &&
++          (src_format == PIPE_FORMAT_Z24_UNORM_S8_UINT ||
++           src_format == PIPE_FORMAT_Z32_FLOAT_S8X24_UINT) &&
++          src_image->planes[src_plane].bo->nr_samples <= 1 &&
++          dst_image->planes[dst_plane].bo->nr_samples <= 1 &&
++          src_image->vk.image_type == dst_image->vk.image_type) {
++         /* Normal synchronized maps serialize against pending rendering. */
++         state->result = lvp_copy_image_ds(state->pctx,
++                                          src_image->planes[src_plane].bo,
++                                          dst_image->planes[dst_plane].bo,
++                                          &src_box, dstz, region, 0);
++         if (state->result != VK_SUCCESS)
++            return;
++         continue;
++      }
++
+       /* special-casing for maintenance8 zs<->color copies */
+       if (util_format_is_depth_or_stencil(src_format) !=
+           util_format_is_depth_or_stencil(dst_format) &&
+@@ -4955,6 +4974,9 @@
+    bool did_flush = false;
+ 
+    LIST_FOR_EACH_ENTRY(cmd, cmds, cmd_link) {
++      if (unlikely(state->result != VK_SUCCESS))
++         return;
++
+       if (cmd->type >= VK_CMD_TYPE_COUNT) {
+          uint32_t type = cmd->type;
+          if (type == LVP_CMD_WRITE_BUFFER_CP) {
+@@ -5435,7 +5457,7 @@
+    for (unsigned i = 0; i < ARRAY_SIZE(state->desc_buffers); i++)
+       pipe_resource_reference(&state->desc_buffers[i], NULL);
+ 
+-   return VK_SUCCESS;
++   return state->result;
+ }
+ 
+ size_t
+--- a/src/gallium/frontends/lavapipe/lvp_device.c
++++ b/src/gallium/frontends/lavapipe/lvp_device.c
+@@ -1845,13 +1845,21 @@
+       struct lvp_cmd_buffer *cmd_buffer =
+          container_of(submit->command_buffers[i], struct lvp_cmd_buffer, vk);
+ 
+-      lvp_execute_cmds(queue->device, queue, cmd_buffer);
++      result = lvp_execute_cmds(queue->device, queue, cmd_buffer);
++      if (unlikely(result != VK_SUCCESS))
++         break;
+    }
+ 
+    simple_mtx_unlock(&queue->lock);
+ 
+    if (submit->command_buffer_count > 0)
+       queue->ctx->flush(queue->ctx, &queue->last_fence, 0);
++
++   if (unlikely(result != VK_SUCCESS)) {
++      /* A partially executed submission cannot be retried or signalled. */
++      destroy_pipelines(queue);
++      return vk_queue_set_lost(vk_queue, "Command execution failed (%d)", result);
++   }
+ 
+    for (uint32_t i = 0; i < submit->signal_count; i++) {
+       struct lvp_pipe_sync *sync =

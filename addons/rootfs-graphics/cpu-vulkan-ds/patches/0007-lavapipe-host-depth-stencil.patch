@@ -1,0 +1,103 @@
+--- a/src/gallium/frontends/lavapipe/lvp_image.c
++++ b/src/gallium/frontends/lavapipe/lvp_image.c
+@@ -808,6 +808,64 @@
+    simple_mtx_unlock(&device->queue.lock);
+ 
+    vk_buffer_view_destroy(&device->vk, pAllocator, &view->vk);
++}
++
++/*
++ * Ordinary host copies use the separate aspect formats from the Vulkan
++ * Depth/Stencil Aspect Copy table. The image itself is interleaved.
++ * Use byte accesses so host addresses need no extra alignment. Do not copy
++ * the X byte of X8_D24 into the stencil channel or vice versa.
++ */
++static bool
++lvp_host_separate_ds(const struct pipe_resource *res,
++                     VkImageAspectFlags aspect, VkHostImageCopyFlagsEXT flags)
++{
++   return !(flags & VK_HOST_IMAGE_COPY_MEMCPY_EXT) &&
++          (aspect == VK_IMAGE_ASPECT_DEPTH_BIT ||
++           aspect == VK_IMAGE_ASPECT_STENCIL_BIT) &&
++          (res->format == PIPE_FORMAT_Z24_UNORM_S8_UINT ||
++           res->format == PIPE_FORMAT_Z32_FLOAT_S8X24_UINT);
++}
++
++static VkResult
++lvp_host_copy_ds(struct pipe_context *ctx, struct pipe_resource *res,
++                 const struct pipe_box *box, unsigned level,
++                 VkImageAspectFlags aspect, uint32_t row_length,
++                 uint32_t image_height, const uint8_t *input, uint8_t *output)
++{
++   const bool z24 = res->format == PIPE_FORMAT_Z24_UNORM_S8_UINT;
++   const bool stencil = aspect == VK_IMAGE_ASPECT_STENCIL_BIT;
++   const size_t host_pixel = stencil ? 1 : 4;
++   const size_t host_row = host_pixel * (row_length ? row_length : (uint32_t)box->width);
++   const size_t host_layer = host_row * (image_height ? image_height : (uint32_t)box->height);
++   const unsigned image_pixel = z24 ? 4 : 8;
++   const unsigned bytes = stencil ? 1 : (z24 ? 3 : 4);
++   const unsigned host_offset = !UTIL_ARCH_LITTLE_ENDIAN && z24 && !stencil ? 1 : 0;
++   const unsigned image_offset = stencil ? (z24 ? 3 : 4) : 0;
++
++   struct pipe_transfer *transfer;
++   unsigned usage = (input ? PIPE_MAP_READ_WRITE : PIPE_MAP_READ) |
++                    PIPE_MAP_UNSYNCHRONIZED | PIPE_MAP_THREAD_SAFE;
++   uint8_t *map = ctx->texture_map(ctx, res, level, usage, box, &transfer);
++   if (!map)
++      return VK_ERROR_MEMORY_MAP_FAILED;
++
++   for (int z = 0; z < box->depth; ++z) {
++      for (int y = 0; y < box->height; ++y) {
++         uint8_t *image = map + z * (size_t)transfer->layer_stride +
++                          y * (size_t)transfer->stride + image_offset;
++         size_t host = z * host_layer + y * host_row + host_offset;
++         for (int x = 0; x < box->width; ++x) {
++            if (input)
++               memcpy(image + x * image_pixel, input + host, bytes);
++            else
++               memcpy(output + host, image + x * image_pixel, bytes);
++            host += host_pixel;
++         }
++      }
++   }
++   pipe_texture_unmap(ctx, transfer);
++   return VK_SUCCESS;
+ }
+ 
+ VKAPI_ATTR VkResult VKAPI_CALL
+@@ -844,6 +902,17 @@
+          break;
+       }
+ 
++      struct pipe_resource *res = image->planes[plane].bo;
++      if (lvp_host_separate_ds(res, aspects, pCopyMemoryToImageInfo->flags)) {
++         VkResult result = lvp_host_copy_ds(device->queue.ctx, res, &box,
++                                            copy->imageSubresource.mipLevel, aspects,
++                                            copy->memoryRowLength, copy->memoryImageHeight,
++                                            copy->pHostPointer, NULL);
++         if (result != VK_SUCCESS)
++            return result;
++         continue;
++      }
++
+       unsigned stride = util_format_get_stride(image->planes[plane].bo->format, copy->memoryRowLength ? copy->memoryRowLength : box.width);
+       unsigned layer_stride = util_format_get_2d_size(image->planes[plane].bo->format, stride, copy->memoryImageHeight ? copy->memoryImageHeight : box.height);
+       device->queue.ctx->texture_subdata(device->queue.ctx, image->planes[plane].bo, copy->imageSubresource.mipLevel, 0,
+@@ -888,6 +957,17 @@
+       default:
+          break;
+       }
++      struct pipe_resource *res = image->planes[plane].bo;
++      if (lvp_host_separate_ds(res, aspects, pCopyImageToMemoryInfo->flags)) {
++         VkResult result = lvp_host_copy_ds(device->queue.ctx, res, &box,
++                                            copy->imageSubresource.mipLevel, aspects,
++                                            copy->memoryRowLength, copy->memoryImageHeight,
++                                            NULL, copy->pHostPointer);
++         if (result != VK_SUCCESS)
++            return result;
++         continue;
++      }
++
+       struct pipe_transfer *xfer;
+       uint8_t *data = device->queue.ctx->texture_map(device->queue.ctx, image->planes[plane].bo, copy->imageSubresource.mipLevel,
+                                                      PIPE_MAP_READ | PIPE_MAP_UNSYNCHRONIZED | PIPE_MAP_THREAD_SAFE, &box, &xfer);

@@ -25,11 +25,14 @@ public, vk = builder.public, builder.vk
 test = fixture.test
 cpu = test.cpu
 entry = (module / 'entry.sh').read_bytes()
-root_entry = test.ROOT / 'install.sh'
+# The DS successor is tested separately against this exact historical v2 dispatch.
+root_entry = test.ROOT / 'tests/fixtures/cpu-vulkan-v2-install.sh'
 
 
 class Public(unittest.TestCase):
     def test_exact_package_against_reviewed_sources_and_root(self):
+        self.assertEqual(vk.sha(root_entry.read_bytes()),
+                         '888544ca8012ebf9927028f7a76f79fd94f8bab2940e6fddd7ea863229649483')
         self.assertEqual(builder.verify_entry(entry), entry)
         self.assertIn(vk.sha(entry).encode(), root_entry.read_bytes())
         self.assertIn(public.SOURCE.encode(), entry)

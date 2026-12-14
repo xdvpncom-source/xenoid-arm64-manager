@@ -24,22 +24,24 @@ fi
 # Complete source128 before the unchanged base's automatic-create tail.
 if [[ ${1:-} == --help ]]; then
  cat <<'HELP'
-Normal install: pinned v0.1.54 base, qualified v4 source128 and CPU Vulkan v2 for new devices, then official create.
+Normal install: pinned v0.1.54 base, qualified v4 source128 and CPU Vulkan DS for new devices, then official create.
 Options: --install-only, --accept-android-licenses, --check, --recover-owned, --rollback-successor, --rollback-cpu-default, --recover-cpu-default.
 Vulkan v2: --status-vulkan-default, --stage-vulkan-default, --select-vulkan-default, --recover-vulkan-default, --rollback-vulkan-default.
-Optional with explicit pointer operations: --include-stopped-inheritors.
+Vulkan DS: --status-ds-default, --stage-ds-default, --select-ds-default, --recover-ds-default, --rollback-ds-default.
+Use --include-stopped-inheritors only with an explicit default operation or --install-only.
+Eligible stopped leases follow the selected or restored default without starting.
 Central controller: --controller [--check|--rollback|--recover-owned].
 HELP
  exit 0
 fi
-entry_relative=addons/rootfs-graphics/cpu-vulkan-v2/entry.sh
-entry_sha='8005f04f4e2058ce54485546cce4681106f8cb86af1f5d0d176b28e495d14762'
+entry_relative=addons/rootfs-graphics/cpu-vulkan-ds/entry.sh
+entry_sha='bc43a1fbe6142c2997f0a1c766a7215bd6332b5e6a080f209c9ba1c7fa95e916'
 entry_root=
 if [[ -n ${BASH_SOURCE[0]:-} && -f ${BASH_SOURCE[0]:-} ]]; then
  entry_root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 fi
-if [[ -n $entry_root && -f "$entry_root/xenoid-cpu-vulkan-v2-install.sh" ]]; then
- entry_relative=xenoid-cpu-vulkan-v2-install.sh
+if [[ -n $entry_root && -f "$entry_root/xenoid-cpu-vulkan-ds-install.sh" ]]; then
+ entry_relative=xenoid-cpu-vulkan-ds-install.sh
 fi
 if [[ -n $entry_root && -f "$entry_root/$entry_relative" && ! -L "$entry_root/$entry_relative" ]]; then
  printf '%s  %s\n' "$entry_sha" "$entry_root/$entry_relative" | sha256sum --check --status
@@ -47,7 +49,7 @@ if [[ -n $entry_root && -f "$entry_root/$entry_relative" && ! -L "$entry_root/$e
 fi
 entry_stage=$(mktemp -d /tmp/xenoid-functional-entry.XXXXXXXX)
 trap 'rm -rf -- "$entry_stage"' EXIT
-curl -q --proto '=https' --proto-redir '=https' --max-filesize 524288 --tlsv1.2 -fsSL --retry 3 'https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/rootfs-graphics-cpu-vulkan-v2/xenoid-cpu-vulkan-v2-install.sh' -o "$entry_stage/install.sh"
+curl -q --proto '=https' --proto-redir '=https' --max-filesize 524288 --tlsv1.2 -fsSL --retry 3 'https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/rootfs-graphics-cpu-vulkan-ds/xenoid-cpu-vulkan-ds-install.sh' -o "$entry_stage/install.sh"
 printf '%s  %s\n' "$entry_sha" "$entry_stage/install.sh" | sha256sum --check --status
 bash "$entry_stage/install.sh" "$@"
 exit $?

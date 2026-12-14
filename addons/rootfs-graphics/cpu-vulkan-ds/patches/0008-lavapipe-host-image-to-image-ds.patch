@@ -1,0 +1,77 @@
+--- a/src/gallium/frontends/lavapipe/lvp_image.c
++++ b/src/gallium/frontends/lavapipe/lvp_image.c
+@@ -984,6 +984,54 @@
+    return VK_SUCCESS;
+ }
+ 
++/* A resource_copy_region copies the whole packed texel. Preserve the
++ * destination's other aspect on a single-aspect host image copy.
++ */
++static VkResult
++lvp_host_copy_image_ds(struct pipe_context *ctx,
++                       struct pipe_resource *src, struct pipe_resource *dst,
++                       const struct pipe_box *src_box, unsigned dstz,
++                       const VkImageCopy2 *region)
++{
++   const bool z24 = src->format == PIPE_FORMAT_Z24_UNORM_S8_UINT;
++   const bool stencil =
++      region->srcSubresource.aspectMask == VK_IMAGE_ASPECT_STENCIL_BIT;
++   const size_t pixel = z24 ? 4 : 8;
++   const unsigned offset = stencil ? (z24 ? 3 : 4) : 0;
++   const unsigned bytes = stencil ? 1 : (z24 ? 3 : 4);
++   const unsigned flags = PIPE_MAP_UNSYNCHRONIZED | PIPE_MAP_THREAD_SAFE;
++   struct pipe_box dst_box = *src_box;
++   dst_box.x = region->dstOffset.x;
++   dst_box.y = region->dstOffset.y;
++   dst_box.z = dstz;
++
++   struct pipe_transfer *st, *dt;
++   const uint8_t *in = ctx->texture_map(ctx, src, region->srcSubresource.mipLevel,
++                                        flags | PIPE_MAP_READ, src_box, &st);
++   if (!in)
++      return VK_ERROR_MEMORY_MAP_FAILED;
++   uint8_t *out = ctx->texture_map(ctx, dst, region->dstSubresource.mipLevel,
++                                   flags | PIPE_MAP_READ_WRITE, &dst_box, &dt);
++   if (!out) {
++      pipe_texture_unmap(ctx, st);
++      return VK_ERROR_MEMORY_MAP_FAILED;
++   }
++
++   for (int z = 0; z < src_box->depth; ++z) {
++      for (int y = 0; y < src_box->height; ++y) {
++         const uint8_t *s = in + (size_t)z * st->layer_stride +
++                            (size_t)y * st->stride + offset;
++         uint8_t *d = out + (size_t)z * dt->layer_stride +
++                      (size_t)y * dt->stride + offset;
++         for (int x = 0; x < src_box->width; ++x)
++            memcpy(d + x * pixel, s + x * pixel, bytes);
++      }
++   }
++   pipe_texture_unmap(ctx, dt);
++   pipe_texture_unmap(ctx, st);
++   return VK_SUCCESS;
++}
++
+ VKAPI_ATTR VkResult VKAPI_CALL
+ lvp_CopyImageToImageEXT(VkDevice _device, const VkCopyImageToImageInfoEXT *pCopyImageToImageInfo)
+ {
+@@ -1015,6 +1063,19 @@
+       unsigned dstz = dst_image->planes[dst_plane].bo->target == PIPE_TEXTURE_3D ?
+                       pCopyImageToImageInfo->pRegions[i].dstOffset.z :
+                       pCopyImageToImageInfo->pRegions[i].dstSubresource.baseArrayLayer;
++      struct pipe_resource *src = src_image->planes[src_plane].bo;
++      struct pipe_resource *dst = dst_image->planes[dst_plane].bo;
++      if (src_aspects == dst_aspects && src->format == dst->format &&
++          src->nr_samples <= 1 && dst->nr_samples <= 1 &&
++          lvp_host_separate_ds(src, src_aspects, pCopyImageToImageInfo->flags)) {
++         VkResult result = lvp_host_copy_image_ds(device->queue.ctx, src, dst,
++                                                  &src_box, dstz,
++                                                  &pCopyImageToImageInfo->pRegions[i]);
++         if (result != VK_SUCCESS)
++            return result;
++         continue;
++      }
++
+       device->queue.ctx->resource_copy_region(device->queue.ctx, dst_image->planes[dst_plane].bo,
+                                               pCopyImageToImageInfo->pRegions[i].dstSubresource.mipLevel,
+                                               pCopyImageToImageInfo->pRegions[i].dstOffset.x,

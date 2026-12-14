@@ -64,9 +64,19 @@ def checked_host_entry(v4):
  vk=folder.parent/'cpu-vulkan-v2'
  if not (vk/'entry.sh').is_file():return v1
  release=load('_cpu_vulkan_public_dispatch',vk/'public_release.py')
- return release.entrypoint(v1,(vk/'entry.sh').read_bytes())
+ previous=(vk/'entry.sh').read_bytes()
+ v2=release.entrypoint(v1,previous)
+ ds=folder.parent/'cpu-vulkan-ds'
+ if not (ds/'entry.sh').is_file():return v2
+ builder=load('_cpu_vulkan_ds_dispatch',ds/'build.py')
+ entry=(ds/'entry.sh').read_bytes()
+ root,expected=builder.build(v2,previous,builder.unpack(entry))
+ if expected!=entry:raise ValueError('ds_entry_pin')
+ return root
 
 def entry_url(successor,controller=False):
+ if successor and not controller and (D.parent/'cpu-vulkan-ds/entry.sh').is_file():
+  return 'https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/rootfs-graphics-cpu-vulkan-ds/xenoid-cpu-vulkan-ds-install.sh'
  if successor and not controller and (D.parent/'cpu-vulkan-v2/entry.sh').is_file():
   return 'https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/rootfs-graphics-cpu-vulkan-v2/xenoid-cpu-vulkan-v2-install.sh'
  if successor and not controller and (D.parent/'cpu-pair/cpu-pair-release.json').is_file():
