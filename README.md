@@ -1,5 +1,10 @@
 # Xenoid ARM64 Fleet
 
+For managed creation on a DS host, the [panel preflight](addons/panel-bootstrap/README.md)
+verifies the matching 128-file source package, the selected graphics default,
+the model report and the boot timer. The v4 controller reader remains a
+separate prerequisite. The standalone host installer keeps both helpers optional.
+
 The optional [boot health check](addons/boot-health/README.md) helps the panel recover an already-running instance after an external container restart. It leaves the existing installer and input service in place.
 
 The [CPU Vulkan DS installer](addons/rootfs-graphics/cpu-vulkan-ds/README.md)
