@@ -175,6 +175,48 @@ def semantic_close_label(control):
     return False
 
 
+def conflicting_ad_label(control):
+    """Reject the entire choice when even one label describes another action."""
+    for field in ("text", "content_desc"):
+        value = control.get(field, "")
+        if value is None:
+            continue
+        if not isinstance(value, str):
+            return True
+        label = normalized(value)
+        if not label or label in CLOSE_SYMBOLS or label in CLOSE_WORDS:
+            continue
+        if semantic_close_label({"text": label}):
+            continue
+        if re.fullmatch(r"(?:close|skip|dismiss)(?: ad)?\s*(?:in|after)?\s*\(?0\)?\s*(?:s|sec|seconds?)?", label):
+            continue
+        return True
+    return False
+
+
+def unsafe_dismissal(window, selected):
+    """Veto contradictory hit targets at selection and again before input."""
+    if not selected or not bounds(selected) or conflicting_ad_label(selected):
+        return True
+    x, y = center(bounds(selected))
+    for other in window.get("controls", ()):
+        box = bounds(other)
+        if not box or not (box[0] <= x < box[2] and box[1] <= y < box[3]):
+            continue
+        # A non-actionable screen title such as "Advertisement" describes
+        # the container. A nested CTA or clickable overlay still blocks input.
+        left, top, right, bottom = bounds(selected)
+        if (other.get("clickable") is False and not other.get("text")
+                and other.get("class_name") == "android.widget.FrameLayout"
+                and box[0] <= left and box[1] <= top and box[2] >= right and box[3] >= bottom
+                and box != bounds(selected) and not close_rejected(other, ad=True)
+                and close_tokens(other.get("content_desc", "")) & {"advertisement", "تبلیغ"}):
+            continue
+        if conflicting_ad_label(other):
+            return True
+    return False
+
+
 def bounds(control):
     box = control.get("bounds")
     if (isinstance(box, (tuple, list)) and len(box) == 4
@@ -646,7 +688,7 @@ class Cycle:
     def ad_close_control(self, window):
         selected = self.close_control(window, AD_CLOSE_SELECTORS,
                                       geometric=GEOMETRIC_AD_CLOSE and is_ad(window))
-        if selected is None:
+        if unsafe_dismissal(window, selected):
             return None
         key = self.ad_target_key(window, selected)
         attempt = self.ad_attempt_key(window, selected)
@@ -655,6 +697,8 @@ class Cycle:
         return selected
 
     def close_ad_control(self, window, selected):
+        if unsafe_dismissal(window, selected):
+            return False
         key = self.ad_target_key(window, selected)
         self.tap(selected, "close advertisement/popup")
         attempt = self.ad_attempt_key(window, selected)

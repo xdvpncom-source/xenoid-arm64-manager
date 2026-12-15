@@ -300,10 +300,15 @@ the panel's saved version governs execution on existing and newly assigned
 devices, so changing ad selectors or timing does not require a Fleet upgrade.
 
 `qa/vpn-cycle.py` is the release-time reference protected by the installer
-manifest. The current panel workflow is also mirrored in
-[`examples/current-vpn-cycle.py`](examples/current-vpn-cycle.py) and exported as
-the [`vpn-cycle-v19.py` release asset](https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/v0.1.31/vpn-cycle-v19.py)
-with a [SHA-256 sidecar](https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/v0.1.31/vpn-cycle-v19.py.sha256).
+manifest. The [editable example](examples/current-vpn-cycle.py) and the
+[review patch for the pinned reference](examples/dismissal-veto.patch) veto
+input if the button text, accessibility description or a label covering
+the touch point conflicts with dismissal. They check the supplied screen
+snapshot again before dispatch. The check cannot detect a misleading label
+or a screen change that the snapshot does not contain.
+
+The [historical v19 asset](https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/v0.1.31/vpn-cycle-v19.py)
+has its own [SHA-256 sidecar](https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/v0.1.31/vpn-cycle-v19.py.sha256).
 The historical v0.1.17 `vpn-cycle-v14.py`, v0.1.16 `vpn-cycle-v14.py`, v0.1.15 `vpn-cycle-v13.py`, v0.1.14 `vpn-cycle-v13.py`, v0.1.13 `vpn-cycle-v12.py` and v0.1.12 `vpn-cycle-v11.py` assets remain unchanged. Updating the
 editable workflow never rewrites an existing release tag or its installer pins.
 
