@@ -87,6 +87,7 @@ The [addon v2 instructions](addons/rootfs-graphics/README.md) and [rollback docu
 | --- | --- |
 | List devices and runtime status | `sudo -H xenoid-fleet list` |
 | List devices as JSON | `sudo -H xenoid-fleet list --json` |
+| Read [configured model RAM](addons/model-ram/README.md) with the optional host command | `sudo -H xenoid-model-ram configured --json` |
 | Read automatic capacity | `sudo -H xenoid-fleet capacity --json` |
 | Create and start device 2 | `sudo -H xenoid-fleet create 2` |
 | Create or recreate device 2 with a profile | `sudo -H xenoid-fleet create 2 ./qa-profile.json` |
