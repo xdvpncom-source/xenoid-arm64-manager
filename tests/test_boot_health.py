@@ -1,5 +1,7 @@
 """Exercise the host boot checks with synthetic records and dry-run plans."""
+import hashlib
 import importlib.util
+from itertools import permutations
 import json
 from pathlib import Path
 import subprocess
@@ -78,20 +80,30 @@ class GraphicsTest(unittest.TestCase):
     IMAGE = "sha256:" + "a" * 64
     V1 = "f2f5633126dd64d6506477bab006997e6cdffeb9c9d83fdbc48cb401718f823c"
     V2 = "931d437ff622ccc7bf3a44bc2d1f4c7023202f4dd2c426583e2e5d4b07b2608d"
+    DS = "e632a40436a8acba256e2e5e6c3fc35ababd59487cfe3894f5352f72a6434adf"
+    RELEASES = (V1, V2, DS)
     NEXT = "ea7915f5acc2feb7e9f3d2f01b0b13ece93fdb40cf234b2f4d14c34d7e83afe5"
 
     def receipt(self, key):
         source = SOURCE.parent.parent / "rootfs-graphics/cpu-pair/candidate.json"
         doc = json.loads(source.read_text())
         self.assertEqual(doc["id"], self.V1)
-        if key == self.V2:
+        if key in (self.V2, self.DS):
             row, = [r for r in doc["files"] if r["path"] == "vendor/lib64/hw/vulkan.lvp.so"]
             row.update(sha256=self.NEXT, bytes=11858080)
+            if key == self.DS:
+                delta = json.loads((source.parent.parent / "cpu-vulkan-ds/driver.json").read_text())
+                self.assertEqual(row["sha256"], delta["originalSha256"])
+                row.update(sha256=delta["candidateSha256"], bytes=11860528)
         return dict(patchId=key, baseImageId=self.IMAGE, files=doc["files"])
 
-    def test_exact_v1_and_v2_receipts_and_live_files(self):
-        self.assertEqual(set(health.CPU_VULKAN), {self.V1, self.V2})
-        for key in (self.V1, self.V2):
+    def test_helper_matches_installer_pin(self):
+        pin = SOURCE.with_suffix(".sha256").read_text().strip()
+        self.assertEqual(hashlib.sha256(SOURCE.read_bytes()).hexdigest(), pin)
+
+    def test_exact_v1_v2_and_ds_receipts_and_live_files(self):
+        self.assertEqual(set(health.CPU_VULKAN), set(self.RELEASES))
+        for key in self.RELEASES:
             receipt = self.receipt(key)
             actual = {r["path"]: r["sha256"] for r in receipt["files"]}
             drivers = health.approved_graphics(receipt, self.IMAGE)
@@ -110,16 +122,28 @@ class GraphicsTest(unittest.TestCase):
                     dict(old, files=old["files"][:-1]), dict(new, files=[None] * 27)):
             with self.assertRaisesRegex(health.Refused, "unqualified-selection"):
                 health.approved_graphics(bad, self.IMAGE)
-        for receipt in (old, new):
+        for key, other in permutations(self.RELEASES, 2):
+            with self.assertRaisesRegex(health.Refused, "unqualified-selection"):
+                health.approved_graphics(dict(self.receipt(key), patchId=other), self.IMAGE)
+        for key in self.RELEASES:
+            receipt = self.receipt(key)
             for row in receipt["files"]:
                 with patch.dict(row, sha256="0" * 64), self.assertRaisesRegex(
                         health.Refused, "unqualified-selection"):
                     health.approved_graphics(receipt, self.IMAGE)
 
+    def test_ds_requires_matching_image_and_complete_file_metadata(self):
+        receipt = self.receipt(self.DS)
+        with self.assertRaisesRegex(health.Refused, "unqualified-selection"):
+            health.approved_graphics(receipt, "sha256:" + "b" * 64)
+        vk, = [r for r in receipt["files"] if r["path"] == health.VULKAN]
+        for edit in ({"mode": "0755"}, {"bytes": 11858080}, {"sha256": self.NEXT}):
+            with patch.dict(vk, edit), self.assertRaisesRegex(health.Refused, "unqualified-selection"):
+                health.approved_graphics(receipt, self.IMAGE)
+
     def test_missing_duplicated_or_wrong_live_driver_blocks_repair(self):
-        old = health.approved_graphics(self.receipt(self.V1), self.IMAGE)
-        new = health.approved_graphics(self.receipt(self.V2), self.IMAGE)
-        for drivers, other in ((old, new), (new, old)):
+        approved = [health.approved_graphics(self.receipt(key), self.IMAGE) for key in self.RELEASES]
+        for drivers, other in permutations(approved, 2):
             vk, dri = [sha + "  /" + name for name, sha in drivers.items()]
             wrong = vk.replace(drivers[health.VULKAN], other[health.VULKAN])
             changed = dri.replace(drivers[health.DRI], "0" * 64)

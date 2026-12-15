@@ -32,6 +32,8 @@ CPU_VULKAN = {
         "4c667e629bb012329504405621244b92ec13e9b74deef24535e677a5aca811ec",
     "931d437ff622ccc7bf3a44bc2d1f4c7023202f4dd2c426583e2e5d4b07b2608d":
         "ea7915f5acc2feb7e9f3d2f01b0b13ece93fdb40cf234b2f4d14c34d7e83afe5",
+    "e632a40436a8acba256e2e5e6c3fc35ababd59487cfe3894f5352f72a6434adf":
+        "dba72650e7a9b0f6e5b1ae5a1f1f0d8a2094b9a1d56624d3d325297e0456a596",
 }
 PINS = {
     FLEET / "xenoid-fleet": "aa60d00c5eb1a076da171bd84abb917afb2e8f7ae44db27b0c7d6b66f321142a",
@@ -189,7 +191,7 @@ def approved_graphics(patch, image):
     key, rows = patch.get("patchId"), patch.get("files")
     require(isinstance(key, str) and key in CPU_VULKAN and isinstance(rows, list)
             and len(rows) == 27 and all(isinstance(r, dict) for r in rows), "unqualified-selection")
-    # These two releases both use an empty baseImageIds list. Xenoid's
+    # All approved releases use an empty baseImageIds list. Xenoid's
     # canonical manifest includes a trailing newline and excludes its own id.
     manifest = dict(schema="dev.xenoid.rootfs-graphics-patch/v1", baseImageIds=[], files=rows)
     raw = json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)

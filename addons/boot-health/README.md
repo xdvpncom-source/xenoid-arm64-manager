@@ -16,8 +16,11 @@ does not enable the timer automatically.
 ## Install from a trusted checkout
 
 Use a supported ARM64 Linux host with systemd, Python 3.10 or later and the
-qualified [CPU pair v1](../rootfs-graphics/cpu-pair/README.md) or
-[CPU Vulkan v2](../rootfs-graphics/cpu-vulkan-v2/README.md). Keep the checkout
+qualified [CPU pair v1](../rootfs-graphics/cpu-pair/README.md),
+[CPU Vulkan v2](../rootfs-graphics/cpu-vulkan-v2/README.md) or
+[CPU Vulkan DS](../rootfs-graphics/cpu-vulkan-ds/README.md). Each device
+must have its own matching 27-file receipt. A host default alone does
+not qualify a device for recovery. Keep the checkout
 for rollback. The program checks
 the installed Fleet, backend and convergence code against the tested revisions.
 It refuses a different revision. It expects the managed panel locks and the
@@ -59,9 +62,10 @@ sudo -H /usr/bin/python3 -I -B /opt/xenoid-boot-health/boot_health.py --check
 Confirm the timer is active. The last command checks boot records only.
 For a failed installation, use the new installer's `--status` to confirm
 whether it owns an installation. If present, use the new installer's
-`--rollback` before reinstalling the previous helper. A version that only
-accepts CPU pair v1 requires all affected graphics selections to be back on
-v1 first. Use the old installer's `--install` and `--status` to verify return.
+`--rollback` before reinstalling the previous helper. Confirm that the
+previous helper accepts the graphics selection of every affected device.
+For example, a helper limited to v1 and v2 cannot recover DS devices.
+Use the old installer's `--install` and `--status` to verify return.
 If ownership checks fail, investigate the discrepancy before making changes.
 The timer replacement leaves the device graphics selection and private
 attempt records in place.

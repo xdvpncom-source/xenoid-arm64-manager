@@ -2,12 +2,22 @@
 
 The optional [boot health check](addons/boot-health/README.md) helps the panel recover an already-running instance after an external container restart. It leaves the existing installer and input service in place.
 
-The [CPU Vulkan installer](addons/rootfs-graphics/cpu-vulkan-v2/README.md)
-builds on the [first CPU release](addons/rootfs-graphics/cpu-pair/README.md).
-New instances use the updated Lavapipe library. It fixes linear image sizes
-and plane offsets and implements Vulkan image compression control without
-claiming fixed-rate compression. GLES stays on llvmpipe. Applications can
-see that Vulkan uses the CPU.
+The [CPU Vulkan DS installer](addons/rootfs-graphics/cpu-vulkan-ds/README.md)
+selects the depth and stencil transfer fixes for new instances after staging
+the [CPU pair](addons/rootfs-graphics/cpu-pair/README.md) and
+[Vulkan v2](addons/rootfs-graphics/cpu-vulkan-v2/README.md). DS changes one
+Lavapipe library in the 27-file graphics manifest. It retains v2's linear
+image layout and compression control fixes. GLES stays on llvmpipe and
+Vulkan uses the CPU.
+
+The host installer uses pinned sources and verified packages. Creating a
+device uses the host's selected default and does not fetch another
+repository's current main branch. The optional [model RAM report](addons/model-ram/README.md)
+and [boot health helper](addons/boot-health/README.md) are separate host
+installs. Install each once per host if required. The RAM report displays
+the configured capacity without changing memory limits or Android APIs.
+For automated boot recovery, verify that the installed helper supports DS.
+Changing the graphics default does not update an existing recovery timer.
 
 Existing devices keep their recorded graphics version. The
 [cold migration guide](addons/rootfs-graphics/cpu-vulkan-migration/README.md)
