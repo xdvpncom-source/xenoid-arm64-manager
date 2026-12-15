@@ -3,9 +3,13 @@ import hashlib
 import importlib.util
 from itertools import permutations
 import json
+import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
+import tarfile
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -152,6 +156,111 @@ class GraphicsTest(unittest.TestCase):
                 with patch.object(health, "run", return_value="\n".join(lines).encode()):
                     with self.assertRaisesRegex(health.Refused, "graphics-readback-failed"):
                         health.verify_drivers(CID, drivers)
+
+
+class BackupTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.state = Path(tmp.name).resolve()
+        self.source = self.state / "metadata"
+        self.current = self.state / "4.before.tar"
+        # Use the test user's synthetic metadata in place of root-owned sources.
+        for stub in (patch.object(health, "STATE", self.state),
+                     patch.object(health, "read_safe", side_effect=lambda path: self.source.read_bytes()
+                                  if path == self.source else self.fail("unexpected metadata read"))):
+            stub.start()
+            self.addCleanup(stub.stop)
+
+    def save(self, data):
+        self.source.write_bytes(data)
+        health.backup("4", [self.source])
+
+    def version(self, data):
+        return self.state / ("4.before." + hashlib.sha256(data).hexdigest() + ".tar")
+
+    def test_retains_each_previous_archive_before_replacement(self):
+        self.save(b"first")
+        first = self.current.read_bytes()
+        self.assertFalse(self.version(first).exists())
+        self.save(b"second")
+        second = self.current.read_bytes()
+        self.save(b"third")
+        for data in (first, second):
+            path = self.version(data)
+            self.assertEqual(path.read_bytes(), data)
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+            self.assertEqual(path.stat().st_nlink, 1)
+        with tarfile.open(self.current, "r:") as archive:
+            self.assertEqual(archive.extractfile(self.source.relative_to("/").as_posix()).read(), b"third")
+
+    def test_failed_publication_preserves_both_names_and_is_retryable(self):
+        self.save(b"first")
+        original = self.current.read_bytes()
+        saved = self.version(original)
+        with patch.object(health.os, "replace", side_effect=OSError("interrupted")):
+            with self.assertRaisesRegex(OSError, "interrupted"):
+                self.save(b"second")
+        self.assertEqual(self.current.read_bytes(), original)
+        self.assertEqual(saved.read_bytes(), original)
+        self.save(b"second")
+        self.assertEqual(saved.read_bytes(), original)
+        self.assertNotEqual(self.current.read_bytes(), original)
+
+    def test_failed_retention_does_not_replace_current(self):
+        self.save(b"first")
+        original = self.current.read_bytes()
+        for operation in ("link", "fsync"):
+            with self.subTest(operation=operation), patch.object(
+                    health.os, operation, side_effect=OSError("unavailable")):
+                with self.assertRaisesRegex(OSError, "unavailable"):
+                    self.save(b"second")
+                self.assertEqual(self.current.read_bytes(), original)
+
+    def test_conflicting_existing_version_is_never_overwritten(self):
+        self.save(b"first")
+        original = self.current.read_bytes()
+        saved = self.version(original)
+        saved.write_bytes(b"other")
+        saved.chmod(0o600)
+        with self.assertRaisesRegex(health.Refused, "backup-history-conflict"):
+            self.save(b"second")
+        self.assertEqual(saved.read_bytes(), b"other")
+        self.assertEqual(self.current.read_bytes(), original)
+
+    def test_identical_existing_version_is_reused(self):
+        self.save(b"first")
+        original = self.current.read_bytes()
+        saved = self.version(original)
+        saved.write_bytes(original)
+        saved.chmod(0o600)
+        before = saved.stat()
+        self.save(b"second")
+        self.assertTrue(os.path.samestat(saved.stat(), before))
+        self.assertEqual(saved.read_bytes(), original)
+
+    def test_unsafe_files_are_refused(self):
+        self.save(b"first")
+        original = self.current.read_bytes()
+        with patch.object(health.os, "geteuid", return_value=os.geteuid() + 1):
+            with self.assertRaisesRegex(health.Refused, "unsafe-archive"):
+                self.save(b"second")
+        self.current.chmod(0o644)
+        with self.assertRaisesRegex(health.Refused, "unsafe-archive"):
+            self.save(b"second")
+        self.current.chmod(0o600)
+        saved = self.version(original)
+        saved.symlink_to(self.source)
+        with self.assertRaisesRegex(health.Refused, "unsafe-archive"):
+            self.save(b"second")
+        self.assertTrue(saved.is_symlink())
+        self.assertEqual(self.current.read_bytes(), original)
+        other = self.state / "5.before.tar"
+        other.symlink_to(self.current)
+        with self.assertRaisesRegex(health.Refused, "unsafe-archive"):
+            health.backup("5", [self.source])
+        self.assertTrue(other.is_symlink())
+        self.assertEqual(self.current.read_bytes(), original)
 
 
 class BootRecordTest(unittest.TestCase):

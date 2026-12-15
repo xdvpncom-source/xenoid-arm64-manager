@@ -43,32 +43,20 @@ first scheduled check is about three minutes later.
 
 ## Replace an earlier boot helper
 
-The installer owns the exact helper version it deployed. Keep trusted copies
-of both revisions, including each revision's `install.py`, `boot_health.py`
-and `boot_health.sha256`. Use a coordinated maintenance window and wait for
-the current worker to become idle. Keep a backup of the private state.
-Set `OLD` and `NEW` to the respective absolute `addons/boot-health` directories.
-Check the result of every step before continuing.
+The version-preserving upgrade recognizes the two previous published
+helper digests. It verifies the installed units, requires an active timer
+and an idle worker, and holds the maintenance lock. It archives the old
+and new program bytes by digest in a private history directory before
+changing the program. Unit files, the timer link, prior metadata backups,
+device configuration and the original installer pins stay in place.
 
-```bash
-sudo -H /usr/bin/python3 -I -B "$OLD/install.py" --status
-sudo -H /usr/bin/python3 -I -B "$OLD/install.py" --rollback
-sudo -H /usr/bin/python3 -I -B "$NEW/install.py" --check
-sudo -H /usr/bin/python3 -I -B "$NEW/install.py" --install
-sudo -H /usr/bin/python3 -I -B "$NEW/install.py" --status
-sudo -H /usr/bin/python3 -I -B /opt/xenoid-boot-health/boot_health.py --check
-```
-
-Confirm the timer is active. The last command checks boot records only.
-For a failed installation, use the new installer's `--status` to confirm
-whether it owns an installation. If present, use the new installer's
-`--rollback` before reinstalling the previous helper. Confirm that the
-previous helper accepts the graphics selection of every affected device.
-For example, a helper limited to v1 and v2 cannot recover DS devices.
-Use the old installer's `--install` and `--status` to verify return.
-If ownership checks fail, investigate the discrepancy before making changes.
-The timer replacement leaves the device graphics selection and private
-attempt records in place.
+The new installer accepts `--upgrade` for this change and `--restore` to
+return to the archived predecessor. It rejects unknown releases, altered
+backups and conflicting history. A timer start failure triggers an attempt
+to restore the prior code and timer. Check the timer after an interruption.
+An older release may not validate the current graphics selection.
+The uninstall option `--rollback` removes managed files and is separate
+from version restoration.
 
 ## How recovery works
 
@@ -96,9 +84,14 @@ attempt records in place.
   control-plane state can still require the normal protection reconciliation.
 * Before applying the plan, it saves and reads back the slot's boot record,
   allocation, storage metadata, saved profile, graphics receipt and configuration
-  in a private `/var/lib/xenoid-boot-health/<slot>.before.tar`. This replaces
-  the prior archive for that slot. It contains private metadata. Protect it
-  like the production configuration. It does not contain the Android data image.
+  in a private `/var/lib/xenoid-boot-health/<slot>.before.tar`. Before updating
+  this file, the helper preserves its previous contents in the same directory
+  as `<slot>.before.<sha256>.tar`. Identical archives share one history entry.
+  An unsafe file, a conflicting history entry or a failure to preserve the
+  previous copy blocks the update. The helper keeps these versions without
+  automatic pruning, so include them in disk usage reviews. Protect every
+  copy like the production configuration. These archives contain private
+  metadata only and do not include the Android data image.
 * If the daemon is only listening and all four startup components are pending,
   the initial preview may request location convergence on an active profile.
   After backup, the helper calls the official `daemon ensure` command.

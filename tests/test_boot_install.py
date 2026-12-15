@@ -149,6 +149,104 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(self.script.read_bytes(), self.code)
         self.assertEqual(self.backup.read_bytes(), b"keep")
 
+    def preserved_files(self):
+        return {path: (path.lstat().st_ino, path.lstat().st_ctime_ns,
+                       os.readlink(path) if path.is_symlink() else path.read_bytes())
+                for path in (self.worker, self.timer, self.link, self.backup)}
+
+    def prepare_upgrade(self):
+        self.assertTrue(self.call("install")["changed"])
+        self.before_upgrade = self.preserved_files()
+        self.new_code = (MODULE.parent / self.script.name).read_bytes()
+        self.assertNotEqual(self.code, self.new_code)
+        old_digest = hashlib.sha256(self.code).hexdigest()
+        self.saved_program = self.home.with_suffix(".history") / old_digest
+        patcher = patch.multiple(installer, SOURCE=MODULE.parent, PREVIOUS_SHAS={old_digest})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.calls.clear()
+
+    def test_upgrade_preserves_prior_version_units_and_state_then_restores(self):
+        self.prepare_upgrade()
+        self.assertTrue(self.call("upgrade")["changed"])
+        self.assertEqual(self.script.read_bytes(), self.new_code)
+        self.assertEqual(self.preserved_files(), self.before_upgrade)
+        self.assertTrue(self.running)
+        # A restore must not rely on the original checkout still being available.
+        (self.source / self.script.name).write_bytes(b"no longer the old source")
+        self.assertEqual(self.saved_program.read_bytes(), self.code)
+        self.assertEqual(self.saved_program.parent.stat().st_mode & 0o777, 0o700)
+        installed = self.script.stat()
+        self.calls.clear()
+        self.assertFalse(self.call("upgrade")["changed"])
+        self.assertEqual(self.calls, [])
+        self.assertTrue(os.path.samestat(installed, self.script.stat()))
+        self.assertTrue(self.call("restore")["changed"])
+        self.assertEqual(self.script.read_bytes(), self.code)
+        self.assertEqual(self.saved_program.read_bytes(), self.code)
+        self.assertEqual((self.saved_program.parent / hashlib.sha256(self.new_code).hexdigest()).read_bytes(),
+                         self.new_code)
+        self.assertEqual(self.preserved_files(), self.before_upgrade)
+        self.assertTrue(self.running)
+
+    def test_upgrade_and_restore_refuse_unknown_installed_bytes(self):
+        self.prepare_upgrade()
+        self.script.write_bytes(b"unrecognized revision")
+        for action in ("upgrade", "restore"):
+            with self.subTest(action=action), self.assertRaisesRegex(RuntimeError, "modified"):
+                self.call(action)
+            self.assertEqual(self.script.read_bytes(), b"unrecognized revision")
+            self.assertEqual(self.preserved_files(), self.before_upgrade)
+            self.assertTrue(self.running)
+            self.assertEqual(self.calls, [])
+
+    def test_restore_refuses_tampered_history_before_stopping_timer(self):
+        self.prepare_upgrade()
+        self.assertTrue(self.call("upgrade")["changed"])
+        self.calls.clear()
+        self.saved_program.write_bytes(b"stale archive")
+        with self.assertRaisesRegex(RuntimeError, "saved_version_changed"):
+            self.call("restore")
+        self.assertEqual(self.calls, [])
+        self.assertTrue(self.running)
+        self.assertEqual(self.script.read_bytes(), self.new_code)
+        self.assertEqual(self.saved_program.read_bytes(), b"stale archive")
+        self.assertEqual(self.preserved_files(), self.before_upgrade)
+
+    def test_upgrade_refuses_worker_that_starts_while_timer_stops(self):
+        self.prepare_upgrade()
+        self.trigger = True
+        with self.assertRaisesRegex(RuntimeError, "busy"):
+            self.call("upgrade")
+        self.assertTrue(self.working and self.running)
+        self.assertEqual(self.script.read_bytes(), self.code)
+        self.assertEqual(self.preserved_files(), self.before_upgrade)
+
+    def test_upgrade_and_restore_refuse_busy_worker(self):
+        self.prepare_upgrade()
+        for action, expected in (("upgrade", self.code), ("restore", self.new_code)):
+            self.working = True
+            self.calls.clear()
+            with self.subTest(action=action), self.assertRaisesRegex(RuntimeError, "busy"):
+                self.call(action)
+            self.assertEqual(self.calls, [])
+            self.assertTrue(self.running)
+            self.assertEqual(self.script.read_bytes(), expected)
+            self.assertEqual(self.preserved_files(), self.before_upgrade)
+            self.working = False
+            if action == "upgrade":
+                self.assertTrue(self.call(action)["changed"])
+
+    def test_upgrade_failed_timer_start_returns_to_running_previous_version(self):
+        self.prepare_upgrade()
+        self.fail = "start"
+        with self.assertRaisesRegex(RuntimeError, "systemctl"):
+            self.call("upgrade")
+        self.assertEqual(self.fail, "")
+        self.assertEqual(self.script.read_bytes(), self.code)
+        self.assertEqual(self.preserved_files(), self.before_upgrade)
+        self.assertTrue(self.running)
+
     def test_refuse_busy_or_racing_worker(self):
         self.call("install")
         self.working = True

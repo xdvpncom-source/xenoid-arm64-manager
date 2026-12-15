@@ -236,6 +236,47 @@ def snapshot(slot, binding, expected):
     return unchanged, fixed + [root / "control-plane-v1.json"]
 
 
+def archive_hash(path):
+    """Hash a private archive without following links or loading it all into memory."""
+    st = path.lstat()
+    require(stat.S_ISREG(st.st_mode) and st.st_uid == os.geteuid()
+            and stat.S_IMODE(st.st_mode) == 0o600 and st.st_nlink in (1, 2), "unsafe-archive")
+    check = hashlib.sha256()
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as src:
+        require(os.path.samestat(st, os.fstat(src.fileno())), "changed-archive")
+        for block in iter(lambda: src.read(1024 * 1024), b""):
+            check.update(block)
+    return st, check.hexdigest()
+
+
+def preserve_backup(current):
+    """The sweep lock and private state directory exclude other writers."""
+    try:
+        current.lstat()
+    except FileNotFoundError:
+        return
+    before, fingerprint = archive_hash(current)
+    saved = current.with_suffix("." + fingerprint + ".tar")
+    # A previous attempt may have linked the archive and stopped before the
+    # atomic replacement. Only the matching archive can account for that link.
+    if before.st_nlink == 1:
+        try:
+            os.link(current, saved, follow_symlinks=False)
+        except FileExistsError:
+            pass
+    kept, actual = archive_hash(saved)
+    now = current.lstat()
+    links = 2 if os.path.samestat(now, kept) else 1
+    require(actual == fingerprint and os.path.samestat(before, now)
+            and now.st_mtime_ns == before.st_mtime_ns and now.st_size == before.st_size
+            and now.st_nlink == kept.st_nlink == links, "backup-history-conflict")
+    fd = os.open(current.parent, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def backup(slot, sources):
     require(shutil.disk_usage(STATE).free > 128 * 1024**2, "low-disk-space")
     with tempfile.TemporaryDirectory(dir=STATE) as folder:
@@ -248,7 +289,9 @@ def backup(slot, sources):
             require(len(check.getmembers()) == len(manifest) and all(
                 m.isfile() and digest(check.extractfile(m).read()) == manifest[m.name] for m in check
             ), "backup-mismatch")
-        atomic(STATE / (slot + ".before.tar"), archive.read_bytes())
+        current = STATE / (parse_slot(slot) + ".before.tar")
+        preserve_backup(current)
+        atomic(current, archive.read_bytes())
 
 
 def runtime_manager(slot, binding):

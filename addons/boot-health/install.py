@@ -14,6 +14,10 @@ import tempfile
 
 SOURCE = Path(__file__).resolve().parent
 NAME = "xenoid-boot-health"
+PREVIOUS_SHAS = frozenset({
+    "c0e217764d929364570daf6bbfa92e7f5bc40ef310ca06604a8fd4cb880cff04",
+    "1ba1900bb394b881fcab3681f26e9c463ac357090fe1974b7bdcdcd8359cea5d",
+})
 SERVICE, TIMER = NAME + ".service", NAME + ".timer"
 PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin"
 SERVICE_TEXT = f"""[Unit]
@@ -101,6 +105,92 @@ def verify(path, data):
         require(path.read_bytes() == data, "foreign_or_modified_file")
 
 
+def sync_folder(path):
+    directory = os.open(path, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def keep_version(path, data):
+    if not os.path.lexists(path):
+        publish(path, data)
+    verify(path, data)
+    sync_folder(path.parent)
+
+
+def switch_helper(program, data, history):
+    # Stage outside the single-file install directory, on the same filesystem.
+    # Both versions are already durable in history before the first switch.
+    with tempfile.NamedTemporaryFile(dir=history, delete=False) as stage:
+        stage.write(data)
+        stage.flush()
+        os.fchmod(stage.fileno(), 0o644)
+        os.fsync(stage.fileno())
+    os.replace(stage.name, program)
+    sync_folder(program.parent)
+    verify(program, data)
+
+
+def change_version(action, program, timer, code, digest, inspect, before):
+    require(before["installed"], "missing_install")
+    require(before["worker"] == "inactive", "worker_busy")
+    require(before["timer"] == "active", "timer_not_running")
+    history = program.parent.parent / (NAME + ".history")
+    prior = program.read_bytes()
+    prior_sha = hashlib.sha256(prior).hexdigest()
+    require(prior_sha == before["sha256"], "installed_changed")
+    if action == "upgrade" and prior_sha == digest:
+        return dict(before, changed=False)
+    pointer = history / (digest + ".previous")
+    if action == "upgrade":
+        require(prior_sha in PREVIOUS_SHAS, "foreign_or_modified_file")
+        history.mkdir(mode=0o700, exist_ok=True)
+        sync_folder(history.parent)
+    trusted(history, True)
+    require(stat.S_IMODE(history.stat().st_mode) == 0o700, "unsafe_history")
+    if action == "restore":
+        trusted(pointer)
+        target_sha = pointer.read_text(encoding="ascii").strip()
+        require(target_sha in PREVIOUS_SHAS, "unknown_previous_version")
+        saved = history / target_sha
+        trusted(saved)
+        target = saved.read_bytes()
+        require(hashlib.sha256(target).hexdigest() == target_sha, "saved_version_changed")
+        if prior_sha == target_sha:
+            return dict(before, changed=False)
+        require(prior_sha == digest, "installed_changed")
+    else:
+        target, target_sha = code, digest
+    keep_version(history / prior_sha, prior)
+    keep_version(history / target_sha, target)
+    if action == "upgrade":
+        keep_version(pointer, (prior_sha + "\n").encode("ascii"))
+
+    def idle():
+        state = inspect(prior)
+        require(state["timer"] == "inactive" and state["worker"] == "inactive", "worker_busy")
+
+    try:
+        ctl("stop", TIMER)
+        idle()
+        switch_helper(program, target, history)
+        ctl("start", TIMER)
+        result = inspect(target)
+        require(result["timer"] == "active", "verification_failed")
+    except Exception:
+        if program.read_bytes() != prior:
+            if unit(timer, True) == "active":
+                ctl("stop", TIMER)
+            verify(program, target)
+            switch_helper(program, prior, history)
+        if unit(timer, True) != "active":
+            ctl("start", TIMER)
+        raise
+    return dict(result, changed=True, previous=prior_sha)
+
+
 def apply(action, root=Path("/")):
     source, pin = SOURCE / "boot_health.py", SOURCE / "boot_health.sha256"
     require(not source.is_symlink() and not pin.is_symlink(), "source_symlink")
@@ -117,7 +207,7 @@ def apply(action, root=Path("/")):
     for path in (opt, units.parent.parent, units.parent, units):
         trusted(path, True)
 
-    def inspect():
+    def inspect(expected=code):
         if os.path.lexists(wants):
             trusted(wants, True)
         installed = os.path.lexists(home)
@@ -125,24 +215,34 @@ def apply(action, root=Path("/")):
             trusted(home, True)
             require(list(home.iterdir()) == [program], "unexpected_files")
             for path, data in files.items():
-                verify(path, data)
+                verify(path, expected if path == program else data)
         else:
             require(not any(os.path.lexists(p) for p in files), "unmanaged_files")
         status = unit(service, installed)
         clock = unit(timer, installed)
         require(clock in ("active", "inactive", "failed"), "timer_busy")
-        return dict(installed=installed, timer=clock, worker=status, sha256=digest)
+        return dict(installed=installed, timer=clock, worker=status,
+                    sha256=hashlib.sha256(expected).hexdigest())
 
     sweep = None
     fd = os.open(opt, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        before = inspect()
+        changing = action in ("upgrade", "restore")
+        if changing:
+            trusted(home, True)
+            trusted(program)
+            current = program.read_bytes()
+            require(hashlib.sha256(current).hexdigest() in PREVIOUS_SHAS | {digest},
+                    "foreign_or_modified_file")
+            before = inspect(current)
+        else:
+            before = inspect()
         if action in ("check", "status"):
             return before
         adding = action == "install"
-        require(adding or action == "rollback", "invalid_action")
-        if adding == before["installed"]:
+        require(adding or changing or action == "rollback", "invalid_action")
+        if not changing and adding == before["installed"]:
             require(not adding or before["timer"] == "active", "timer_not_running")
             return dict(before, changed=False)
         busy = ("active", "activating", "deactivating")
@@ -161,6 +261,8 @@ def apply(action, root=Path("/")):
                 fcntl.flock(sweep, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise RuntimeError("worker_busy") from None
+        if changing:
+            return change_version(action, program, timer, code, digest, inspect, before)
         undo = []
         starting = False
         try:
@@ -218,7 +320,7 @@ def apply(action, root=Path("/")):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
-    for name in ("check", "install", "rollback", "status"):
+    for name in ("check", "install", "rollback", "status", "upgrade", "restore"):
         mode.add_argument("--" + name, action="store_const", const=name, dest="action")
     action = parser.parse_args().action
     try:
