@@ -381,12 +381,11 @@ Logs distinguish a previously verified route that disappeared from a route
 that neither check could verify. These samples do not measure uninterrupted
 connectivity or reachability of an external service.
 
-On the one-core DS profile, explicit QA resource setup selects one worker
-per Mesa pool for new processes. This guest-wide default lasts for the boot.
-Android keeps its existing renderer selection. The helper preserves
-explicit overrides and checks the DS selection and live drivers before
-writing defaults. The render cap, advertised refresh rate, image and driver
-files stay unchanged.
+After the native Connect input is acknowledged, the editable workflow
+leaves the first six seconds of focus transfer free of UI hierarchy reads.
+This interval counts toward the existing readiness deadline. The next
+read must still confirm the foreground and VPN grant. QA resource setup
+leaves the Android renderer and Mesa worker defaults unchanged.
 
 The [historical v19 asset](https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/v0.1.31/vpn-cycle-v19.py)
 has its own [SHA-256 sidecar](https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/v0.1.31/vpn-cycle-v19.py.sha256).

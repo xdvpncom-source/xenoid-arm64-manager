@@ -165,9 +165,14 @@ class ActualResourceTests(unittest.TestCase):
              patch.object(resources, 'ensure_host_vm_guard', return_value={'ok': True}), \
              patch.object(resources, 'ensure_memory_headroom', return_value={'ok': True}) as headroom, \
              patch.object(resources, 'apply_metrics', side_effect=AssertionError('WM setter called')), \
-             patch.object(fresh, 'ensure_runtime', return_value={'ok': True, 'render_fps': 15}) as verify:
+             patch.object(fresh, 'ensure_runtime', return_value={'ok': True, 'render_fps': 15,
+                                                                 'configured_pacing_verified': True}) as verify:
             got = resources.reconcile_owned('phone-1', config, manager, force=True, broker=broker)
         self.assertTrue(got['ok']); self.assertEqual(got['display']['render_fps'], 15)
+        # Native pacing verification must not trigger extra guest-wide
+        # renderer or Mesa property changes through the broker.
+        broker.native_display_exec.assert_not_called()
+        self.assertNotIn('qa_renderer', got['display'])
         headroom.assert_called_once_with(manager, owned['Id'], reserve_mib=0)
         broker.set_frame_rate.assert_not_called(); verify.assert_called_once()
 

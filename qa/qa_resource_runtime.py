@@ -523,60 +523,6 @@ def native_proxy_maintenance(manager, owned, config, document, *, broker=None):
     return result
 
 
-DS_PATCH = "e632a40436a8acba256e2e5e6c3fc35ababd59487cfe3894f5352f72a6434adf"
-DS_SELECTION = "a0821eb87cea543f7c9b8408f3cd940a2e8d1671a2fe52d92273b9088aa3882c"
-
-
-def ensure_mesa_threads(broker, manager, owned, *, deadline):
-    """Size new Mesa worker pools to the verified one-core Android budget.
-
-    Called under the instance lock after native display verification. Android
-    reads these properties when Mesa starts. Leave running contexts, explicit
-    overrides and the image's display pacing alone.
-    """
-    cid = owned.get("Id")
-    if (not isinstance(cid, str) or not re.fullmatch(r"[a-f0-9]{64}", cid)
-            or cid != broker.container_id or (owned.get("State") or {}).get("Running") is not True
-            or (owned.get("HostConfig") or {}).get("NanoCpus") != 1_000_000_000):
-        raise ValueError("mesa_thread_owner_or_quota_changed")
-
-    def execute(*args):
-        result = broker.native_display_exec(manager, list(args), deadline=deadline, check=True)
-        return result.stdout.decode("utf-8").strip()
-
-    key = "debug.mesa.lp.num.threads"
-    for prop in (key, "vendor.mesa.lp.num.threads", "mesa.lp.num.threads"):
-        value = execute("getprop", prop)
-        if value:
-            return {"changed": False, "source": prop, "single_worker": value == "1"}
-    execute("setprop", key, "1")
-    if execute("getprop", key) != "1":
-        raise ValueError("mesa_thread_limit_unconfirmed")
-    return {"changed": True, "source": key, "single_worker": True}
-
-
-def ensure_qa_renderer(broker, manager, owned, *, deadline):
-    """Limit software raster workers only on the tested DS graphics pair.
-
-    Keep Android's renderer selection. Changing the Skia backend introduces
-    another failure path while releasing SurfaceTexture video buffers.
-    """
-    path = manager.context.state_root / "graphics-patch" / "graphics-patch.json"
-    patch = _private_json(path, maximum=128 * 1024)
-    if not patch or patch.get("patchId") != DS_PATCH or patch.get("selectionManifestSha256") != DS_SELECTION:
-        return {"changed": False, "skipped": "other_graphics"}
-
-    def execute(*args):
-        result = broker.native_display_exec(manager, list(args), deadline=deadline, check=True)
-        return result.stdout.decode("utf-8").strip()
-
-    if (owned.get("Id") != broker.container_id or (owned.get("State") or {}).get("Running") is not True):
-        raise ValueError("renderer_owner_changed")
-    if execute("getprop", "ro.hardware.egl") != "mesa" or execute("getprop", "ro.hardware.vulkan") != "lvp":
-        return {"changed": False, "skipped": "other_driver"}
-    return ensure_mesa_threads(broker, manager, owned, deadline=deadline)
-
-
 def reconcile_owned(name, config, manager, *, force=False, broker=None):
     # A lifecycle operation may have run while waiting for the native lock.
     # Refresh all binding/marker information before any resource mutation.
@@ -651,9 +597,6 @@ def reconcile_owned(name, config, manager, *, force=False, broker=None):
         # official owner context before comparing IDs or reading Android.
         with broker.owned_manager() as active:
             result = ensure_runtime(broker, active, deadline=deadline)
-            if force and native and result.get("ok") is True and result.get("configured_pacing_verified") is True:
-                renderer = ensure_qa_renderer(broker, active, owned, deadline=deadline)
-                result = {**result, "qa_renderer": renderer}
         metrics = {"changed": False, "preserved": True, "native": True}
     else:
         result = broker.set_frame_rate(config["fps"], timeout=config["timeout"])
