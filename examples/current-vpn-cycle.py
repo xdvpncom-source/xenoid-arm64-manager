@@ -526,6 +526,7 @@ class Cycle:
         self.user = "current" if self.user is None else str(self.user)
         self.last_action = float("-inf")
         self.connect_at = float("-inf")
+        self.vpn_route_observed = False
         self.last_observation_error = None
         self.latest_observation_window = None
         self.last_snapshot_record = None
@@ -1951,15 +1952,58 @@ class Cycle:
             return self.user == str(expected)
         return self.device.adb(["shell", "am", "get-current-user"]).strip() == str(expected)
 
-    def returned_vpn_route(self):
-        # The pinned SDK checks the verified package UID against Android's current
-        # connected VPN default route. It sends no input and does not reconnect.
+    def sample_vpn_route(self):
+        """True means connected, False means an explicit negative, None means unknown."""
         check = getattr(self.device, "check_v2_connection", None)
         if not callable(check):
-            return False
+            return None
         result = check()
-        return (isinstance(result, dict) and result.get("connected") is True
-                and result.get("retried") is False)
+        if not isinstance(result, dict) or result.get("retried") is not False:
+            return None
+        if result.get("connected") is True:
+            self.vpn_route_observed = True
+            return True
+        if (result.get("connected") is False
+                and result.get("detail") == "No connected Android VPN route found for " + self.package):
+            return False
+        return None
+
+    def returned_vpn_route(self):
+        return self.sample_vpn_route() is True
+
+    def confirm_no_vpn(self):
+        # The pinned SDK also returns a negative for an ambiguous UID or an
+        # unreadable network list. Require independent, read-only evidence.
+        user = self.user
+        if user == "current":
+            user = self.device.adb(["shell", "am", "get-current-user"]).strip()
+        if not re.fullmatch(r"[0-9]{1,5}", user):
+            return False
+        packages = self.device.adb(["shell", "pm", "list", "packages", "-U", "--user", user, self.package])
+        uids = re.findall(r"(?m)^package:" + re.escape(self.package) + r" uid:([0-9]+)$", packages)
+        if len(uids) != 1 or int(uids[0]) // 100000 != int(user) or int(uids[0]) % 100000 < 10000:
+            return False
+        dump = self.device.adb(["shell", "dumpsys", "connectivity"])
+        parts = re.split(r"(?m)^Current Networks:[ \t]*$", dump)
+        if len(parts) != 2:
+            return False
+        section = re.split(r"(?m)^\S", parts[1], maxsplit=1)
+        if len(section) != 2:
+            return False
+        # A VPN, even a different owner's, or a partial network record is
+        # inconclusive. Keep the existing route recovery checks in that case.
+        connected = False
+        for line in section[0].splitlines():
+            if "NetworkAgentInfo" not in line:
+                continue
+            transport = re.search(r"Transports:\s*([^]]*?)\s+Capabilities:", line)
+            if (not line.lstrip().startswith("NetworkAgentInfo{network{") or not transport
+                    or not transport[1].strip() or re.search(r"\bVPN\b", transport[1])
+                    or not re.search(r"\bni\{[^}]+\}", line) or "ni{VPN" in line):
+                return False
+            if re.search(r"\bni\{[^}]*?\bCONNECTED\b", line):
+                connected = True
+        return connected
 
     def confirm_recovered_vpn_route(self):
         """Only a route already found in time earns this read-only confirmation."""
@@ -1983,9 +2027,10 @@ class Cycle:
         """Check the assigned UID's route before the intentional app shutdown."""
         deadline = time.monotonic() + VPN_ROUTE_GRACE_SECONDS
         probes = 0
+        offline_candidate = seen is False and not self.vpn_route_observed
         while time.monotonic() < deadline:
             probes += 1
-            connected = self.returned_vpn_route()
+            connected = self.sample_vpn_route()
             if time.monotonic() >= deadline:
                 break
             if connected:
@@ -1993,11 +2038,17 @@ class Cycle:
                     self.confirm_recovered_vpn_route()
                     probes += 1
                 self.log(f"Assigned VPN route verified before cleanup (probes={probes})")
-                return
+                return True
+            offline_candidate = offline_candidate and connected is False
+            if offline_candidate and probes == 2:
+                # The dwell sample and two final probes all gave explicit
+                # negatives. Do not spend the remaining grace on a known outage.
+                if self.confirm_no_vpn() and time.monotonic() < deadline:
+                    return False
             if probes == 1:
                 self.log("Waiting for assigned VPN route before cleanup; no Connect replay")
             time.sleep(min(VPN_ROUTE_POLL_SECONDS, max(0, deadline - time.monotonic())))
-        if seen:
+        if seen or self.vpn_route_observed:
             raise VPNRouteUnavailable("Previously verified VPN route unavailable before cleanup")
         raise VPNRouteUnavailable("No verified VPN route during dwell or before cleanup")
 
@@ -2189,6 +2240,7 @@ class Cycle:
         self.last_ad_controls_at = float("-inf")
         failure = None
         expired = False
+        self.vpn_route_observed = False
         try:
             if COLD_START_APP:
                 self.device.app_close()
@@ -2207,13 +2259,13 @@ class Cycle:
             finally:
                 self.post_connect_dwell_active = False
             self.post_connect_dwell_complete = True
-            route_seen = self.returned_vpn_route()
+            route_seen = self.sample_vpn_route()
             self.log("Assigned VPN route at end of dwell " + ("verified" if route_seen else "unverified"))
             self.dismiss_ads()
             self.prepare_screen(DIALOG_READY_SECONDS)
             self.log(f"Ad handling completed; keeping app in foreground for {AFTER_AD_WAIT_SECONDS}s")
             self.wait(AFTER_AD_WAIT_SECONDS, dialogs=True, vpn=True, ads=True)
-            self.finish_vpn_check(route_seen)
+            connected = self.finish_vpn_check(route_seen)
         except AttemptExpired:
             # Do not start a new RPC after the deadline. The next fresh
             # process verifies the assigned package and closes it on launch.
@@ -2236,6 +2288,11 @@ class Cycle:
         # must finish under its own lifecycle lock before a new app can start.
         if getattr(self, "_timed_attempt", False):
             signal.setitimer(signal.ITIMER_REAL, 0)
+        if connected is False:
+            # Offline app coverage is complete. It cannot authorize the
+            # maintenance reserved for a verified online run.
+            self.log("QA app cycle completed: outcome=offline vpn=unavailable cleanup=confirmed")
+            return
         self.regenerate_after_success()
         self.log("QA cycle completed successfully")
 

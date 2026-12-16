@@ -376,16 +376,15 @@ and a fresh unobstructed app view. No input is sent to the browser.
 The [shared QA cycle](examples/current-vpn-cycle.md) starts a separate
 300-second timer for each app attempt. A failed or expired attempt asks the
 supervisor for a fresh iteration. Leave the terminal run timeout and interval
-at zero. A missing VPN route remains visible as a failure even while the
-supervisor continues running. Native maintenance uses its own recovery rules.
+at zero. Network availability and app completion are recorded separately.
 
-The editable workflow samples the assigned UID's connected default VPN route
-at the end of the dwell and before cleanup. If the final route is missing,
-the app has up to 45 seconds to connect on its own. A late connection
-requires another clear app view. A missing final route fails the attempt.
-Logs distinguish a previously verified route that disappeared from a route
-that neither check could verify. These samples do not measure uninterrupted
-connectivity or reachability of an external service.
+When Android reports an ordinary network but no VPN after repeated checks,
+the app can finish its UI checks, close and clear its data. The log records
+`outcome=offline vpn=unavailable cleanup=confirmed`. Only a verified VPN
+route can qualify for online success and subsequent native maintenance.
+A lost route, ambiguous readings or an unsuccessful cleanup still require
+a retry. The workflow never changes DNS, grants consent or installs an
+alternate tunnel to complete an offline cycle.
 
 After the native Connect input is acknowledged, the editable workflow
 leaves the first six seconds of focus transfer free of UI hierarchy reads.
