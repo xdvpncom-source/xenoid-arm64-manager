@@ -23,6 +23,7 @@ WORKER = '73a1446e4eebd591de9d5103ffc62428a0715248322367e104cb69a97690a356'
 DS = 'e632a40436a8acba256e2e5e6c3fc35ababd59487cfe3894f5352f72a6434adf'
 FLEET = 'aa60d00c5eb1a076da171bd84abb917afb2e8f7ae44db27b0c7d6b66f321142a'
 PINS = {
+    'panel-bootstrap/noble.py': '0e51174e2e2e2a4e91615e933b19b40d5fc61506cf79cd85508b4428813ba2ba',
     'entry.sh': 'bc43a1fbe6142c2997f0a1c766a7215bd6332b5e6a080f209c9ba1c7fa95e916',
     'boot-health/install.py': 'c8ee3c427a1a0cf8b6c9d276ec894fa125bfd762aaec67be493cd7e5bf932e11',
     'boot-health/boot_health.py': '978aaf5e5e552238b8d140f3eada935f634efe0305eb532a602fb9d8b60d723c',
@@ -166,7 +167,7 @@ def cache(assets):
     need(space.f_bavail * space.f_frsize > 64*1024**2 + sum(map(len, assets.values())), 'cache_space')
     key = sha(json.dumps(PINS, sort_keys=True).encode())
     root = HOME / 'graphics-bootstrap' / key
-    for folder in (root.parent, root, root / 'boot-health', root / 'model-ram'):
+    for folder in (root.parent, root, root / 'boot-health', root / 'model-ram', root / 'panel-bootstrap'):
         folder.mkdir(exist_ok=True, mode=0o700)
         st = folder.lstat()
         need(folder.resolve() == folder and stat.S_ISDIR(st.st_mode) and st.st_uid == 0
@@ -208,6 +209,14 @@ def verify_fresh(home, state):
         'upstream/.xenoid/imports/rootfs-graphics-default.json')), 'incomplete_host')
 
 
+def compatible_ds(ds, root):
+    release = subprocess.check_output(['/usr/bin/systemctl', '--version'], env=ENV, timeout=15)
+    if release.split()[:2] == [b'systemd', b'255']:
+        return ['/usr/bin/python3', '-I', '-B', str(root / 'panel-bootstrap/noble.py'),
+                str(root / 'entry.sh')]
+    return ds
+
+
 def prepare(root, check):
     ds = ['/bin/bash', str(root / 'entry.sh')]
     python = ['/usr/bin/python3', '-I', '-B']
@@ -218,11 +227,20 @@ def prepare(root, check):
     if not os.path.lexists(HOME / 'functional-cpu-vulkan-ds/state.json'):
         need(not check, 'missing_ds_receipt')
         verify_fresh(HOME, Path('/root/.xenoid'))
-        run(ds + ['--install-only'], 'ds_install')
+        run(compatible_ds(ds, root) + ['--install-only'], 'ds_install')
     verify_sources()
     registry = Path('/root/.xenoid/registry.json')
     before = sha(read(registry)) if os.path.lexists(registry) else None
-    inherited = ds_status(ds, 'ds_status')
+    try:
+        inherited = ds_status(ds, 'ds_status')
+    except RuntimeError as exc:
+        if str(exc) != 'ds_status_readonly_command_incomplete':
+            raise
+        alternate = compatible_ds(ds, root)
+        if alternate == ds:
+            raise
+        ds = alternate
+        inherited = ds_status(ds, 'ds_status')
     need(not inherited or before is not None, 'missing_registry')
     ram_check = run(ram + ['--check'], 'ram_check')
     installed = Path('/opt/xenoid-boot-health/boot_health.py')

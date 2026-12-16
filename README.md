@@ -1,5 +1,10 @@
 # Xenoid ARM64 Fleet
 
+For new Ubuntu 24.04 ARM64 hosts, the [panel prebuilt installer](addons/prebuilt/README.md)
+restores all 26 Android build targets from a verified controller cache.
+The first managed device uses the upstream `--skip-build` option.
+The installer still prepares Docker, third-party packages and host dependencies.
+
 For managed creation on a DS host, the [panel preflight](addons/panel-bootstrap/README.md)
 verifies the matching 128-file source package, the selected graphics default,
 the model report and the boot timer. The v4 controller reader remains a
