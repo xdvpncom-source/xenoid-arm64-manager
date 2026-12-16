@@ -134,13 +134,26 @@ def prepare_registry(ssh, log):
     log.check()
 
 
+def check_qa_timer(ssh, log):
+    """Check maintenance after host setup without resuming paused updates."""
+    log.check()
+    result = ssh.root(['/usr/bin/systemctl', 'show', '--no-pager', '--property=LoadState,UnitFileState,ActiveState',
+                       'xenoid-qa-resources.timer'], timeout=30, capture=4096)
+    expected = [b'ActiveState=active', b'LoadState=loaded', b'UnitFileState=enabled']
+    require(result.code == 0 and sorted(result.stdout.splitlines()) == expected,
+            'xenoid_qa_resources_timer_not_ready')
+    log.check()
+
+
 def ensure_graphics_host(host_id, ssh, log, **kwargs):
     env = {'CANARY': None}
     exec(compile(asset('graphics.py', GRAPHICS), 'graphics.py', 'exec'), env)
     require(env['DESCRIPTOR'] == kwargs.get('descriptor_sha256') and type(host_id) is int
             and host_id > 0, 'unknown_panel_bootstrap')
     prepare_registry(ssh, log)
-    return env['ensure_graphics_host'](host_id, ssh, log, **kwargs)
+    result = env['ensure_graphics_host'](host_id, ssh, log, **kwargs)
+    check_qa_timer(ssh, log)
+    return result
 
 
 def verify_assets():

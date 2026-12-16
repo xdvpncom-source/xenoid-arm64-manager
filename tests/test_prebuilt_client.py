@@ -155,13 +155,19 @@ class Client(unittest.TestCase):
         def asset(name, pin):
             return graphics if name == 'graphics.py' else SOURCE
         with patch.object(panel, 'asset', side_effect=asset):
-            self.ssh.root.return_value = reply(dict(ok=True, mode='registry', initialized=True))
+            self.ssh.root.side_effect = [
+                reply(dict(ok=True, mode='registry', initialized=True)),
+                SimpleNamespace(code=0, stdout=b'LoadState=loaded\nActiveState=active\nUnitFileState=enabled\n')]
             self.assertEqual('checked', panel.ensure_graphics_host(
                 4, self.ssh, self.log, descriptor_sha256='pin'))
-            sent = self.ssh.root.call_args
+            sent, timer = self.ssh.root.call_args_list
+            self.assertEqual(timer.args[0], ['/usr/bin/systemctl', 'show', '--no-pager',
+                                             '--property=LoadState,UnitFileState,ActiveState',
+                                             'xenoid-qa-resources.timer'])
             self.assertEqual(sent.args[0], ['/usr/bin/python3', '-IB', '-'])
             self.assertIn(SOURCE, sent.kwargs['stdin'])
             compile(sent.kwargs['stdin'], 'registry', 'exec')
+            self.ssh.root.side_effect = None
             self.ssh.root.return_value = reply(dict(ok=True, mode='registry', initialized=1))
             with self.assertRaisesRegex(RuntimeError, 'invalid_registry_receipt'):
                 panel.ensure_graphics_host(4, self.ssh, self.log, descriptor_sha256='pin')
@@ -169,6 +175,24 @@ class Client(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'unknown_panel_bootstrap'):
                 panel.ensure_graphics_host(4, self.ssh, self.log, descriptor_sha256='different')
             self.ssh.root.assert_not_called()
+
+    def test_graphics_failure_skips_maintenance_check(self):
+        graphics = (b"DESCRIPTOR='pin'\n"
+                    b"def ensure_graphics_host(*args, **kw): raise RuntimeError('failed_graphics')\n")
+        with patch.object(panel, 'asset', return_value=graphics), patch.object(panel, 'prepare_registry'):
+            with self.assertRaisesRegex(RuntimeError, 'failed_graphics'):
+                panel.ensure_graphics_host(4, self.ssh, self.log, descriptor_sha256='pin')
+        self.ssh.root.assert_not_called()
+
+    def test_timer_must_be_loaded_enabled_and_active(self):
+        good = b'LoadState=loaded\nActiveState=active\nUnitFileState=enabled\n'
+        for code, output in [(1, good), (0, b''), (0, good.replace(b'=active', b'=inactive')),
+                             (0, good.replace(b'=enabled', b'=disabled')), (0, good + b'ActiveState=active\n'),
+                             (0, good.replace(b'=loaded', b'=masked'))]:
+            self.ssh.root.return_value = SimpleNamespace(code=code, stdout=output)
+            with self.assertRaisesRegex(RuntimeError, 'xenoid_qa_resources_timer_not_ready'):
+                panel.check_qa_timer(self.ssh, self.log)
+        self.assertTrue(all(c.args[0][1] == 'show' for c in self.ssh.root.call_args_list))
 
     def test_registry_creation_is_locked_idempotent_and_preserves_orphans(self):
         import os

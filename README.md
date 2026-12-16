@@ -371,8 +371,8 @@ profile replay. `xenoid-qa-resources.timer` also handles running containers afte
 a new container boot or configuration revision. It records container ID,
 Docker `StartedAt`, and configuration digest, so subsequent timer checks leave
 later script-selected FPS and display metrics alone. It never starts stopped
-devices. The installer verifies that the resource timer is enabled and
-active before reporting success. A stopped maintenance timer can leave
+devices. The panel prebuilt installer verifies that the resource timer is
+enabled and active after graphics setup, before device creation. A stopped maintenance timer can leave
 the native service in `transport_ready` at generation zero and stall later
 preparation. Check the timer and service status before considering an
 image change. Explicit `--force` calls wait for any in-flight timer operation on each

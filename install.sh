@@ -375,9 +375,4 @@ PYCAP
         printf 'Host reserves leave no automatic device capacity; no Android instance was created.\n'
     fi
 fi
-# An enabled timer may still be stopped after a previous update. Native QA
-# maintenance must be scheduled before installation is reported as complete.
-systemctl is-enabled --quiet xenoid-qa-resources.timer
-systemctl is-active --quiet xenoid-qa-resources.timer || systemctl start xenoid-qa-resources.timer
-systemctl is-active --quiet xenoid-qa-resources.timer
 printf 'Installed %s. List devices with sudo -H xenoid-fleet list.\n' "$launcher"

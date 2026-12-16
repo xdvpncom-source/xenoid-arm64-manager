@@ -13,6 +13,11 @@ It sends prebuilt cargo-ndk before the v0.1.54 host installer, then prepares the
 complete unit-file list to handle an absent worker template. It verifies
 timer triggers on both sides of the service PID checks.
 
+After graphics setup, managed installation and device creation verify that
+`xenoid-qa-resources.timer` is loaded, enabled and active. If the panel reports
+`xenoid_qa_resources_timer_not_ready`, check for an interrupted host update
+before resuming maintenance. The check leaves the timer state unchanged.
+
 Before the first health inventory, the panel initializes a missing registry
 with the upstream empty schema under the registry lock. It refuses to do so
 when it finds orphaned instances. It also creates the private runtime image
