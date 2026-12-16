@@ -220,6 +220,58 @@ class UiPreferencesTest(unittest.TestCase):
         self.assertEqual(baseline["native_country"], "SG")
         self.assertEqual(len(self.broker.actions), before)
 
+    def test_recreated_container_reuses_original_baselines_and_pins_new_plan(self):
+        self.config = {"native_location": {"country": "US", "randomize_carrier": True}}
+        self.complete(self.receipt())
+        paths = [self.root / (BINDING["instance_id"] + suffix)
+                 for suffix in (".baseline.json", ".native-location-baseline.json")]
+        originals = [path.read_bytes() for path in paths]
+        self.broker.binding["container_id"] = "c" * 64
+        self.broker.native_country = "US"
+        live = self.broker.regeneration_binding(self.manager)
+        plan = ui.capture(self.broker, self.manager, live, self.config, None, "next", state_dir=self.root)
+        self.assertEqual(plan["binding"], live)
+        self.assertEqual(plan["before_snapshot"], self.broker.snapshot)
+        self.assertEqual(ui.read_baseline(self.broker, self.manager, live, state_dir=self.root),
+                         {"snapshot": initial_snapshot(), "native_country": "SG"})
+        self.assertEqual(self.broker.native_baseline_calls, 1)
+        self.assertTrue(ui.restore(self.broker, self.manager, live, state_dir=self.root)["verified"])
+        self.assertEqual(self.broker.snapshot, initial_snapshot())
+        self.assertEqual([path.read_bytes() for path in paths], originals)
+
+    def test_recreated_container_still_rejects_stale_request_and_explicit_restore(self):
+        self.capture()
+        self.broker.binding["container_id"] = "c" * 64
+        path = self.root / (BINDING["instance_id"] + ".baseline.json")
+        before = len(self.broker.commands)
+        with self.assertRaisesRegex(ui.PreferencesPending, "binding_changed"):
+            self.capture("next")
+        with self.assertRaisesRegex(ui.PreferencesPending, "baseline_binding_or_digest_changed"):
+            ui.restore(self.broker, self.manager, baseline_path=path, state_dir=self.root)
+        self.assertEqual(len(self.broker.commands), before)
+
+    def test_recreated_container_rejects_invalid_historical_baselines(self):
+        self.config = {"native_location": {"country": "US", "randomize_carrier": True}}
+        self.capture()
+        self.broker.binding["container_id"] = "c" * 64
+        for suffix, digest, error in ((".baseline.json", "snapshot_sha256", "ui_preferences_baseline"),
+                                      (".native-location-baseline.json", "country_sha256", "ui_preferences_native_baseline")):
+            path = self.root / (BINDING["instance_id"] + suffix)
+            original = path.read_bytes()
+            for change in ({"instance_id": "02345678-1234-4234-8234-123456789abc"},
+                           {"resource_tag": "d" * 12}, {"container_id": "invalid"}, {}):
+                with self.subTest(suffix=suffix, change=change):
+                    saved = json.loads(original)
+                    saved["binding"].update(change)
+                    if not change:
+                        saved[digest] = "0" * 64
+                    elif digest == "country_sha256":
+                        saved[digest] = ui._digest({"binding": saved["binding"], "country": saved["country"]})
+                    path.write_text(json.dumps(saved))
+                    with self.assertRaisesRegex(ui.PreferencesPending, error + "_binding_or_digest_changed"):
+                        ui.read_baseline(self.broker, self.manager, state_dir=self.root)
+            path.write_bytes(original)
+
     def test_legacy_baseline_does_not_invent_native_country(self):
         self.capture()
         baseline = ui.read_baseline(self.broker, self.manager, state_dir=self.root)

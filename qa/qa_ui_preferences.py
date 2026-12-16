@@ -443,9 +443,22 @@ def _baseline(path, binding, snapshot):
     return _publish_once(path, value, lambda saved: _validate_baseline(saved, binding))
 
 
-def _validate_baseline(value, binding):
+def _baseline_binding_matches(saved, binding, *, exact=False):
+    """Instance baselines outlive containers. Live operations still use _binding."""
+    if not isinstance(saved, dict):
+        return False
+    container_id = saved.get("container_id")
+    if not isinstance(container_id, str) or not _CID.fullmatch(container_id):
+        return False
+    # Keep every other field (including resource_tag) pinned. An explicitly
+    # supplied restore file must belong to this exact runtime.
+    return saved == (binding if exact else {**binding, "container_id": container_id})
+
+
+def _validate_baseline(value, binding, *, exact=False):
     if (not isinstance(value, dict) or value.get("schema") != BASELINE_SCHEMA
-            or value.get("binding") != binding or _digest(value.get("snapshot")) != value.get("snapshot_sha256")):
+            or not _baseline_binding_matches(value.get("binding"), binding, exact=exact)
+            or _digest(value.get("snapshot")) != value.get("snapshot_sha256")):
         raise PreferencesPending("ui_preferences_baseline_binding_or_digest_changed")
     return _snapshot(value["snapshot"])
 
@@ -453,9 +466,9 @@ def _validate_baseline(value, binding):
 def _validate_native_baseline(value, binding):
     country = value.get("country") if isinstance(value, dict) else None
     if (not isinstance(value, dict) or value.get("schema") != NATIVE_BASELINE_SCHEMA
-            or value.get("binding") != binding or not isinstance(country, str)
+            or not _baseline_binding_matches(value.get("binding"), binding) or not isinstance(country, str)
             or not re.fullmatch(r"[A-Z]{2}", country)
-            or value.get("country_sha256") != _digest({"binding": binding, "country": country})):
+            or value.get("country_sha256") != _digest({"binding": value["binding"], "country": country})):
         raise PreferencesPending("ui_preferences_native_baseline_binding_or_digest_changed")
     return country
 
@@ -652,7 +665,7 @@ def restore(broker, manager, binding=None, deadline=None, *, baseline_path=None,
     """
     binding = _binding(broker, manager, binding)
     path = Path(baseline_path) if baseline_path is not None else Path(state_dir) / (binding["instance_id"] + ".baseline.json")
-    snapshot = _validate_baseline(_read(path), binding)
+    snapshot = _validate_baseline(_read(path), binding, exact=baseline_path is not None)
     _binding(broker, manager, binding)
     _helper(broker, manager, "restore", snapshot, deadline)
     actual = _helper(broker, manager, "read", None, deadline)
