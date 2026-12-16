@@ -283,11 +283,14 @@ without silently substituting another reader or input path.
 
 The Android runtime check starts with a two-second probe. If it times out,
 the reader revalidates the container and process before one longer probe
-within the original command deadline. Each later check reads the process
-ID, both start-time samples and boot ID in one guest call. The result must
-match the native epoch captured at startup. The five-second navigation
-deadline still includes the full verification. A runtime change or
-unconfirmed cleanup still prevents reuse of the reader.
+within the original command deadline. At startup, the reader compares
+the owned container's procfs view with the native runtime epoch. A verified
+mount lets the reader resample the namespace, init process, unique
+system_server process, start times and boot ID directly before and after each
+UI request. Hosts without a compatible mount use one guest command per
+sample. A failed verification during a request never switches methods.
+The five-second navigation deadline includes the full verification. A
+runtime change or unconfirmed cleanup prevents reuse of the reader.
 
 For a confirmed full-screen AdActivity with no individually recognized Close, the v17 scenario can use a freshly observed SystemUI Back after the editable 15-second grace. It permits one attempt per semantic ad state and still requires a fresh unobstructed app view. MainActivity, terms, permission and VPN windows do not use this path.
 

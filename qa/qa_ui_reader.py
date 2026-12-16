@@ -241,6 +241,7 @@ class PersistentUiReader:
         self.private = '/data/local/tmp/xenoid-ui-reader-' + os.urandom(16).hex()
         self.claim = os.urandom(16).hex()
         self.directory = self.binding = self.root = self.pidns = None
+        self._proc_mount = None
         self.launch_body = self.host_helper = None
         self.closed = self.started = False
         if not defer_start:
@@ -291,6 +292,7 @@ class PersistentUiReader:
                                     deadline, stopping, self._terminate, self._capture_cleanup)
             self._helper(self.pipe.identity, required=True)
             self._verify()
+            self._qualify_proc_mount()
             self.started = True
         except BaseException:
             self.close(force=True)
@@ -345,7 +347,104 @@ class PersistentUiReader:
         return {'pid':pid, 'pid_start':proc_record(pid)['starttime'], 'image':owned.get('Image'),
                 'instance':self.manager.context.instance_id, 'tag':self.manager.context.resource_tag}
 
+    def _qualify_proc_mount(self):
+        """Enable local observations only on a matching native procfs mount."""
+        try:
+            path = self.root / 'proc'
+            info = path.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_ino != 1:
+                return
+            device = f'{os.major(info.st_dev)}:{os.minor(info.st_dev)}'
+            entries = (self.root.parent / 'mountinfo').read_text().splitlines()
+            mounts = [line for line in entries if line.split()[4:5] == ['/proc']]
+            if (len(mounts) != 1 or mounts[0].split()[2:5] != [device, '/', '/proc']
+                    or not mounts[0].partition(' - ')[2].startswith('proc ')):
+                return
+            # Select the transport once. Never switch on failure during an
+            # observation or navigation, or retain a system_server sample.
+            mount = info.st_dev, info.st_ino
+            sample = self._proc_epoch(mount, self.deadline)
+        except (OSError, ValueError):
+            return  # The host does not expose a compatible procfs view.
+        if sample is not None:
+            if sample != self.binding['epoch']:
+                raise UiReaderError('ui_reader_runtime_changed')
+            self._proc_mount = mount
+
+    def _proc_epoch(self, mount, deadline):
+        """Sample the owned guest directly, without starting another Docker CLI."""
+        def check_time():
+            if self.stopping.is_set():
+                raise UiReaderError('ui_reader_stopping')
+            if deadline is not None and time.monotonic() >= deadline:
+                raise EpochTimeout('ui_reader_epoch_unreadable')
+
+        check_time()
+        directory = os.open(self.root / 'proc', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            info = os.fstat(directory)
+            if (info.st_dev, info.st_ino) != mount:
+                raise UiReaderError('ui_reader_runtime_changed')
+
+            def read(name, limit, *, boot=False):
+                fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+                try:
+                    meta = os.fstat(fd)
+                    # The guest boot ID may itself be a bind mount.
+                    if not stat.S_ISREG(meta.st_mode) or (not boot and meta.st_dev != mount[0]):
+                        raise UiReaderError('ui_reader_epoch_unreadable')
+                    data = os.read(fd, limit + 1)
+                    if len(data) > limit:
+                        raise UiReaderError('ui_reader_epoch_unreadable')
+                    return data
+                finally:
+                    os.close(fd)
+
+            def server():
+                found = []
+                for entry in os.listdir(directory):
+                    if not entry.isdigit():
+                        continue
+                    check_time()
+                    try:
+                        if read(entry + '/comm', 64) == b'system_server\n':
+                            found.append(entry)
+                    except (FileNotFoundError, ProcessLookupError):
+                        continue  # An unrelated process exited during enumeration.
+                if len(found) != 1:
+                    return None
+                pid = found[0]
+                if (os.readlink(pid + '/ns/pid', dir_fd=directory) != self.pidns
+                        or read(pid + '/cmdline', 4096).split(b'\0', 1)[0] != b'system_server'):
+                    return None
+                return pid
+
+            def check_init():
+                if (os.readlink('1/ns/pid', dir_fd=directory) != self.pidns
+                        or self.manager._proc_start_time(read('1/stat', 4096).decode('ascii')) != self.binding['pid_start']):
+                    raise UiReaderError('ui_reader_runtime_changed')
+
+            check_init()
+            pid = server()
+            if not pid:
+                return None
+            before = read(pid + '/stat', 4096).decode('ascii')
+            boot = read('sys/kernel/random/boot_id', 128, boot=True).decode('ascii').strip()
+            after = read(pid + '/stat', 4096).decode('ascii')
+            if server() != pid:
+                return None
+            check_init()
+            check_time()
+            return self._epoch_digest(pid, before, boot, after)
+        finally:
+            os.close(directory)
+
     def _batch_epoch(self, deadline):
+        if getattr(self, '_proc_mount', None) is not None:
+            try:
+                return self._proc_epoch(self._proc_mount, deadline)
+            except (OSError, ValueError) as error:
+                raise UiReaderError('ui_reader_epoch_unreadable') from error
         # Match RuntimeManager._userspace_runtime_epoch's v1 material, using
         # the container ID just verified under the existing instance lock.
         limit = 2 * 4096 + 256 + 128 + 4  # two stat records, PID, boot ID and line breaks
@@ -353,7 +452,9 @@ class PersistentUiReader:
         lines = output.splitlines() if isinstance(output, str) else []
         if len(lines) != 4:
             return None
-        pid, before, boot_id, after = lines
+        return self._epoch_digest(*lines)
+
+    def _epoch_digest(self, pid, before, boot_id, after):
         if (not re.fullmatch(r'[0-9a-f]{64}', self.container_id)
                 or not re.fullmatch(r'[1-9][0-9]{0,9}', pid)
                 or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot_id)
@@ -369,6 +470,9 @@ class PersistentUiReader:
         runtime = self._runtime_binding(self.deadline if include_epoch else None)
         if not include_epoch:
             return dict(runtime, epoch=None)
+        if getattr(self, '_proc_mount', None) is not None and any(
+                self.binding[key] != value for key, value in runtime.items()):
+            raise UiReaderError('ui_reader_runtime_changed')
         # Anchor the reader with the native implementation before using the
         # batch equivalent. Never fall back after an inconclusive batch.
         anchor = (getattr(self, 'binding', None) or {}).get('epoch')
