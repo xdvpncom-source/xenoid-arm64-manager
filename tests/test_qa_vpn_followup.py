@@ -200,8 +200,8 @@ class FinalRouteTests(TestCase):
 
     def test_delayed_route_needs_clear_unchanged_application(self):
         probes = [dict(connected=False, retried=False), dict(connected=True, retried=False)]
-        d = self.check(probes)
-        self.assertEqual((d.now, d.check_v2_connection.call_count, len(d.calls)), (10, 2, 1))
+        d = self.check([*probes, dict(connected=True, retried=False)])
+        self.assertEqual((d.now, d.check_v2_connection.call_count, len(d.calls)), (10, 3, 1))
         for changed in (lambda d: d.home, lambda d: d.view(user=12), lambda d: d.view(activity='.AdActivity')):
             with self.assertRaisesRegex(RuntimeError, 'clear app'):
                 self.check(probes, screen=changed)

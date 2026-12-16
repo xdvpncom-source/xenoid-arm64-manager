@@ -14,7 +14,7 @@ import uuid
 from xenoid_device import Device
 
 RUN_SETTINGS = {
-    "repeat_count": 0, "initial_delay": 0, "timeout": 0,
+    "repeat_count": 0, "initial_delay": 0, "timeout": 0, "interval": 0,
     "command_timeout": 60, "verify_apk": True,
 }
 # With both DISPLAY values None, inherit the central panel resource/profile
@@ -57,9 +57,13 @@ VPN_READY_SECONDS = 180
 CONNECT_RENDER_SECONDS = 6             # Leave the initial focus transfer free of UI hierarchy reads.
 VPN_ROUTE_GRACE_SECONDS = 45           # Allow the VPN service to finish connecting, without another Connect.
 VPN_ROUTE_POLL_SECONDS = 10
+VPN_ROUTE_VIEW_SECONDS = 15            # Confirm a recovered route and its foreground before cleanup.
 POST_ACTION_QUIET_SECONDS = 2
 CONTINUE_AFTER_CYCLE_ERROR = True
 FAILED_CYCLE_BACKOFF_SECONDS = 15
+# This shared workflow owns its normal interval (zero). The supervisor persists
+# the next interval and retry deadline per run, even across a worker restart.
+VPN_RETRY_WINDOWS = ((45, 60), (90, 120), (180, 225), (240, 300))
 RETRY_EXIT_CODE = 75
 DISMISS_ANDROID_CRASH_DIALOGS = True
 # Draw once after a successful app cycle and cleanup. A matching draw runs the
@@ -1956,6 +1960,24 @@ class Cycle:
         return (isinstance(result, dict) and result.get("connected") is True
                 and result.get("retried") is False)
 
+    def confirm_recovered_vpn_route(self):
+        """Only a route already found in time earns this read-only confirmation."""
+        deadline = time.monotonic() + VPN_ROUTE_VIEW_SECONDS
+        current = self.observe()
+        # Retry one empty reader result. A conflicting or unstable window is final.
+        if current is None and (self.last_observation_error or "").rsplit(": ", 1)[-1] in {
+                "ui_reader_timeout", "stock_dump_no_xml"}:
+            remaining = deadline - time.monotonic()
+            if remaining > 1:
+                time.sleep(1)
+                if time.monotonic() < deadline:
+                    current = self.observe()
+        if (time.monotonic() >= deadline or not self.ad_screen_clear(current)
+                or not self.vpn_return_focus(current)):
+            raise RuntimeError("Unable to confirm clear app after VPN route recovery")
+        if not self.returned_vpn_route() or time.monotonic() >= deadline:
+            raise VPNRouteUnavailable("Assigned VPN route no longer confirmed after VPN route recovery")
+
     def finish_vpn_check(self, seen):
         """Check the assigned UID's route before the intentional app shutdown."""
         deadline = time.monotonic() + VPN_ROUTE_GRACE_SECONDS
@@ -1967,20 +1989,16 @@ class Cycle:
                 break
             if connected:
                 if probes > 1:
-                    # The foreground may have changed during the extra wait.
-                    # This check is read-only and cannot spend an input offer.
-                    current = self.observe()
-                    if (time.monotonic() >= deadline or not self.ad_screen_clear(current)
-                            or not self.vpn_return_focus(current)):
-                        raise RuntimeError("Unable to confirm clear app after VPN route recovery")
+                    self.confirm_recovered_vpn_route()
+                    probes += 1
                 self.log(f"Assigned VPN route verified before cleanup (probes={probes})")
                 return
             if probes == 1:
                 self.log("Waiting for assigned VPN route before cleanup; no Connect replay")
             time.sleep(min(VPN_ROUTE_POLL_SECONDS, max(0, deadline - time.monotonic())))
         if seen:
-            raise RuntimeError("Previously verified VPN route unavailable before cleanup")
-        raise RuntimeError("No verified VPN route during dwell or before cleanup")
+            raise VPNRouteUnavailable("Previously verified VPN route unavailable before cleanup")
+        raise VPNRouteUnavailable("No verified VPN route during dwell or before cleanup")
 
     def vpn_status_labels(self, window):
         return {word for c in controls(window) if c.get("package", self.package) == self.package
@@ -2450,14 +2468,38 @@ def configure_display(device, scale):
     return summary
 
 
+class VPNRouteUnavailable(RuntimeError):
+    """Android did not confirm the assigned VPN route at the final check."""
+
+
+def consume_vpn_delay(device, settings):
+    """Consume only a delay this zero-interval shared workflow can schedule."""
+    if RUN_SETTINGS.get("interval") != 0 or not isinstance(settings, dict):
+        return None
+    current = settings.get("interval")
+    if type(current) is not int:
+        return None
+    if current == 0:
+        return 0
+    for stage, (low, high) in enumerate(VPN_RETRY_WINDOWS):
+        if low <= current <= high:
+            # The supervisor already waited. Restore the normal cadence before
+            # any app action so success or an unrelated fault ends the streak.
+            device.configure_run(interval=0)
+            return min(stage + 1, len(VPN_RETRY_WINDOWS) - 1)
+    return None
+
+
 def main():
     device = Device()
+    vpn_stage = None
     cycle = None
     try:
         cycle = Cycle(device, "")
         cycle.service_crash_once()
         # The assignment is the only source of the target; never use foreground fallback.
-        device.configure_run(package=None, verify_apk=True)
+        settings = device.configure_run(package=None, verify_apk=True)
+        vpn_stage = consume_vpn_delay(device, settings)
         package = device.app_package()
         if not isinstance(package, str) or not package:
             raise ValueError("The device has no resolvable assigned APK")
@@ -2476,7 +2518,7 @@ def main():
                 or type(AD_SKIP_SAME_STATE_ATTEMPT_LIMIT) is not int or AD_SKIP_SAME_STATE_ATTEMPT_LIMIT < 0
                 or any(type(value) not in (int, float) or not math.isfinite(value) or value <= 0
                        for value in (AD_STATE_POLL_SECONDS, AD_COUNTDOWN_RECHECK_SECONDS,
-                                     VPN_ROUTE_GRACE_SECONDS, VPN_ROUTE_POLL_SECONDS))
+                                     VPN_ROUTE_GRACE_SECONDS, VPN_ROUTE_POLL_SECONDS, VPN_ROUTE_VIEW_SECONDS))
                 or type(AD_COUNTDOWN_TOP_FRACTION) not in (int, float)
                 or not 0 < AD_COUNTDOWN_TOP_FRACTION <= 1):
             raise ValueError("Invalid script timing settings")
@@ -2488,6 +2530,16 @@ def main():
         device.log("QA attempt failed: " + type(error).__name__ + ": " + str(error))
         if not CONTINUE_AFTER_CYCLE_ERROR:
             raise
+        if isinstance(error, VPNRouteUnavailable) and vpn_stage is not None:
+            delay = random.randint(*VPN_RETRY_WINDOWS[vpn_stage])
+            try:
+                saved = device.configure_run(interval=delay)
+            except (RuntimeError, OSError) as exc:
+                device.log("VPN retry scheduling failed: " + type(exc).__name__)
+            else:
+                if isinstance(saved, dict) and saved.get("interval") == delay:
+                    device.log(f"VPN route unavailable, retry stage {vpn_stage + 1} in {delay}s. Attempt failed")
+                    raise SystemExit(RETRY_EXIT_CODE)
         device.log(f"Retry requested after {FAILED_CYCLE_BACKOFF_SECONDS}s; this attempt is not successful")
         if cycle is not None:
             cycle.wait(FAILED_CYCLE_BACKOFF_SECONDS, fail_on_target_crash=False)

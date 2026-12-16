@@ -523,11 +523,13 @@ def native_proxy_maintenance(manager, owned, config, document, *, broker=None):
     return result
 
 
-# The tested Android DS image uses the same Gallivm code in both drivers.
+# Match each tested graphics receipt to its own fixed guest driver checks.
 # This is a process-start option. Do not restart Android or any application.
 DS_PATCH = "e632a40436a8acba256e2e5e6c3fc35ababd59487cfe3894f5352f72a6434adf"
 DS_SELECTION = "a0821eb87cea543f7c9b8408f3cd940a2e8d1671a2fe52d92273b9088aa3882c"
-_DS_SAMPLING = r"""
+YUV_PATCH = "0c11ccec3a61b932e47f111cd2ec7f7e93010a82524f9d507e577169066f88a2"
+YUV_SELECTION = "072829c9ffa10ef96f6db026ec3aa8b3b26d604f06f6dbd7217b915d3b3d01ef"
+_SAMPLING_PREFLIGHT = r"""
 set -eu
 skip() { echo "$1"; exit 0; }
 check_driver() {
@@ -549,8 +551,8 @@ done
 current=$(getprop "$key")
 [ "$current" != "$wanted" ] || skip present
 [ -z "$current" ] || skip custom
-check_driver /vendor/lib64/libgallium_dri.so 0691564be7dc6eba340602873fd26b2f9e3f1c51d33adf69196342d05f090941
-check_driver /vendor/lib64/hw/vulkan.lvp.so dba72650e7a9b0f6e5b1ae5a1f1f0d8a2094b9a1d56624d3d325297e0456a596
+"""
+_SAMPLING_APPLY = r"""
 current=$(getprop "$key")
 [ -z "$current" ] || skip custom
 setprop "$key" "$wanted"
@@ -558,6 +560,15 @@ actual=$(getprop "$key")
 [ "$actual" = "$wanted" ] || exit 1
 echo applied
 """
+_DS_SAMPLING = _SAMPLING_PREFLIGHT + """
+check_driver /vendor/lib64/libgallium_dri.so 0691564be7dc6eba340602873fd26b2f9e3f1c51d33adf69196342d05f090941
+check_driver /vendor/lib64/hw/vulkan.lvp.so dba72650e7a9b0f6e5b1ae5a1f1f0d8a2094b9a1d56624d3d325297e0456a596
+""" + _SAMPLING_APPLY
+_YUV_SAMPLING = _SAMPLING_PREFLIGHT + """
+check_driver /vendor/lib64/egl/libEGL_mesa.so 6390727db5a8272309c6d55f1df30231ae16d50aec1b0c6b77d0302bf806da97
+check_driver /vendor/lib64/hw/vulkan.lvp.so 391e519473e14f2778e147ab3e1a1da0360c83f5663e249b24e939268a9afb97
+check_driver /vendor/lib64/libgallium_dri.so d71b5c7d7ec4dac7eafd233fe8b08a76c45b7b4c38495513a7d77d907a96325b
+""" + _SAMPLING_APPLY
 
 
 def ensure_ds_sampling(broker, manager, owned, *, deadline):
@@ -568,10 +579,17 @@ def ensure_ds_sampling(broker, manager, owned, *, deadline):
             or (owned.get("HostConfig") or {}).get("NanoCpus") != 1_000_000_000):
         raise ValueError("ds_sampling_owner_or_quota_changed")
     path = manager.context.state_root / "graphics-patch" / "graphics-patch.json"
-    patch = _private_json(path, maximum=128 * 1024)
-    if not patch or patch.get("patchId") != DS_PATCH or patch.get("selectionManifestSha256") != DS_SELECTION:
+    patch = _private_json(path, maximum=128 * 1024) or {}
+    # A receipt has one binding. Reject mixed fields even if one digest matches.
+    binding = {key: patch[key] for key in ("selectionManifestSha256", "versionedManifestSha256") if key in patch}
+    if patch.get("patchId") == DS_PATCH and binding == {"selectionManifestSha256": DS_SELECTION}:
+        script = _DS_SAMPLING
+    elif patch.get("patchId") == YUV_PATCH and binding in (
+            {"selectionManifestSha256": YUV_SELECTION}, {"versionedManifestSha256": YUV_SELECTION}):
+        script = _YUV_SAMPLING
+    else:
         return {"changed": False, "skipped": "other_graphics"}
-    result = broker.native_display_exec(manager, ["sh", "-c", _DS_SAMPLING], deadline=deadline, check=True)
+    result = broker.native_display_exec(manager, ["sh", "-c", script], deadline=deadline, check=True)
     state = result.stdout.decode("ascii").strip()
     if state not in {"other_driver", "boot_pending", "custom", "present", "applied"}:
         raise ValueError("ds_sampling_unconfirmed")

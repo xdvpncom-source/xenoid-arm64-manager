@@ -1,0 +1,8 @@
+# Byte-exact upstream notices, reviewed transactions, patches and binary deltas.
+notices/** -text -whitespace
+*.patch -text whitespace=-blank-at-eol
+legacy/ds.py -text whitespace=-blank-at-eof
+legacy/previous.py -text
+*/migration.py -text whitespace=-blank-at-eof
+pkg/deltas/*.bsdiff binary
+pkg/candidate.json -text

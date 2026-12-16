@@ -24,3 +24,11 @@ loader ASTC, shared-exponent and subpass tests. Its cold rollback restored
 the previous receipt and root filesystem inode. Nine baseline graphics
 checks passed after restoration. These results cover the tested paths.
 They establish neither full Vulkan conformance nor physical GPU equivalence.
+
+
+## Android video buffer imports
+
+The [Android YUV source package](../../../addons/rootfs-graphics/mesa-yuv/README.md)
+contains patch 0010 for the DS source overlay, the three library hashes,
+regression tests and the cold migration code. The EGL producer interface,
+Gallium plane bounds and Vulkan consumer are qualified together.

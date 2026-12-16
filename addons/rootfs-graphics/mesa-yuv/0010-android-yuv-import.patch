@@ -1,0 +1,182 @@
+--- a/src/util/u_gralloc/u_gralloc_fallback.c
++++ b/src/util/u_gralloc/u_gralloc_fallback.c
+@@ -30,7 +30,7 @@
+ static unsigned
+ get_native_buffer_fds(const native_handle_t *handle, int fds[3])
+ {
+-   if (!handle)
++   if (!handle || handle->numFds <= 0 || handle->numFds > 3)
+       return 0;
+ 
+    /*
+@@ -44,6 +44,56 @@
+    return handle->numFds;
+ }
+ 
++/* The Xenoid LP64 camera handle (one fd, 13 ints) describes a linear
++ * allocation with Y at byte zero. Its mapper returns actual CPU addresses
++ * even for a metadata-only lock. Verify the producer and exact layout while
++ * locked, then emit byte offsets. Never truncate a pointer to a DRI offset.
++ * All geometry below is positive and bounded by INT_MAX before promotion.
++ */
++static int
++xenoid_yuv_offsets(const struct u_gralloc_buffer_handle *hnd,
++                   struct android_ycbcr *v)
++{
++   const native_handle_t *handle = hnd->handle;
++   if (handle->version != sizeof(*handle) || handle->numFds != 1 ||
++       handle->numInts != 13 || sizeof(uintptr_t) != 8)
++      return -EINVAL;
++
++   const int *data = handle->data;
++   const int format = data[9];
++   const bool planar = format == HAL_PIXEL_FORMAT_YV12;
++   if (data[1] != 0x03141592 || data[2] != 0 || data[3] <= 0 ||
++       data[4] != 0 || data[10] <= 0 || data[11] <= 0 ||
++       (!planar && format != HAL_PIXEL_FORMAT_YCbCr_420_888) ||
++       (format != hnd->hal_format &&
++        hnd->hal_format != HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED))
++      return -EINVAL;
++
++   uint64_t base;
++   memcpy(&base, &data[5], sizeof(base));
++   const uint64_t pitch = ((uint64_t)data[10] + 15) & ~UINT64_C(15);
++   const uint64_t rows = ((uint64_t)data[11] + 1) & ~UINT64_C(1);
++   const uint64_t cpitch = planar ? (pitch / 2 + 15) & ~UINT64_C(15) : pitch;
++   const uint64_t ysize = pitch * rows;
++   const uint64_t csize = cpitch * (rows / 2);
++   const uint64_t total = ysize + (planar ? 2 : 1) * csize;
++   const uint64_t cb = planar ? ysize + csize : ysize;
++   const uint64_t cr = planar ? ysize : ysize + 1;
++   if (total > (uint64_t)data[3] || base > UINTPTR_MAX - total ||
++       data[12] != (int)pitch || data[13] != (int)cpitch ||
++       v->ystride != pitch || v->cstride != cpitch ||
++       v->chroma_step != (planar ? 1 : 2) ||
++       ((uintptr_t)v->y != base && v->y != NULL) ||
++       (uintptr_t)v->cb != (uintptr_t)v->y + cb ||
++       (uintptr_t)v->cr != (uintptr_t)v->y + cr)
++      return -EINVAL;
++
++   v->y = NULL;
++   v->cb = (void *)(uintptr_t)cb;
++   v->cr = (void *)(uintptr_t)cr;
++   return 0;
++}
++
+ static int
+ fallback_gralloc_get_yuv_info(struct u_gralloc *gralloc,
+                               struct u_gralloc_buffer_handle *hnd,
+@@ -60,7 +110,7 @@
+    if (num_fds == 0)
+       return -EINVAL;
+ 
+-   if (!gr_mod || !gr_mod->lock_ycbcr) {
++   if (!gr_mod || !gr_mod->lock_ycbcr || !gr_mod->unlock) {
+       return -EINVAL;
+    }
+ 
+@@ -75,7 +125,14 @@
+       mesa_logw("gralloc->lock_ycbcr failed: %d", ret);
+       return -EINVAL;
+    }
+-   gr_mod->unlock(gr_mod, hnd->handle);
++   if (gr->xenoid_linear_getter)
++      ret = xenoid_yuv_offsets(hnd, &ycbcr);
++   if (gr_mod->unlock(gr_mod, hnd->handle) || ret)
++      return -EINVAL;
++   if ((uintptr_t)ycbcr.y > INT_MAX || (uintptr_t)ycbcr.cb > INT_MAX ||
++       (uintptr_t)ycbcr.cr > INT_MAX || !ycbcr.ystride || !ycbcr.cstride ||
++       ycbcr.ystride > INT_MAX || ycbcr.cstride > INT_MAX)
++      return -EINVAL;
+ 
+    ret = bufferinfo_from_ycbcr(&ycbcr, hnd, out);
+    if (ret)
+@@ -91,10 +148,9 @@
+       if (out->num_planes == 3)
+          out->fds[2] = fds[0];
+    } else {
+-      assert(num_fds == out->num_planes);
+-      out->fds[0] = fds[0];
+-      out->fds[1] = fds[1];
+-      out->fds[2] = fds[2];
++      if (num_fds != out->num_planes)
++         return -EINVAL;
++      memcpy(out->fds, fds, num_fds * sizeof(*fds));
+    }
+ 
+    return 0;
+--- a/src/gallium/frontends/dri/dri2.c
++++ b/src/gallium/frontends/dri/dri2.c
+@@ -1393,6 +1393,10 @@
+          goto exit;
+       }
+ 
++      if (offsets[i] < 0 || strides[i] <= 0) {
++         err = __DRI_IMAGE_ERROR_BAD_PARAMETER;
++         goto exit;
++      }
+       whandles[i].type = WINSYS_HANDLE_TYPE_FD;
+       whandles[i].handle = (unsigned)fds[i];
+       whandles[i].stride = (unsigned)strides[i];
+--- a/src/gallium/drivers/llvmpipe/lp_texture.c
++++ b/src/gallium/drivers/llvmpipe/lp_texture.c
+@@ -719,10 +719,10 @@
+    struct sw_winsys *winsys = screen->winsys;
+    struct llvmpipe_resource *lpr;
+ 
+-   /* no multisampled */
+-   assert(template->nr_samples < 2);
+-   /* no miplevels */
+-   assert(template->last_level == 0);
++   /* A shared image plane describes exactly one level and one sample. */
++   if (template->nr_samples > 1 || template->nr_storage_samples > 1 ||
++       template->last_level != 0)
++      return NULL;
+ 
+    lpr = CALLOC_STRUCT(llvmpipe_resource);
+    if (!lpr) {
+@@ -763,12 +763,30 @@
+           _screen->import_memory_fd(_screen, whandle->handle,
+                                     (struct pipe_memory_allocation**)&alloc,
+                                     &size, true)) {
++         /* The allocation may hold several YUV planes which share one fd.
++          * Validate the actual plane extent, not the internally padded
++          * raster height. Only form a pointer after checking the last row.
++          */
++         const uint64_t rows = util_format_get_nblocksy(template->format,
++                                                        template->height0);
++         const uint64_t row_bytes =
++            (uint64_t)util_format_get_nblocksx(template->format, template->width0) *
++            util_format_get_blocksize(template->format);
++         if (!rows || !row_bytes || row_bytes > whandle->stride ||
++             (uint64_t)nblocksy * whandle->stride > UINT32_MAX ||
++             whandle->offset > size ||
++             (rows - 1) * whandle->stride + row_bytes > size - whandle->offset) {
++            _screen->free_memory_fd(_screen, (struct pipe_memory_allocation *)alloc);
++            goto no_dt;
++         }
+          void *data = (char*)alloc->cpu_addr + whandle->offset;
+          lpr->dt = winsys->displaytarget_create_mapped(winsys, template->bind,
+                                                        template->format, template->width0, template->height0,
+                                                        whandle->stride, data);
+-         if (!lpr->dt)
++         if (!lpr->dt) {
++            _screen->free_memory_fd(_screen, (struct pipe_memory_allocation *)alloc);
+             goto no_dt;
++         }
+          lpr->dmabuf_alloc = alloc;
+          lpr->dmabuf = true;
+          lpr->tex_data = data;
+@@ -777,6 +795,12 @@
+       } else
+ #endif
+       {
++#if DETECT_OS_ANDROID
++         /* A failed fd mapping must not fall through to a second mapper
++          * that recomputes the pitch and has no plane extent check. */
++         if (whandle->type == WINSYS_HANDLE_TYPE_FD)
++            goto no_dt;
++#endif
+          lpr->dt = winsys->displaytarget_from_handle(winsys,
+                                                      template,
+                                                      whandle,

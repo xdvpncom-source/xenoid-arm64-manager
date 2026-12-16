@@ -18,6 +18,13 @@ LIBS = {
     '/vendor/lib64/libgallium_dri.so': '0691564be7dc6eba340602873fd26b2f9e3f1c51d33adf69196342d05f090941',
     '/vendor/lib64/hw/vulkan.lvp.so': 'dba72650e7a9b0f6e5b1ae5a1f1f0d8a2094b9a1d56624d3d325297e0456a596',
 }
+YUV_PATCH = '0c11ccec3a61b932e47f111cd2ec7f7e93010a82524f9d507e577169066f88a2'
+YUV_SELECTION = '072829c9ffa10ef96f6db026ec3aa8b3b26d604f06f6dbd7217b915d3b3d01ef'
+YUV_LIBS = {
+    '/vendor/lib64/egl/libEGL_mesa.so': '6390727db5a8272309c6d55f1df30231ae16d50aec1b0c6b77d0302bf806da97',
+    '/vendor/lib64/hw/vulkan.lvp.so': '391e519473e14f2778e147ab3e1a1da0360c83f5663e249b24e939268a9afb97',
+    '/vendor/lib64/libgallium_dri.so': 'd71b5c7d7ec4dac7eafd233fe8b08a76c45b7b4c38495513a7d77d907a96325b',
+}
 PROPS = {'sys.boot_completed': '1', 'ro.hardware.egl': 'mesa', 'ro.hardware.vulkan': 'lvp'}
 OVERRIDES = ('debug.hwui.renderer', 'debug.mesa.lp.num.threads', PROP,
              'vendor.mesa.gallivm.perf', 'mesa.gallivm.perf',
@@ -39,7 +46,7 @@ case "$tool" in
     sha256sum)
         test "$#" = 1
         case "$1" in
-            /vendor/lib64/libgallium_dri.so|/vendor/lib64/hw/vulkan.lvp.so) ;;
+            /vendor/lib64/libgallium_dri.so|/vendor/lib64/hw/vulkan.lvp.so|/vendor/lib64/egl/libEGL_mesa.so) ;;
             *) exit 2 ;;
         esac
         if test -f during_hash; then echo manual > prop.debug.mesa.gallivm.perf; fi
@@ -68,10 +75,13 @@ class SamplingTests(unittest.TestCase):
             (self.guest / name).chmod(0o700)
         for key, value in PROPS.items():
             (self.guest / ('prop.' + key)).write_text(value + '\n')
-        for path, digest in LIBS.items():
-            (self.guest / (Path(path).name + '.sha')).write_text(digest)
+        self.drivers(LIBS)
         self.trace = self.guest / 'trace'
         self.target = self.guest / ('prop.' + PROP)
+
+    def drivers(self, libs):
+        for path, digest in libs.items():
+            (self.guest / (Path(path).name + '.sha')).write_text(digest)
 
     def execute(self, manager, args, *, deadline, check):
         self.assertIs(manager, self.manager)
@@ -106,6 +116,60 @@ class SamplingTests(unittest.TestCase):
         self.selection.symlink_to(real)
         with self.assertRaises(ValueError):
             self.apply()
+        self.broker.native_display_exec.assert_not_called()
+
+    def test_yuv_receipts_require_all_three_drivers_and_remain_unchanged(self):
+        self.drivers(YUV_LIBS)
+        for field in ('selectionManifestSha256', 'versionedManifestSha256'):
+            with self.subTest(field=field):
+                receipt = json.dumps({'patchId': YUV_PATCH, field: YUV_SELECTION})
+                self.selection.write_text(receipt)
+                self.trace.write_text('')
+                self.assertIs(self.apply()['changed'], True)
+                lines = self.trace.read_text().splitlines()
+                before = lines[:lines.index('setprop ' + PROP + ' ' + VALUE)]
+                self.assertCountEqual([row for row in before if row.startswith('sha256sum ')],
+                                      ['sha256sum ' + name for name in YUV_LIBS])
+                self.assertIs(self.apply()['changed'], False)
+                self.assertEqual(self.trace.read_text().count('setprop '), 1)
+                self.assertEqual(self.selection.read_text(), receipt)
+                self.assertEqual(list(self.selection.parent.iterdir()), [self.selection])
+                self.target.unlink()
+
+    def test_yuv_rejects_mismatched_drivers_and_preserves_overrides(self):
+        self.selection.write_text(json.dumps(dict(patchId=YUV_PATCH, selectionManifestSha256=YUV_SELECTION)))
+        for name in YUV_LIBS:
+            with self.subTest(name=name):
+                self.drivers({**YUV_LIBS, name: LIBS.get(name, '0' * 64)})
+                self.assertIs(self.apply()['changed'], False)
+        self.drivers(YUV_LIBS)
+        for key in OVERRIDES:
+            with self.subTest(key=key):
+                prop = self.guest / ('prop.' + key)
+                prop.write_text('manual')
+                self.assertIs(self.apply()['changed'], False)
+                self.assertEqual(prop.read_text(), 'manual')
+                prop.unlink()
+        self.selection.write_text(json.dumps(dict(patchId=runtime.DS_PATCH, selectionManifestSha256=runtime.DS_SELECTION)))
+        self.assertIs(self.apply()['changed'], False)
+        self.assertNotIn('setprop ', self.trace.read_text())
+
+    def test_unbound_crossed_or_mixed_receipts_never_reach_guest(self):
+        for receipt in (
+                dict(patchId=YUV_PATCH),
+                dict(patchId=YUV_PATCH, selectionManifestSha256=runtime.DS_SELECTION),
+                dict(patchId=YUV_PATCH, versionedManifestSha256=runtime.DS_SELECTION),
+                dict(patchId=runtime.DS_PATCH, selectionManifestSha256=YUV_SELECTION),
+                dict(patchId=runtime.DS_PATCH, versionedManifestSha256=runtime.DS_SELECTION),
+                dict(patchId=runtime.DS_PATCH, selectionManifestSha256=runtime.DS_SELECTION,
+                     versionedManifestSha256=YUV_SELECTION),
+                dict(patchId=YUV_PATCH, selectionManifestSha256=YUV_SELECTION,
+                     versionedManifestSha256=runtime.DS_SELECTION),
+                dict(patchId=YUV_PATCH, selectionManifestSha256=YUV_SELECTION,
+                     versionedManifestSha256=YUV_SELECTION)):
+            with self.subTest(receipt=receipt):
+                self.selection.write_text(json.dumps(receipt))
+                self.assertIs(self.apply()['changed'], False)
         self.broker.native_display_exec.assert_not_called()
 
     def test_reject_stale_stopped_or_non_single_core_before_exec(self):
