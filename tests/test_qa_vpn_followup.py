@@ -126,6 +126,56 @@ class VpnFollowupTests(TestCase):
         self.assertEqual(d.events[-1], 'refresh')
 
 
+class ConnectFocusTests(TestCase):
+    def test_initial_read_yields_to_the_first_frame_only_after_connect(self):
+        for elapsed, expected in ((0, 6), (4, 6), (9, 9)):
+            with self.subTest(elapsed=elapsed):
+                d = FollowupSession()
+                d.views = [d.screen]
+                cycle = m.Cycle(d, 'qa.test')
+                with patch.object(m, 'time', d):
+                    cycle.connect(d.connect)
+                    d.sleep(elapsed)
+                    cycle.approve_vpn(ads=False)
+                self.assertEqual(d.observed_at, expected)
+                self.assertEqual(d.events, ['inspect', 'grant'])
+                self.assertEqual(len(d.taps), 1)
+
+    def test_render_wait_cannot_extend_the_readiness_deadline(self):
+        d = FollowupSession()
+        d.views = [d.screen]
+        cycle = m.Cycle(d, 'qa.test')
+        with patch.object(m, 'time', d), patch.object(m, 'VPN_READY_SECONDS', 3):
+            cycle.connect(d.connect)
+            with self.assertRaisesRegex(RuntimeError, 'No readable'):
+                cycle.approve_vpn(ads=False)
+        self.assertEqual(d.now, 3)
+        self.assertFalse(d.events)
+        self.assertEqual(len(d.taps), 1)
+
+    def test_other_input_does_not_delay_an_independent_read(self):
+        d = FollowupSession()
+        d.views = [d.screen]
+        cycle = m.Cycle(d, 'qa.test')
+        with patch.object(m, 'time', d):
+            cycle.last_action = d.now
+            cycle.approve_vpn(ads=False)
+        self.assertEqual(d.observed_at, 0)
+        self.assertEqual(d.events, ['inspect', 'grant'])
+
+    def test_consent_after_focus_change_is_still_a_stop(self):
+        d = FollowupSession()
+        d.views = [d.view(m.VPN_PACKAGE, '.ConfirmDialog', 'OK')]
+        cycle = m.Cycle(d, 'qa.test')
+        with patch.object(m, 'time', d), patch.object(m, 'VPN_READY_SECONDS', 0):
+            cycle.connect(d.connect)
+            with self.assertRaisesRegex(RuntimeError, 'consent required'):
+                cycle.approve_vpn(ads=False)
+        self.assertEqual(d.observed_at, 6)
+        self.assertEqual(d.events, ['inspect'])
+        self.assertEqual(len(d.taps), 1)
+
+
 class FinalRouteTests(TestCase):
     def check(self, results, *, seen=False, screen=None):
         d = ReturnedSession()

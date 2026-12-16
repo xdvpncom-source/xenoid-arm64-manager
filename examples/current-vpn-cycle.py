@@ -54,6 +54,7 @@ AD_CONTROL_LOG_INTERVAL_SECONDS = 10   # Changed inventories may be logged this 
 DIALOG_READY_SECONDS = 240
 CONNECT_READY_SECONDS = 180
 VPN_READY_SECONDS = 180
+CONNECT_RENDER_SECONDS = 6             # Leave the initial focus transfer free of UI hierarchy reads.
 VPN_ROUTE_GRACE_SECONDS = 45           # Allow the VPN service to finish connecting, without another Connect.
 VPN_ROUTE_POLL_SECONDS = 10
 POST_ACTION_QUIET_SECONDS = 2
@@ -519,6 +520,7 @@ class Cycle:
         self.user = device.settings().get("android_user")
         self.user = "current" if self.user is None else str(self.user)
         self.last_action = float("-inf")
+        self.connect_at = float("-inf")
         self.last_observation_error = None
         self.latest_observation_window = None
         self.last_snapshot_record = None
@@ -1896,6 +1898,7 @@ class Cycle:
             selected = self.connect_control(window)
             if selected:
                 self.tap(selected, "Connect button")
+                self.connect_at = self.last_action
                 return
             if CONNECT_POSITION is not None and not application_hierarchy_missing(window):
                 point = CONNECT_POSITION
@@ -1903,6 +1906,7 @@ class Cycle:
                         or any(type(value) is not int for value in point)):
                     raise ValueError("CONNECT_POSITION must be an explicit pair of integer coordinates")
                 self.tap_point(*point, "configured Connect position " + str(point))
+                self.connect_at = self.last_action
                 return
             remaining = deadline - time.monotonic() if deadline is not None else None
             if remaining is not None and remaining <= 0:
@@ -2002,6 +2006,16 @@ class Cycle:
 
     def approve_vpn(self, *, ads=True):
         deadline = time.monotonic() + VPN_READY_SECONDS if VPN_READY_SECONDS else None
+        if not ads:
+            # A full accessibility traversal competes with the first WebView
+            # frame on a single-core guest. Charge only the time still owed
+            # since the native input acknowledged Connect to this same deadline.
+            until = self.connect_at + CONNECT_RENDER_SECONDS
+            if deadline is not None:
+                until = min(until, deadline)
+            remaining = until - time.monotonic()
+            if remaining > 0:
+                time.sleep(remaining)
         last_loading = False
         loading_logged = False
         checked = fallback_used = verify_next = route_required = False
