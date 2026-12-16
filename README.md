@@ -387,6 +387,19 @@ This interval counts toward the existing readiness deadline. The next
 read must still confirm the foreground and VPN grant. QA resource setup
 leaves the Android renderer and Mesa worker defaults unchanged.
 
+On the pinned one-core DS build, an explicit QA resource step selects
+Mesa's general texture sampling path for new processes. The step checks
+the DS patch ID and selection digest, the native display contract, the drivers
+and both library digests before writing an unset
+`debug.mesa.gallivm.perf` property. It reads back `no_aos_sampling`,
+preserves custom graphics settings and leaves running applications alone.
+This property is temporary. A subsequent explicit step checks it again
+after a restart. The background resource timer does not select a sampler.
+
+Use the [offscreen GLES check](native/xenoid-texture-probe/README.md)
+to compare filtered RGBA8 output against the CPU reference. Precision
+results alone cannot establish that an application crash has been fixed.
+
 The [historical v19 asset](https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/v0.1.31/vpn-cycle-v19.py)
 has its own [SHA-256 sidecar](https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/v0.1.31/vpn-cycle-v19.py.sha256).
 The historical v0.1.17 `vpn-cycle-v14.py`, v0.1.16 `vpn-cycle-v14.py`, v0.1.15 `vpn-cycle-v13.py`, v0.1.14 `vpn-cycle-v13.py`, v0.1.13 `vpn-cycle-v12.py` and v0.1.12 `vpn-cycle-v11.py` assets remain unchanged. Updating the

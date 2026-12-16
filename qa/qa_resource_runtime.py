@@ -523,6 +523,61 @@ def native_proxy_maintenance(manager, owned, config, document, *, broker=None):
     return result
 
 
+# The tested Android DS image uses the same Gallivm code in both drivers.
+# This is a process-start option. Do not restart Android or any application.
+DS_PATCH = "e632a40436a8acba256e2e5e6c3fc35ababd59487cfe3894f5352f72a6434adf"
+DS_SELECTION = "a0821eb87cea543f7c9b8408f3cd940a2e8d1671a2fe52d92273b9088aa3882c"
+_DS_SAMPLING = r"""
+set -eu
+skip() { echo "$1"; exit 0; }
+check_driver() {
+    digest=$(sha256sum "$1")
+    [ "$digest" = "$2  $1" ] || skip other_driver
+}
+boot=$(getprop sys.boot_completed)
+[ "$boot" = 1 ] || skip boot_pending
+egl=$(getprop ro.hardware.egl)
+vk=$(getprop ro.hardware.vulkan)
+[ "$egl" = mesa ] && [ "$vk" = lvp ] || skip other_driver
+key=debug.mesa.gallivm.perf
+wanted=no_aos_sampling
+for prop in debug.hwui.renderer debug.mesa.lp.num.threads vendor.mesa.lp.num.threads mesa.lp.num.threads \
+            vendor.mesa.gallivm.perf mesa.gallivm.perf; do
+    value=$(getprop "$prop")
+    [ -z "$value" ] || skip custom
+done
+current=$(getprop "$key")
+[ "$current" != "$wanted" ] || skip present
+[ -z "$current" ] || skip custom
+check_driver /vendor/lib64/libgallium_dri.so 0691564be7dc6eba340602873fd26b2f9e3f1c51d33adf69196342d05f090941
+check_driver /vendor/lib64/hw/vulkan.lvp.so dba72650e7a9b0f6e5b1ae5a1f1f0d8a2094b9a1d56624d3d325297e0456a596
+current=$(getprop "$key")
+[ -z "$current" ] || skip custom
+setprop "$key" "$wanted"
+actual=$(getprop "$key")
+[ "$actual" = "$wanted" ] || exit 1
+echo applied
+"""
+
+
+def ensure_ds_sampling(broker, manager, owned, *, deadline):
+    """Select the general sampler under the existing native instance lock."""
+    cid = owned.get("Id")
+    if (not isinstance(cid, str) or not re.fullmatch(r"[a-f0-9]{64}", cid)
+            or cid != broker.container_id or (owned.get("State") or {}).get("Running") is not True
+            or (owned.get("HostConfig") or {}).get("NanoCpus") != 1_000_000_000):
+        raise ValueError("ds_sampling_owner_or_quota_changed")
+    path = manager.context.state_root / "graphics-patch" / "graphics-patch.json"
+    patch = _private_json(path, maximum=128 * 1024)
+    if not patch or patch.get("patchId") != DS_PATCH or patch.get("selectionManifestSha256") != DS_SELECTION:
+        return {"changed": False, "skipped": "other_graphics"}
+    result = broker.native_display_exec(manager, ["sh", "-c", _DS_SAMPLING], deadline=deadline, check=True)
+    state = result.stdout.decode("ascii").strip()
+    if state not in {"other_driver", "boot_pending", "custom", "present", "applied"}:
+        raise ValueError("ds_sampling_unconfirmed")
+    return {"changed": state == "applied", "state": state}
+
+
 def reconcile_owned(name, config, manager, *, force=False, broker=None):
     # A lifecycle operation may have run while waiting for the native lock.
     # Refresh all binding/marker information before any resource mutation.
@@ -597,6 +652,10 @@ def reconcile_owned(name, config, manager, *, force=False, broker=None):
         # official owner context before comparing IDs or reading Android.
         with broker.owned_manager() as active:
             result = ensure_runtime(broker, active, deadline=deadline)
+            if (force and native and result.get("ok") is True
+                    and result.get("configured_pacing_verified") is True
+                    and result.get("container_id") == owned["Id"]):
+                result["ds_sampling"] = ensure_ds_sampling(broker, active, owned, deadline=deadline)
         metrics = {"changed": False, "preserved": True, "native": True}
     else:
         result = broker.set_frame_rate(config["fps"], timeout=config["timeout"])
