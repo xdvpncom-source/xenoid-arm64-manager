@@ -281,6 +281,14 @@ fence cleanup to that helper and its compiler children. Existing positional
 the old one-shot reader for diagnosis. A failed persistent read is reported,
 without silently substituting another reader or input path.
 
+The Android runtime check starts with a two-second probe. If it times out,
+the reader revalidates the container and process before one longer probe
+within the original command deadline. Each later check reads the process
+ID, both start-time samples and boot ID in one guest call. The result must
+match the native epoch captured at startup. The five-second navigation
+deadline still includes the full verification. A runtime change or
+unconfirmed cleanup still prevents reuse of the reader.
+
 For a confirmed full-screen AdActivity with no individually recognized Close, the v17 scenario can use a freshly observed SystemUI Back after the editable 15-second grace. It permits one attempt per semantic ad state and still requires a fresh unobstructed app view. MainActivity, terms, permission and VPN windows do not use this path.
 
 The v18 scenario closes any surviving app process before launch (`COLD_START_APP=True`), preserving app data until the scheduled end-of-cycle clear. This lets a stopped or replaced run start from a fresh app process instead of a surviving Connecting/Disconnect screen. Set the script option to False to preserve the existing process. Ad retry identity uses semantic control/content fields; transient accessibility window IDs are diagnostic metadata only.
@@ -317,6 +325,23 @@ the touch point conflicts with dismissal. They check the supplied screen
 snapshot again before dispatch. The check cannot detect a misleading label
 or a screen change that the snapshot does not contain.
 
+For assigned test apps with test ads, the editable workflow recognizes a
+single native `Interstitial close button` beside generic Close labels in
+the same active window. If another action covers that button or a single
+explicit Close button, the workflow leaves both targets untouched. After the countdown and grace checks, it can
+request one independently verified SystemUI Back for that ad state. A fresh
+unobstructed app view must confirm dismissal. A slow final read can extend
+only the confirmation time, up to 120 seconds.
+
+After Connect, the editable workflow checks `ACTIVATE_VPN` for the assigned
+package and Android user. A transient reader timeout or missing XML can
+trigger one logged, read-only stock inspection. It requires matched focus,
+geometry and a complete active application root. The workflow distinguishes
+unreadable UI, unreadable permission state and an unconfirmed grant.
+It never changes AppOps. Android retains control of VPN consent. If the
+launcher takes focus during verification, the workflow can resume the
+assigned app once and requires fresh evidence before continuing.
+
 The [historical v19 asset](https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/v0.1.31/vpn-cycle-v19.py)
 has its own [SHA-256 sidecar](https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/v0.1.31/vpn-cycle-v19.py.sha256).
 The historical v0.1.17 `vpn-cycle-v14.py`, v0.1.16 `vpn-cycle-v14.py`, v0.1.15 `vpn-cycle-v13.py`, v0.1.14 `vpn-cycle-v13.py`, v0.1.13 `vpn-cycle-v12.py` and v0.1.12 `vpn-cycle-v11.py` assets remain unchanged. Updating the
@@ -339,7 +364,11 @@ profile replay. `xenoid-qa-resources.timer` also handles running containers afte
 a new container boot or configuration revision. It records container ID,
 Docker `StartedAt`, and configuration digest, so subsequent timer checks leave
 later script-selected FPS and display metrics alone. It never starts stopped
-devices. Explicit `--force` calls wait for any in-flight timer operation on each
+devices. The installer verifies that the resource timer is enabled and
+active before reporting success. A stopped maintenance timer can leave
+the native service in `transport_ready` at generation zero and stall later
+preparation. Check the timer and service status before considering an
+image change. Explicit `--force` calls wait for any in-flight timer operation on each
 selected device; background timer calls skip busy devices. A graphics restart
 can restart Android apps, so resource changes belong
 before launching a test. Native proxy reconciliation recovers the saved desired

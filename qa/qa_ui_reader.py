@@ -25,12 +25,26 @@ import time
 MAGIC = 0x58554931
 MAX_XML = 8 * 1024 * 1024
 MAX_NAVIGATION = 16 * 1024
+# One guest command per verification. Never interpolate caller data into it.
+_EPOCH_COMMAND = r"""set -eu
+pid=$(pidof system_server)
+case "$pid" in ''|*[!0-9]*) exit 1 ;; esac
+before=$(cat "/proc/$pid/stat")
+boot=$(cat /proc/sys/kernel/random/boot_id)
+after=$(cat "/proc/$pid/stat")
+[ "$(pidof system_server)" = "$pid" ] || exit 1
+printf '%s\n' "$pid" "$before" "$boot" "$after"
+"""
 MAIN_CLASS = "org.xenoid.qa.StockUiServer"
 JAR_SHA256 = 'a16ec9acfc003aad1f5fa4d5103dc7932aec5cc48ef3231c5337444328bac2ca'
 JAR_GZIP_BASE64 = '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'
 
 class UiReaderError(RuntimeError):
     pass
+
+
+class EpochTimeout(UiReaderError):
+    """The probe exhausted its budget. Keep the existing public error code."""
 
 
 class DumpFailed(UiReaderError):
@@ -322,20 +336,74 @@ class PersistentUiReader:
                 return outside+value-inside
         raise UiReaderError('ui_reader_user_namespace_mapping_missing')
 
-    def _binding(self, *, include_epoch=True):
-        budget = remaining(self.deadline) if include_epoch else None
+    def _runtime_binding(self, deadline):
+        budget = remaining(deadline)
         owned, _ = self.manager._owned_container_record(timeout=5 if budget is None else min(5,budget))
         if not owned or owned.get('Id') != self.container_id or not owned.get('State', {}).get('Running'):
             raise UiReaderError('ui_reader_runtime_changed')
         pid = owned['State']['Pid']
-        if include_epoch and self.stopping.is_set():
-            raise UiReaderError('ui_reader_stopping')
-        probe_deadline = time.monotonic()+2
-        if self.deadline is not None:
-            probe_deadline = min(probe_deadline,self.deadline)
         return {'pid':pid, 'pid_start':proc_record(pid)['starttime'], 'image':owned.get('Image'),
-                'epoch':self.manager._userspace_runtime_epoch(deadline=probe_deadline) if include_epoch else None,
                 'instance':self.manager.context.instance_id, 'tag':self.manager.context.resource_tag}
+
+    def _batch_epoch(self, deadline):
+        # Match RuntimeManager._userspace_runtime_epoch's v1 material, using
+        # the container ID just verified under the existing instance lock.
+        limit = 2 * 4096 + 256 + 128 + 4  # two stat records, PID, boot ID and line breaks
+        output = self.manager._rootd_output(['sh', '-c', _EPOCH_COMMAND], limit=limit, deadline=deadline)
+        lines = output.splitlines() if isinstance(output, str) else []
+        if len(lines) != 4:
+            return None
+        pid, before, boot_id, after = lines
+        if (not re.fullmatch(r'[0-9a-f]{64}', self.container_id)
+                or not re.fullmatch(r'[1-9][0-9]{0,9}', pid)
+                or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot_id)
+                or any(not row.startswith(pid + ' (') or len(row.encode()) > 4096 for row in (before, after))):
+            return None
+        start = self.manager._proc_start_time(before)
+        if type(start) is not int or start <= 0 or self.manager._proc_start_time(after) != start:
+            return None
+        material = f'dev.xenoid.userspace-runtime/v1\n{self.container_id}\n{pid}\n{start}\n{boot_id}\n'
+        return hashlib.sha256(material.encode('ascii')).hexdigest()
+
+    def _binding(self, *, include_epoch=True):
+        runtime = self._runtime_binding(self.deadline if include_epoch else None)
+        if not include_epoch:
+            return dict(runtime, epoch=None)
+        # Anchor the reader with the native implementation before using the
+        # batch equivalent. Never fall back after an inconclusive batch.
+        anchor = (getattr(self, 'binding', None) or {}).get('epoch')
+        batch = (isinstance(anchor, str) and re.fullmatch(r'[0-9a-f]{64}', anchor)
+                 and callable(getattr(self.manager, '_rootd_output', None))
+                 and callable(getattr(self.manager, '_proc_start_time', None)))
+        # Native epoch proof performs several sequential container calls. Only
+        # retry a spent two-second probe, never a fast invalid result or UI I/O.
+        # After a slow success, avoid repeating a predictably short probe on
+        # every verification. Remember timing alone, never reuse epoch evidence.
+        started = time.monotonic()
+        cutoffs = (5,) if batch or getattr(self, '_slow_epoch_probe', False) else (2, 7)
+        limit = started + cutoffs[-1]
+        if self.deadline is not None:
+            limit = min(limit, self.deadline)
+        for cutoff in cutoffs:
+            probe_deadline = min(started + cutoff, limit)
+            if self.stopping.is_set():
+                raise UiReaderError('ui_reader_stopping')
+            if time.monotonic() >= probe_deadline:
+                break
+            epoch = (self._batch_epoch(probe_deadline) if batch else
+                     self.manager._userspace_runtime_epoch(deadline=probe_deadline))
+            if self.stopping.is_set():
+                raise UiReaderError('ui_reader_stopping')
+            now = time.monotonic()
+            if now >= limit:
+                break
+            if epoch:
+                self._slow_epoch_probe = now - started >= 2
+            if epoch or now < probe_deadline:
+                return dict(runtime, epoch=epoch)
+            if self._runtime_binding(limit) != runtime:
+                raise UiReaderError('ui_reader_runtime_changed')
+        raise EpochTimeout('ui_reader_epoch_unreadable')
 
     def _verify(self, *, cleanup=False):
         if not cleanup and self.stopping.is_set():

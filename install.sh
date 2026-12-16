@@ -67,7 +67,7 @@ proxy_acceptance_patch_sha256=680d7186162c9e48d5e27d251b4a1739337ffc2f3affcb1579
 proxy_routing_patch_sha256=8bcebe3579457fb41637200710e73526aced59031bf0f5ef892c946f2236bc98
 proxy_cleanup_patch_sha256=aefaabfef44122d850a4e273871835f52b5385fcb59a3827e28e8c86b7306aea
 host_vm_patch_sha256=5671789f1561944b2952eadf132f006d18780f22ed89b2b51f15fd56db499556
-qa_manifest_sha256=0f5715c82ad484e2d0131b3f1ee35875308320e76cde47cf7a7eb6d57883ad1a
+qa_manifest_sha256=1c608ff8fe25d573595082b01045d64934550edfa36e845d87fc0a8d40843869
 qa_installer_sha256=05bb18f233c17db6286d64707419bc90ebbc29cee3248beb91523019698784a9
 proxy_upgrader_sha256=9994aab4e2aa074a35aac44c2a3da9e11d9aa320d89aba8c4fcace6639a3c444
 native_manifest_sha256=571a5752a522b646f78e09b8ddd07969da2094277441f57d27f8f380578793a0
@@ -375,4 +375,9 @@ PYCAP
         printf 'Host reserves leave no automatic device capacity; no Android instance was created.\n'
     fi
 fi
+# An enabled timer may still be stopped after a previous update. Native QA
+# maintenance must be scheduled before installation is reported as complete.
+systemctl is-enabled --quiet xenoid-qa-resources.timer
+systemctl is-active --quiet xenoid-qa-resources.timer || systemctl start xenoid-qa-resources.timer
+systemctl is-active --quiet xenoid-qa-resources.timer
 printf 'Installed %s. List devices with sudo -H xenoid-fleet list.\n' "$launcher"
