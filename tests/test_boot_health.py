@@ -85,18 +85,20 @@ class GraphicsTest(unittest.TestCase):
     V1 = "f2f5633126dd64d6506477bab006997e6cdffeb9c9d83fdbc48cb401718f823c"
     V2 = "931d437ff622ccc7bf3a44bc2d1f4c7023202f4dd2c426583e2e5d4b07b2608d"
     DS = "e632a40436a8acba256e2e5e6c3fc35ababd59487cfe3894f5352f72a6434adf"
-    RELEASES = (V1, V2, DS)
+    YUV = "0c11ccec3a61b932e47f111cd2ec7f7e93010a82524f9d507e577169066f88a2"
+    RELEASES = (V1, V2, DS, YUV)
     NEXT = "ea7915f5acc2feb7e9f3d2f01b0b13ece93fdb40cf234b2f4d14c34d7e83afe5"
 
     def receipt(self, key):
-        source = SOURCE.parent.parent / "rootfs-graphics/cpu-pair/candidate.json"
+        folder = SOURCE.parent.parent / "rootfs-graphics"
+        source = folder / ("mesa-yuv/pkg/candidate.json" if key == self.YUV else "cpu-pair/candidate.json")
         doc = json.loads(source.read_text())
-        self.assertEqual(doc["id"], self.V1)
+        self.assertEqual(doc["id"], self.YUV if key == self.YUV else self.V1)
         if key in (self.V2, self.DS):
             row, = [r for r in doc["files"] if r["path"] == "vendor/lib64/hw/vulkan.lvp.so"]
             row.update(sha256=self.NEXT, bytes=11858080)
             if key == self.DS:
-                delta = json.loads((source.parent.parent / "cpu-vulkan-ds/driver.json").read_text())
+                delta = json.loads((folder / "cpu-vulkan-ds/driver.json").read_text())
                 self.assertEqual(row["sha256"], delta["originalSha256"])
                 row.update(sha256=delta["candidateSha256"], bytes=11860528)
         return dict(patchId=key, baseImageId=self.IMAGE, files=doc["files"])
@@ -105,13 +107,15 @@ class GraphicsTest(unittest.TestCase):
         pin = SOURCE.with_suffix(".sha256").read_text().strip()
         self.assertEqual(hashlib.sha256(SOURCE.read_bytes()).hexdigest(), pin)
 
-    def test_exact_v1_v2_and_ds_receipts_and_live_files(self):
+    def test_exact_v1_v2_ds_and_yuv_receipts_and_live_files(self):
         self.assertEqual(set(health.CPU_VULKAN), set(self.RELEASES))
         for key in self.RELEASES:
             receipt = self.receipt(key)
             actual = {r["path"]: r["sha256"] for r in receipt["files"]}
             drivers = health.approved_graphics(receipt, self.IMAGE)
             names = ["vendor/lib64/hw/vulkan.lvp.so", "vendor/lib64/libgallium_dri.so"]
+            if key == self.YUV:
+                names.append("vendor/lib64/egl/libEGL_mesa.so")
             self.assertEqual(drivers, {name: actual[name] for name in names})
             raw = "\n".join(actual[name] + "  /" + name for name in names).encode()
             with patch.object(health, "run", return_value=raw) as cmd:
@@ -148,14 +152,26 @@ class GraphicsTest(unittest.TestCase):
     def test_missing_duplicated_or_wrong_live_driver_blocks_repair(self):
         approved = [health.approved_graphics(self.receipt(key), self.IMAGE) for key in self.RELEASES]
         for drivers, other in permutations(approved, 2):
-            vk, dri = [sha + "  /" + name for name, sha in drivers.items()]
+            vk, dri, *egl = [sha + "  /" + name for name, sha in drivers.items()]
             wrong = vk.replace(drivers[health.VULKAN], other[health.VULKAN])
             changed = dri.replace(drivers[health.DRI], "0" * 64)
-            for lines in ([], [vk], [vk, dri, dri], [vk, vk], [wrong, dri],
-                          [vk, changed], [vk, dri + ".bak"], [dri, vk]):
+            for lines in ([], [vk], [vk, dri, dri], [vk, vk], [wrong, dri, *egl],
+                          [vk, changed, *egl], [vk, dri + ".bak", *egl], [dri, vk, *egl]):
                 with patch.object(health, "run", return_value="\n".join(lines).encode()):
                     with self.assertRaisesRegex(health.Refused, "graphics-readback-failed"):
                         health.verify_drivers(CID, drivers)
+
+    def test_yuv_requires_all_three_live_hashes_from_one_release(self):
+        drivers = health.approved_graphics(self.receipt(self.YUV), self.IMAGE)
+        previous = {r["path"]: r["sha256"] for r in self.receipt(self.DS)["files"]}
+        for path in (health.VULKAN, health.DRI, health.EGL):
+            for substitute in (None, previous[path]):
+                with self.subTest(path=path, missing=substitute is None):
+                    mixed = {**drivers, path: substitute}
+                    raw = "\n".join(f"{sha}  /{name}" for name, sha in mixed.items() if sha)
+                    with patch.object(health, "run", return_value=raw.encode()):
+                        with self.assertRaisesRegex(health.Refused, "graphics-readback-failed"):
+                            health.verify_drivers(CID, drivers)
 
 
 class BackupTest(unittest.TestCase):

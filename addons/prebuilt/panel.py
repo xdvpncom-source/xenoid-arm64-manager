@@ -85,7 +85,7 @@ def worker():
     return source, ast.literal_eval(assignments['MANIFESTS'])
 
 
-GRAPHICS = '1b1984e09ffa397be78e63be032d7ac8bd18c2e06f38e4d65fc54b2114fe0b45'
+GRAPHICS = '60901ac832637874e909adba8ad7d7d0cea70139e07ba194fc9cb2ca6a68158b'
 
 
 # The stock health timer inventories the registry even before the first
@@ -147,7 +147,7 @@ def check_qa_timer(ssh, log):
 
 def ensure_graphics_host(host_id, ssh, log, **kwargs):
     env = {'CANARY': None}
-    exec(compile(asset('graphics.py', GRAPHICS), 'graphics.py', 'exec'), env)
+    exec(compile(asset('graphics-yuv.py', GRAPHICS), 'graphics-yuv.py', 'exec'), env)
     require(env['DESCRIPTOR'] == kwargs.get('descriptor_sha256') and type(host_id) is int
             and host_id > 0, 'unknown_panel_bootstrap')
     prepare_registry(ssh, log)
@@ -157,7 +157,7 @@ def ensure_graphics_host(host_id, ssh, log, **kwargs):
 
 
 def verify_assets():
-    asset('graphics.py', GRAPHICS)
+    asset('graphics-yuv.py', GRAPHICS)
     worker()
     asset('central.pack', PACK)
     asset('cargo-ndk', CARGO)

@@ -27,7 +27,7 @@ def failure(message):
 class Client(unittest.TestCase):
     def setUp(self):
         self.ssh, self.log = Mock(), Mock()
-        assets = {('graphics.py', panel.GRAPHICS): b'graphics', ('seed.py', panel.CLIENT): SOURCE,
+        assets = {('graphics-yuv.py', panel.GRAPHICS): b'graphics', ('seed.py', panel.CLIENT): SOURCE,
                   ('central.pack', panel.PACK): PACK, ('cargo-ndk', panel.CARGO): TOOL}
         files = patch.object(panel, 'asset', side_effect=lambda name, pin: assets[name, pin])
         self.asset = files.start()
@@ -57,7 +57,7 @@ class Client(unittest.TestCase):
         self.assertEqual(len(set(self.manifests)), 8)
         panel.verify_assets()
         self.assertEqual(self.asset.call_args_list, [
-            call('graphics.py', panel.GRAPHICS), call('seed.py', panel.CLIENT),
+            call('graphics-yuv.py', panel.GRAPHICS), call('seed.py', panel.CLIENT),
             call('central.pack', panel.PACK), call('cargo-ndk', panel.CARGO)])
         with patch.object(panel, 'asset', return_value=SOURCE.replace(panel.PACK.encode(), b'0' * 64)):
             with self.assertRaisesRegex(RuntimeError, 'mismatched_worker'):
@@ -153,7 +153,7 @@ class Client(unittest.TestCase):
         graphics = (b"DESCRIPTOR='pin'\n"
                     b"def ensure_graphics_host(host_id, ssh, log, **kw): return 'checked'\n")
         def asset(name, pin):
-            return graphics if name == 'graphics.py' else SOURCE
+            return graphics if name == 'graphics-yuv.py' else SOURCE
         with patch.object(panel, 'asset', side_effect=asset):
             self.ssh.root.side_effect = [
                 reply(dict(ok=True, mode='registry', initialized=True)),

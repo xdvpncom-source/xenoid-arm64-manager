@@ -18,7 +18,7 @@ def ensure_graphics_host(host_id, ssh, log, *, descriptor_sha256, error=RuntimeE
     if hashlib.sha256(raw).hexdigest() != DIGEST:
         raise error('ds_bootstrap_changed')
     log.check()
-    log.write('Verifying the CPU Vulkan DS host package before creation.\n', force=True)
+    log.write('Checking the Mesa YUV default and its CPU Vulkan DS parent before creation.\n', force=True)
     job = ssh.root(['/usr/bin/python3', '-I', '-B', '-'], stdin=raw, timeout=2100, capture=65536)
     try:
         result = json.loads(job.stdout)
@@ -32,6 +32,6 @@ def ensure_graphics_host(host_id, ssh, log, *, descriptor_sha256, error=RuntimeE
         raise error('ds_bootstrap_' + code)
     if any(result.get(key) != value for key, value in EXPECTED.items()):
         raise error('ds_bootstrap_readback_failed')
-    log.write('Verified 128 source files, CPU Vulkan DS, the boot timer and the model RAM report.\n',
+    log.write('Verified 128 source files, Mesa YUV, the boot timer and the model RAM report.\n',
               force=True)
     return result

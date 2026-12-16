@@ -17,8 +17,9 @@ does not enable the timer automatically.
 
 Use a supported ARM64 Linux host with systemd, Python 3.10 or later and the
 qualified [CPU pair v1](../rootfs-graphics/cpu-pair/README.md),
-[CPU Vulkan v2](../rootfs-graphics/cpu-vulkan-v2/README.md) or
-[CPU Vulkan DS](../rootfs-graphics/cpu-vulkan-ds/README.md). Each device
+[CPU Vulkan v2](../rootfs-graphics/cpu-vulkan-v2/README.md),
+[CPU Vulkan DS](../rootfs-graphics/cpu-vulkan-ds/README.md) or
+[Mesa YUV](../rootfs-graphics/mesa-yuv/README.md). Each device
 must have its own matching 27-file receipt. A host default alone does
 not qualify a device for recovery. Keep the checkout
 for rollback. The program checks
@@ -43,7 +44,7 @@ first scheduled check is about three minutes later.
 
 ## Replace an earlier boot helper
 
-The version-preserving upgrade recognizes the two previous published
+The version-preserving upgrade recognizes the three previous published
 helper digests. It verifies the installed units, requires an active timer
 and an idle worker, and holds the maintenance lock. It archives the old
 and new program bytes by digest in a private history directory before
@@ -69,7 +70,8 @@ from version restoration.
 * With the panel and Fleet locks held, the helper checks Android boot, storage
   bindings, the existing graphics receipt and Xenoid input. Each repair
   snapshot rebuilds the exact 27-file manifest digest and checks the live
-  Vulkan and DRI libraries against the approved pair for that release.
+  Vulkan and DRI libraries against the hashes for that release. Mesa YUV
+  also requires the exact matching EGL library on the running device.
   Mixed versions and unknown selections block recovery. The Xenoid
   backend verifies the local management connection for this exact running
   instance. It restores a missing route using the existing lease and refuses

@@ -9,6 +9,7 @@ import hashlib
 import json
 import random
 import re
+import signal
 import time
 import uuid
 from xenoid_device import Device
@@ -61,9 +62,9 @@ VPN_ROUTE_VIEW_SECONDS = 15            # Confirm a recovered route and its foreg
 POST_ACTION_QUIET_SECONDS = 2
 CONTINUE_AFTER_CYCLE_ERROR = True
 FAILED_CYCLE_BACKOFF_SECONDS = 15
-# This shared workflow owns its normal interval (zero). The supervisor persists
-# the next interval and retry deadline per run, even across a worker restart.
-VPN_RETRY_WINDOWS = ((45, 60), (90, 120), (180, 225), (240, 300))
+# The host timeout is terminal. A retryable application deadline belongs to
+# this one-shot process. Do not accumulate a second interval after a timeout.
+ATTEMPT_TIMEOUT_SECONDS = 300
 RETRY_EXIT_CODE = 75
 DISMISS_ANDROID_CRASH_DIALOGS = True
 # Draw once after a successful app cycle and cleanup. A matching draw runs the
@@ -2187,6 +2188,7 @@ class Cycle:
         self.last_ad_controls_digest = None
         self.last_ad_controls_at = float("-inf")
         failure = None
+        expired = False
         try:
             if COLD_START_APP:
                 self.device.app_close()
@@ -2212,18 +2214,28 @@ class Cycle:
             self.log(f"Ad handling completed; keeping app in foreground for {AFTER_AD_WAIT_SECONDS}s")
             self.wait(AFTER_AD_WAIT_SECONDS, dialogs=True, vpn=True, ads=True)
             self.finish_vpn_check(route_seen)
+        except AttemptExpired:
+            # Do not start a new RPC after the deadline. The next fresh
+            # process verifies the assigned package and closes it on launch.
+            expired = True
+            raise
         except Exception as error:
             failure = error
             self.log("Cycle failed: " + type(error).__name__ + ": " + str(error))
         finally:
-            try:
-                self.cleanup()
-            except Exception as error:
-                failure = failure or error
-                self.log("Cleanup failed: " + type(error).__name__ + ": " + str(error))
+            if not expired:
+                try:
+                    self.cleanup()
+                except Exception as error:
+                    failure = failure or error
+                    self.log("Cleanup failed: " + type(error).__name__ + ": " + str(error))
         if failure:
             raise failure
         self.check_target_crash()
+        # The app attempt has ended. A committed native maintenance request
+        # must finish under its own lifecycle lock before a new app can start.
+        if getattr(self, "_timed_attempt", False):
+            signal.setitimer(signal.ITIMER_REAL, 0)
         self.regenerate_after_success()
         self.log("QA cycle completed successfully")
 
@@ -2299,6 +2311,10 @@ class Cycle:
                                  if "regeneration_post_cache_pending" in str(error)
                                  else REGENERATE_RETRY_SECONDS)
                 time.sleep(retry_seconds)
+        # Once the native operation commits, bound resource restoration too.
+        # An expiry here can only return to the supervisor, never redraw.
+        if getattr(self, "_timed_attempt", False):
+            signal.setitimer(signal.ITIMER_REAL, ATTEMPT_TIMEOUT_SECONDS)
         # The official restart replays the regenerated native display profile.
         # Restore the administrator's script settings after that replay finishes.
         # A display retry must not invoke regenerate again or draw a new number.
@@ -2472,34 +2488,23 @@ class VPNRouteUnavailable(RuntimeError):
     """Android did not confirm the assigned VPN route at the final check."""
 
 
-def consume_vpn_delay(device, settings):
-    """Consume only a delay this zero-interval shared workflow can schedule."""
-    if RUN_SETTINGS.get("interval") != 0 or not isinstance(settings, dict):
-        return None
-    current = settings.get("interval")
-    if type(current) is not int:
-        return None
-    if current == 0:
-        return 0
-    for stage, (low, high) in enumerate(VPN_RETRY_WINDOWS):
-        if low <= current <= high:
-            # The supervisor already waited. Restore the normal cadence before
-            # any app action so success or an unrelated fault ends the streak.
-            device.configure_run(interval=0)
-            return min(stage + 1, len(VPN_RETRY_WINDOWS) - 1)
-    return None
+class AttemptExpired(BaseException):
+    """Leave nested SDK and UI retry handlers without replaying an action."""
 
 
-def main():
-    device = Device()
-    vpn_stage = None
-    cycle = None
+def expire_attempt(signum, frame):
+    raise AttemptExpired()
+
+
+def run_attempt(device):
+    started = time.monotonic()
     try:
         cycle = Cycle(device, "")
+        cycle._timed_attempt = True
         cycle.service_crash_once()
         # The assignment is the only source of the target; never use foreground fallback.
-        settings = device.configure_run(package=None, verify_apk=True)
-        vpn_stage = consume_vpn_delay(device, settings)
+        device.configure_run(package=None, verify_apk=True)
+        device.log(f"QA app deadline armed for {ATTEMPT_TIMEOUT_SECONDS}s")
         package = device.app_package()
         if not isinstance(package, str) or not package:
             raise ValueError("The device has no resolvable assigned APK")
@@ -2526,26 +2531,34 @@ def main():
         cycle.package = package
         configure_resources(device)
         cycle.run()
-    except (RuntimeError, OSError) as error:
+    except Exception as error:
         device.log("QA attempt failed: " + type(error).__name__ + ": " + str(error))
         if not CONTINUE_AFTER_CYCLE_ERROR:
             raise
-        if isinstance(error, VPNRouteUnavailable) and vpn_stage is not None:
-            delay = random.randint(*VPN_RETRY_WINDOWS[vpn_stage])
-            try:
-                saved = device.configure_run(interval=delay)
-            except (RuntimeError, OSError) as exc:
-                device.log("VPN retry scheduling failed: " + type(exc).__name__)
-            else:
-                if isinstance(saved, dict) and saved.get("interval") == delay:
-                    device.log(f"VPN route unavailable, retry stage {vpn_stage + 1} in {delay}s. Attempt failed")
-                    raise SystemExit(RETRY_EXIT_CODE)
-        device.log(f"Retry requested after {FAILED_CYCLE_BACKOFF_SECONDS}s; this attempt is not successful")
-        if cycle is not None:
-            cycle.wait(FAILED_CYCLE_BACKOFF_SECONDS, fail_on_target_crash=False)
-        else:
-            time.sleep(FAILED_CYCLE_BACKOFF_SECONDS)
+        # Leave a short pause for immediate failures. Never add another
+        # five-minute wait or issue device requests after a failed attempt.
+        remaining = max(0, ATTEMPT_TIMEOUT_SECONDS - (time.monotonic() - started))
+        delay = min(FAILED_CYCLE_BACKOFF_SECONDS, max(0, remaining - 1))
+        device.log(f"Retry requested after {delay:g}s. This attempt is not successful")
+        if delay:
+            time.sleep(delay)
         raise SystemExit(RETRY_EXIT_CODE)
+
+
+def main():
+    # One main thread and one timer per sandbox. Unlike the terminal worker
+    # timeout, exit 75 keeps the same run scheduled for a fresh iteration.
+    device = Device()
+    previous = signal.signal(signal.SIGALRM, expire_attempt)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, ATTEMPT_TIMEOUT_SECONDS)
+        run_attempt(device)
+    except AttemptExpired:
+        device.log(f"QA attempt failed: app deadline reached after {ATTEMPT_TIMEOUT_SECONDS}s")
+        raise SystemExit(RETRY_EXIT_CODE)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
 
 
 if __name__ == "__main__":

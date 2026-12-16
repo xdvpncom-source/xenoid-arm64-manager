@@ -1,4 +1,4 @@
-# Android 13 ARM64 Mesa YUV import candidate
+# Android 13 ARM64 Mesa YUV default
 
 Patch 0010 converts verified Xenoid YUV plane addresses into byte offsets while
 the allocation is locked. It rejects invalid plane geometry and checks the end
@@ -16,8 +16,44 @@ The canonical [candidate manifest](pkg/candidate.json) has ID
 `0c11ccec3a61b932e47f111cd2ec7f7e93010a82524f9d507e577169066f88a2`
 and file SHA-256
 `072829c9ffa10ef96f6db026ec3aa8b3b26d604f06f6dbd7217b915d3b3d01ef`.
-This package contains sources and three BSDIFF40 deltas. It does not install
-drivers, sign a release or change the host default.
+The [standalone installer](../../../install.sh) and the
+[panel bootstrap](../../panel-bootstrap/README.md) select this build for new
+instances. The [entry script](defaults/entry.sh) includes the DS parent,
+three BSDIFF40 deltas, the pinned manifest and the Ubuntu 24.04 adapter.
+It verifies the DS sources and the reconstructed Android libraries before
+publishing the default. An existing instance with its own graphics receipt
+keeps its selection.
+
+## Check or change the default
+
+Run the following from the repository root on a supported ARM64 host.
+The first command verifies the package in temporary storage. The second
+reports the selected generation on an installed DS or YUV host.
+
+```sh
+sudo bash install.sh --check
+sudo bash install.sh --status-yuv-default
+```
+
+On an existing verified DS host, use `--stage-yuv-default` followed by
+`--select-yuv-default` and check for `default=yuv`, `phase=complete` and
+the patch ID above. Staging verifies a pre-existing import or reconstructs
+it from DS. Selection uses the parent install and instance locks. If a
+stopped instance has no graphics directory, inspect it before explicitly
+adding `--include-stopped-inheritors` to a selection or rollback. This
+changes which default it inherits without starting it or editing its files.
+
+Keep the registry and instance selections unchanged during recovery.
+Use `--recover-yuv-default` for an interrupted YUV transition and recheck
+the status. For a sustained rollback, first pause creation and restore the
+previous panel hook. Otherwise the next panel job will select YUV again.
+Then use `--rollback-yuv-default` to return the host default to DS before
+any earlier-generation rollback. Changing a host default cannot undo a
+device migration.
+
+To reproduce the checked-in entry offline, run
+`python3 -IB addons/rootfs-graphics/mesa-yuv/defaults/build.py NEW_FILE`
+from the repository root and compare the result with `defaults/entry.sh`.
 
 ## Reconstruct the prebuilt libraries
 

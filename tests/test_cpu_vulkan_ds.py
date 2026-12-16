@@ -69,7 +69,8 @@ class Contract(unittest.TestCase):
         previous = (root / 'tests/fixtures/cpu-vulkan-v2-install.sh').read_bytes()
         older = (fixture.module / 'entry.sh').read_bytes()
         new, entry = builder.build(previous, older, delta)
-        self.assertEqual(new, (root / 'install.sh').read_bytes())
+        # Keep the historical DS dispatcher reproducible after changing the default.
+        self.assertEqual(ds.sha(new), 'a0019dbbd730ee2a9fa56c43e589d27e0844a44d900fbfaa0531cd06bb456289')
         self.assertEqual(entry, script)
         self.assertEqual(new.split(b'# Complete source128 before')[0], previous.split(b'# Complete source128 before')[0])
         self.assertEqual(new.split(b'release=v0.1.54')[1], previous.split(b'release=v0.1.54')[1])

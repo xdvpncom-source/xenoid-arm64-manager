@@ -13,12 +13,12 @@ HOST = runpy.run_path(str(HERE / 'host.py'))
 def pack():
     assets = {}
     for name, pin in HOST['PINS'].items():
-        path = HERE.parent / ('rootfs-graphics/cpu-vulkan-ds/entry.sh' if name == 'entry.sh' else name)
+        path = HERE.parent / ('rootfs-graphics/mesa-yuv/defaults/entry.sh' if name == 'entry.sh' else name)
         data = path.read_bytes()
         if path.is_symlink() or hashlib.sha256(data).hexdigest() != pin:
             raise RuntimeError('unverified_input')
         assets[name] = base64.b64encode(data).decode('ascii')
-    expected = dict(patchId=HOST['DS'], native=HOST['NATIVE'], sdk=HOST['SDK'], nativeCount=128,
+    expected = dict(patchId=HOST['YUV'], native=HOST['NATIVE'], sdk=HOST['SDK'], nativeCount=128,
                     boot=HOST['PINS']['boot-health/boot_health.py'],
                     ram=HOST['PINS']['model-ram/xenoid-model-ram'])
     host = (HERE / 'host.py').read_bytes() + f'\nsys.exit(main({assets!r}, False))\n'.encode()

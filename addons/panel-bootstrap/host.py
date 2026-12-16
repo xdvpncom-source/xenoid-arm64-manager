@@ -1,4 +1,4 @@
-"""Panel pre-create check for the published CPU Vulkan DS host installation.
+"""Panel pre-create check for the Mesa YUV default and its CPU Vulkan DS parent.
 
 Runs via the panel's authenticated root channel. The wrapper supplies only
 the pinned public inputs. Never call device creation from this program.
@@ -21,13 +21,15 @@ NATIVE = '6c9d44264a34988de42a048ddb921fb4fc6b5ee1ceab6e1abca7a4324c584ee6'
 SDK = '166fbaa638c48bb14335bef8abd2790c03c5e5b88724ce43d5bb1f9baf605427'
 WORKER = '73a1446e4eebd591de9d5103ffc62428a0715248322367e104cb69a97690a356'
 DS = 'e632a40436a8acba256e2e5e6c3fc35ababd59487cfe3894f5352f72a6434adf'
+YUV = '0c11ccec3a61b932e47f111cd2ec7f7e93010a82524f9d507e577169066f88a2'
+GENERATIONS = {'ds': DS, 'yuv': YUV}
 FLEET = 'aa60d00c5eb1a076da171bd84abb917afb2e8f7ae44db27b0c7d6b66f321142a'
 PINS = {
     'panel-bootstrap/noble.py': '0e51174e2e2e2a4e91615e933b19b40d5fc61506cf79cd85508b4428813ba2ba',
-    'entry.sh': 'bc43a1fbe6142c2997f0a1c766a7215bd6332b5e6a080f209c9ba1c7fa95e916',
-    'boot-health/install.py': 'c8ee3c427a1a0cf8b6c9d276ec894fa125bfd762aaec67be493cd7e5bf932e11',
-    'boot-health/boot_health.py': '978aaf5e5e552238b8d140f3eada935f634efe0305eb532a602fb9d8b60d723c',
-    'boot-health/boot_health.sha256': 'd6b001ff037d81a01aad835b644ee4ad29cc5ced59761be1b4db8460ae1fa7f8',
+    'entry.sh': '563fe0953e0ec983a1588c2ac7f798ae709d5a0c3a12b675a5b2278639169e54',
+    'boot-health/install.py': '6e90d19bbab74453417490a03e3d661f800ad3dc736b443866876bd78f1a734a',
+    'boot-health/boot_health.py': 'a0d0fbfb9722b2d44043bd54166f600401624a7984e4a882d06c5dde35463c13',
+    'boot-health/boot_health.sha256': '23b7f03b19103af1d8026e9c4e7f3d7c8f706c8503427cfc77b6959558551d55',
     'model-ram/install.py': '18ad02b37db2e88d58d50cac0a763e956367b901618c927c08d91ca8c75ead6e',
     'model-ram/xenoid-model-ram': '976b3a60377f329d770840ec88e8360b9c37eec99c6fef6329ad65e145bc0864',
 }
@@ -89,7 +91,21 @@ def verify_tree(upstream, manifest):
         need(len(data) == row['bytes'], 'native_size')
 
 
+def verify_readers(folder):
+    # A committed graphics selection can precede the v4 service restore.
+    # Older, manually provisioned hosts may have neither receipt.
+    plan = folder / 'reader-plan.json'
+    done = folder / 'complete.json'
+    if os.path.lexists(plan) or os.path.lexists(done):
+        need(os.path.lexists(plan) and os.path.lexists(done), 'reader_recovery_required')
+        digest = sha(read(plan, limit=131072))
+        receipt = json.loads(read(done, limit=131072))
+        need(isinstance(receipt, dict) and receipt.get('readerPlanSha256') == digest,
+             'reader_recovery_required')
+
+
 def verify_sources():
+    verify_readers(HOME / 'functional-successor-default')
     base = HOME / 'panel-scripts'
     package = HOME / 'graphics-addon-overlays' / NATIVE
     sdk = HOME / 'sdk-compat-overlays' / SDK
@@ -114,23 +130,37 @@ def verify_sources():
     verify_tree(root, native)
 
 
-def verify_status(value):
+def verify_fields(value, required, reason):
+    need(isinstance(value, dict) and all(type(value.get(k)) is type(v) and value[k] == v
+                                         for k, v in required.items()), reason)
+
+
+def verify_status(value, default='ds'):
+    need(default in GENERATIONS, 'invalid_default')
     count = value.get('stoppedInheritors') if isinstance(value, dict) else None
-    need(type(count) is int and count >= 0, 'ds_inheritance')
-    required = dict(ok=True, patchId=DS, default='ds', phase='complete', staged=True,
+    need(type(count) is int and count >= 0, default + '_inheritance')
+    required = dict(ok=True, patchId=GENERATIONS[default], default=default, phase='complete', staged=True,
                     changed=False, existingInstancesChanged=False, rollbackAvailable=True,
                     futureInstancesOnly=(count == 0), stoppedDefaultSelectionsChanged=0,
                     stoppedInheritors=count)
-    need(isinstance(value, dict) and all(type(value.get(k)) is type(v) and value[k] == v
-                                         for k, v in required.items()), 'ds_not_ready')
+    verify_fields(value, required, default + '_not_ready')
 
 
 def run(args, stage):
-    proc = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, timeout=1800, env=ENV)
-    lines = proc.stdout.strip().splitlines()
-    need(lines and len(proc.stdout) <= 2*1024**2, stage + '_output')
-    result = json.loads(lines[-1])
-    need(isinstance(result, dict), stage + '_shape')
+    # Retry only a known failed lock acquisition, before any write.
+    # An ambiguous response or a failure inside a transition is final.
+    transition = stage in ('yuv_stage', 'yuv_select')
+    for delay in ((1, 2, 3) * 7 + (None,) if transition else (None,)):
+        proc = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, timeout=1800, env=ENV)
+        lines = proc.stdout.strip().splitlines()
+        need(lines and len(proc.stdout) <= 2*1024**2, stage + '_output')
+        result = json.loads(lines[-1])
+        need(isinstance(result, dict), stage + '_shape')
+        if (delay is None or proc.returncode != 1 or result.get('ok') is not False
+                or result.get('error') != 'busy'
+                or result.get('lockScope') not in ('running', 'stopped', 'install')):
+            break
+        time.sleep(delay)
     reason = result.get('error')
     if not isinstance(reason, str) or not re.fullmatch('[a-zA-Z0-9_-]{1,80}', reason):
         reason = 'failed'
@@ -138,19 +168,26 @@ def run(args, stage):
     return result
 
 
-def ds_status(ds, stage):
+def default_status(entry, stage):
     # The published reader takes nonblocking locks. A normal background
     # inspection can briefly own one. Never repeat an installer or ignore drift.
-    need(stage in ('ds_status', 'ds_readback'), 'invalid_status_stage')
-    for delay in (1, 2, 4, 6, 8, None):
+    default, _, action = stage.partition('_')
+    need(default in GENERATIONS and action in ('status', 'readback'), 'invalid_status_stage')
+    for delay in (1, 2, 3) * 7 + (None,):
         try:
-            result = run(ds + ['--status-ds-default'], stage)
-            verify_status(result)
+            result = run(entry + ['--status-' + default + '-default'], stage)
+            verify_status(result, default)
             return result['stoppedInheritors']
         except RuntimeError as exc:
             if delay is None or str(exc) != stage + '_busy':
                 raise
             time.sleep(delay)
+
+
+def ds_status(entry, stage):
+    """Keep the original DS-only status interface for historical checks."""
+    need(stage in ('ds_status', 'ds_readback'), 'invalid_status_stage')
+    return default_status(entry, stage)
 
 
 def sync_dir(folder):
@@ -204,44 +241,49 @@ def verify_fresh(home, state):
         need(doc.get('leases') == {} and not doc.get('pending'), 'existing_leases')
     need(not any(os.path.lexists(home / x) for x in (
         'functional-source-history', 'panel-scripts/.graphics-addon-overlay.json',
-        'panel-scripts/.sdk-compat-overlay.json', 'functional-cpu-vulkan-ds',
+        'panel-scripts/.sdk-compat-overlay.json', 'functional-cpu-vulkan-ds', 'functional-mesa-yuv',
         'functional-cpu-pair', 'functional-cpu-vulkan-v2', 'functional-successor-default',
         'upstream/.xenoid/imports/rootfs-graphics-default.json')), 'incomplete_host')
 
 
-def compatible_ds(ds, root):
-    release = subprocess.check_output(['/usr/bin/systemctl', '--version'], env=ENV, timeout=15)
-    if release.split()[:2] == [b'systemd', b'255']:
-        return ['/usr/bin/python3', '-I', '-B', str(root / 'panel-bootstrap/noble.py'),
-                str(root / 'entry.sh')]
-    return ds
+def select_yuv(entry):
+    # Never delegate recovery or opt stopped inheritors into a default change.
+    for action, default in (('stage', 'ds'), ('select', 'yuv')):
+        name = 'yuv_' + action
+        result = run(entry + ['--' + action + '-yuv-default'], name)
+        expected = dict(ok=True, staged=True, default=default, patchId=GENERATIONS[default],
+                        existingInstancesChanged=False, futureInstancesOnly=True,
+                        stoppedDefaultSelectionsChanged=0, stoppedInheritors=0)
+        if action == 'stage':
+            expected.update(phase='initial', rollbackAvailable=False)
+        else:
+            expected.update(phase='complete', rollbackAvailable=True)
+        verify_fields(result, expected, name + '_unconfirmed')
+        need(type(result.get('changed')) is bool, name + '_unconfirmed')
 
 
 def prepare(root, check):
-    ds = ['/bin/bash', str(root / 'entry.sh')]
+    entry = ['/bin/bash', str(root / 'entry.sh')]
     python = ['/usr/bin/python3', '-I', '-B']
     boot = python + [str(root / 'boot-health/install.py')]
     ram = python + [str(root / 'model-ram/install.py')]
     read(HOME / 'xenoid-fleet', FLEET)
     # A missing receipt on a populated host must never trigger reinstallation.
-    if not os.path.lexists(HOME / 'functional-cpu-vulkan-ds/state.json'):
+    ds_journal = HOME / 'functional-cpu-vulkan-ds/state.json'
+    yuv_journal = HOME / 'functional-mesa-yuv/state.json'
+    if not os.path.lexists(ds_journal):
         need(not check, 'missing_ds_receipt')
         verify_fresh(HOME, Path('/root/.xenoid'))
-        run(compatible_ds(ds, root) + ['--install-only'], 'ds_install')
+        run(entry + ['--install-only'], 'yuv_install')
+        need(os.path.lexists(ds_journal) and os.path.lexists(yuv_journal), 'missing_install_receipt')
     verify_sources()
     registry = Path('/root/.xenoid/registry.json')
     before = sha(read(registry)) if os.path.lexists(registry) else None
-    try:
-        inherited = ds_status(ds, 'ds_status')
-    except RuntimeError as exc:
-        if str(exc) != 'ds_status_readonly_command_incomplete':
-            raise
-        alternate = compatible_ds(ds, root)
-        if alternate == ds:
-            raise
-        ds = alternate
-        inherited = ds_status(ds, 'ds_status')
+    default = 'yuv' if os.path.lexists(yuv_journal) else 'ds'
+    inherited = default_status(entry, default + '_status')
     need(not inherited or before is not None, 'missing_registry')
+    upgrade = default == 'ds' and not check
+    need(not upgrade or not inherited, 'explicit_stopped_inheritance_required')
     ram_check = run(ram + ['--check'], 'ram_check')
     installed = Path('/opt/xenoid-boot-health/boot_health.py')
     old = sha(read(installed)) if os.path.lexists(installed) else None
@@ -261,10 +303,19 @@ def prepare(root, check):
     need(health['installed'] is True and health['timer'] == 'active'
          and health['sha256'] == PINS['boot-health/boot_health.py'], 'boot_version')
     verify_sources()
-    need(ds_status(ds, 'ds_readback') == inherited, 'ds_inheritance_changed')
+    if upgrade:
+        need(not os.path.lexists(yuv_journal), 'yuv_receipt_appeared')
+        need(before == (sha(read(registry)) if os.path.lexists(registry) else None), 'registry_changed')
+        select_yuv(entry)
+        need(os.path.lexists(yuv_journal), 'missing_yuv_receipt')
+        default = 'yuv'
+        verify_sources()
+    need(default_status(entry, default + '_readback') == inherited, default + '_inheritance_changed')
+    need(os.path.lexists(ds_journal) and os.path.lexists(yuv_journal) == (default == 'yuv'),
+         'default_receipts_changed')
     after = sha(read(registry)) if os.path.lexists(registry) else None
     need(before == after, 'registry_changed')
-    return dict(ok=True, patchId=DS, native=NATIVE, nativeCount=128, sdk=SDK,
+    return dict(ok=True, patchId=GENERATIONS[default], native=NATIVE, nativeCount=128, sdk=SDK,
                 boot=health['sha256'], ram=ram_report['sha256'], bootChanged=old != health['sha256'])
 
 

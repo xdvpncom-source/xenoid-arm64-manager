@@ -1,24 +1,27 @@
-# Panel preflight for CPU Vulkan DS
+# Panel preflight for Mesa YUV
 
-The standalone controller reader and the panel's device creation hook have
-different jobs. The v4 reader validates the host source and SDK package.
-This update changes the two places where a supported panel prepares a host
-before installing or creating an instance. An earlier hook ran the historical
-113-file installer against an already upgraded source tree.
+The panel checks the host before installation and device creation. It verifies
+the 128-file source manifest, the native journal, the Git revision and tracked
+edits outside the package. It also checks SDK registration, the panel helpers
+and the active graphics default. The [Mesa YUV entry](../rootfs-graphics/mesa-yuv/defaults/entry.sh)
+includes Ubuntu 24.04 support. The bundle retains the previous Noble adapter
+for historical DS verification.
 
-The new hook verifies the 128-file source manifest and its journal, including
-the Git base and any tracked edits outside the package. It also checks the
-paired SDK registration, both panel helpers, and the published DS installer's
-status before and after the host checks. A partial upgrade, stale boot record
-or different default stops creation. For a busy DS lock the hook retries
-only the status check, with up to 21 seconds of backoff. Continued contention
-stops the job. Hosts with stopped allocations can reuse an already active
-DS default only when both status reads confirm zero changes, the number of
-inherited selections stays constant and the registry bytes match. The hook
-never opts stopped instances into a transition. For an empty base without
-a previous installation it delegates to the pinned DS installer with
-`--install-only`. That initial host setup requires the published release assets.
-An existing DS host can use the packaged inputs offline.
+| Host state | Preparation |
+| --- | --- |
+| Empty, with no DS installation | Verify the empty registry and instance directories, run `--install-only`, require both DS and YUV receipts, and check YUV twice. Initial setup needs the published release assets. |
+| DS installed, no YUV journal | Check `--status-ds-default`, the boot records, helpers and registry. With zero stopped inheritors, run `--stage-yuv-default` followed by `--select-yuv-default`. Require an unchanged YUV status on readback. |
+| YUV journal present | Use `--status-yuv-default` before and after helper checks. The hook requires a complete generation, matching registry bytes and a stable count of inherited selections. |
+
+The host helper's read-only check can report a verified DS default without
+changing it. The creation hook requires the YUV manifest. An interrupted
+transition, unconfirmed boot, missing parent receipt on a populated host,
+or unresolved status stops creation. Resolve the cause before trying again.
+A pending v4 reader plan requires its matching completion receipt.
+Busy status reads and confirmed lock conflicts before staging or selection
+allow up to 22 attempts each, with at most 42 seconds of backoff per step.
+The hook stops on an ambiguous write result or a changed selection.
+The hook never invokes recovery or opts stopped devices into a transition.
 
 The hook maintains the model RAM report and boot-health timer. The model
 report reads configured capacity. It leaves Android APIs and container memory
@@ -51,8 +54,9 @@ Use the same arguments with the following actions, in order.
    in place for all other hosts. A prior canary on that host can be upgraded
    by providing its verified module digest with `--previous-canary`.
 2. Run an ordinary creation job with an unused ID on that host. Verify Android
-   boot, the data volume, the 27 installed files, GLES and Vulkan readback,
-   Xenoid input, and the boot helper. Do not select an occupied ID.
+   boot, the data volume, the 27-file YUV receipt and the EGL, Vulkan and
+   Gallium hashes against the [candidate](../rootfs-graphics/mesa-yuv/pkg/candidate.json).
+   Check GLES and Vulkan readback, Xenoid input and the boot helper.
 3. `all` changes the default hook for subsequent panel jobs, after canary
    verification. This alone does not run host jobs or migrate any devices.
 

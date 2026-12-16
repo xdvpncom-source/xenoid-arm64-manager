@@ -26,7 +26,11 @@ PANEL = Path("/var/lib/xenoid-panel-scripts")
 GRAPHICS = Path("/var/lib/xenoid-fleet/qa-graphics")
 VULKAN = "vendor/lib64/hw/vulkan.lvp.so"
 DRI = "vendor/lib64/libgallium_dri.so"
+EGL = "vendor/lib64/egl/libEGL_mesa.so"
 DRI_SHA = "0691564be7dc6eba340602873fd26b2f9e3f1c51d33adf69196342d05f090941"
+YUV = "0c11ccec3a61b932e47f111cd2ec7f7e93010a82524f9d507e577169066f88a2"
+YUV_DRI_SHA = "d71b5c7d7ec4dac7eafd233fe8b08a76c45b7b4c38495513a7d77d907a96325b"
+YUV_EGL_SHA = "6390727db5a8272309c6d55f1df30231ae16d50aec1b0c6b77d0302bf806da97"
 CPU_VULKAN = {
     "f2f5633126dd64d6506477bab006997e6cdffeb9c9d83fdbc48cb401718f823c":
         "4c667e629bb012329504405621244b92ec13e9b74deef24535e677a5aca811ec",
@@ -34,6 +38,7 @@ CPU_VULKAN = {
         "ea7915f5acc2feb7e9f3d2f01b0b13ece93fdb40cf234b2f4d14c34d7e83afe5",
     "e632a40436a8acba256e2e5e6c3fc35ababd59487cfe3894f5352f72a6434adf":
         "dba72650e7a9b0f6e5b1ae5a1f1f0d8a2094b9a1d56624d3d325297e0456a596",
+    YUV: "391e519473e14f2778e147ab3e1a1da0360c83f5663e249b24e939268a9afb97",
 }
 PINS = {
     FLEET / "xenoid-fleet": "aa60d00c5eb1a076da171bd84abb917afb2e8f7ae44db27b0c7d6b66f321142a",
@@ -196,7 +201,9 @@ def approved_graphics(patch, image):
     manifest = dict(schema="dev.xenoid.rootfs-graphics-patch/v1", baseImageIds=[], files=rows)
     raw = json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
     require(digest((raw + "\n").encode("ascii")) == key, "unqualified-selection")
-    drivers = {VULKAN: CPU_VULKAN[key], DRI: DRI_SHA}
+    drivers = {VULKAN: CPU_VULKAN[key], DRI: YUV_DRI_SHA if key == YUV else DRI_SHA}
+    if key == YUV:
+        drivers[EGL] = YUV_EGL_SHA
     require({r["path"]: r["sha256"] for r in rows if r["path"] in drivers} == drivers,
             "unqualified-selection")
     return drivers

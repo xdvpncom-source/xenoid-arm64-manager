@@ -1,5 +1,6 @@
-"""Offline checks for the panel's installed DS host. No Git or host commands."""
+"""Offline checks for the DS parent and Mesa YUV host. No Git or host commands."""
 import hashlib
+import json
 import os
 import importlib.util
 from pathlib import Path
@@ -26,9 +27,50 @@ STATUS = {
     "stoppedDefaultSelectionsChanged": 0,
     "stoppedInheritors": 0,
 }
+YUV_STATUS = dict(STATUS, default="yuv",
+                  patchId="0c11ccec3a61b932e47f111cd2ec7f7e93010a82524f9d507e577169066f88a2")
 
 
 class InstalledStatus(unittest.TestCase):
+    def test_partial_reader_restore_blocks_panel_reentry(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(host, "read", side_effect=lambda p, **kw: p.read_bytes()):
+            root = Path(tmp)
+            host.verify_readers(root)
+            plan = root / "reader-plan.json"
+            done = root / "complete.json"
+            plan.write_bytes(b"first")
+            with self.assertRaisesRegex(RuntimeError, "reader_recovery_required"):
+                host.verify_readers(root)
+            done.write_text(json.dumps({"readerPlanSha256": hashlib.sha256(plan.read_bytes()).hexdigest()}))
+            host.verify_readers(root)
+            plan.write_bytes(b"second")
+            with self.assertRaisesRegex(RuntimeError, "reader_recovery_required"):
+                host.verify_readers(root)
+            plan.unlink()
+            with self.assertRaisesRegex(RuntimeError, "reader_recovery_required"):
+                host.verify_readers(root)
+
+    def test_exact_generation_required(self):
+        self.assertIsNone(host.verify_status(YUV_STATUS, "yuv"))
+        for selected, other in (("yuv", STATUS), ("ds", YUV_STATUS)):
+            for value in (other, dict(other, default=selected)):
+                with self.subTest(selected=selected), self.assertRaises(RuntimeError):
+                    host.verify_status(value, selected)
+        with self.assertRaises(RuntimeError):
+            host.verify_status(YUV_STATUS, "unknown")
+
+    def test_yuv_rejects_partial_or_mutating_status(self):
+        for key in YUV_STATUS:
+            row = YUV_STATUS.copy()
+            del row[key]
+            with self.subTest(missing=key), self.assertRaises(RuntimeError):
+                host.verify_status(row, "yuv")
+        for change in (dict(staged=False), dict(phase="prepared"), dict(changed=True),
+                       dict(existingInstancesChanged=True), dict(rollbackAvailable=1),
+                       dict(stoppedInheritors=False), dict(stoppedDefaultSelectionsChanged=True)):
+            with self.subTest(change=change), self.assertRaises(RuntimeError):
+                host.verify_status({**YUV_STATUS, **change}, "yuv")
+
     def test_exact_status_and_additional_diagnostics(self):
         for extra in ({}, {"diagnostics": {"version": 1}}):
             result = {**STATUS, **extra}

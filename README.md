@@ -5,20 +5,20 @@ restores all 26 Android build targets from a verified controller cache.
 The first managed device uses the upstream `--skip-build` option.
 The installer still prepares Docker, third-party packages and host dependencies.
 
-For managed creation on a DS host, the [panel preflight](addons/panel-bootstrap/README.md)
+For managed creation, the [panel preflight](addons/panel-bootstrap/README.md)
 verifies the matching 128-file source package, the selected graphics default,
 the model report and the boot timer. The v4 controller reader remains a
 separate prerequisite. The standalone host installer keeps both helpers optional.
 
 The optional [boot health check](addons/boot-health/README.md) helps the panel recover an already-running instance after an external container restart. It leaves the existing installer and input service in place.
 
-The [CPU Vulkan DS installer](addons/rootfs-graphics/cpu-vulkan-ds/README.md)
-selects the depth and stencil transfer fixes for new instances after staging
-the [CPU pair](addons/rootfs-graphics/cpu-pair/README.md) and
-[Vulkan v2](addons/rootfs-graphics/cpu-vulkan-v2/README.md). DS changes one
-Lavapipe library in the 27-file graphics manifest. It retains v2's linear
-image layout and compression control fixes. GLES stays on llvmpipe and
-Vulkan uses the CPU.
+New installations select the [prebuilt Mesa YUV driver](addons/rootfs-graphics/mesa-yuv/README.md)
+before the first official device creation. The installer verifies the
+[CPU Vulkan DS](addons/rootfs-graphics/cpu-vulkan-ds/README.md) parent,
+reconstructs three libraries from pinned binary deltas and verifies the
+27-file manifest. No Mesa compilation runs on the host. This build retains
+the DS transfer fixes and checks YUV plane bounds before llvmpipe accesses
+imported buffers. Vulkan uses Lavapipe.
 
 The host installer uses pinned sources and verified packages. Creating a
 device uses the host's selected default and does not fetch another
@@ -26,8 +26,8 @@ repository's current main branch. The optional [model RAM report](addons/model-r
 and [boot health helper](addons/boot-health/README.md) are separate host
 installs. Install each once per host if required. The RAM report displays
 the configured capacity without changing memory limits or Android APIs.
-For automated boot recovery, verify that the installed helper supports DS.
-Changing the graphics default does not update an existing recovery timer.
+For standalone installations, update the boot helper separately for Mesa YUV.
+The panel checks the boot timer and upgrades recognized versions automatically.
 
 Existing devices keep their recorded graphics version. The
 [cold migration guide](addons/rootfs-graphics/cpu-vulkan-migration/README.md)
@@ -372,6 +372,12 @@ the same display and Android user. The workflow never repeats Connect.
 After the dwell, returning from HOME or
 a recent test ad's verified WebView shell requires the app's route, grant
 and a fresh unobstructed app view. No input is sent to the browser.
+
+The [shared QA cycle](examples/current-vpn-cycle.md) starts a separate
+300-second timer for each app attempt. A failed or expired attempt asks the
+supervisor for a fresh iteration. Leave the terminal run timeout and interval
+at zero. A missing VPN route remains visible as a failure even while the
+supervisor continues running. Native maintenance uses its own recovery rules.
 
 The editable workflow samples the assigned UID's connected default VPN route
 at the end of the dwell and before cleanup. If the final route is missing,

@@ -86,19 +86,17 @@ d=/opt/xenoid-fleet-panel/prebuilt-6d9219477df9
 py=/opt/xenoid-fleet-panel/current/venv/bin/python
 install -d -o root -g xenoid-fleet-control -m 2750 "$d"
 install -o root -g xenoid-fleet-control -m 0640 addons/prebuilt/*.py "$d/"
-curl -fLsS --proto '=https' --proto-redir '=https' \
-  https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/android13-arm64-prebuilt-6d9219477df9/graphics.py \
-  -o "$d/graphics.py"
-echo "1b1984e09ffa397be78e63be032d7ac8bd18c2e06f38e4d65fc54b2114fe0b45  $d/graphics.py" | sha256sum --check
-chgrp xenoid-fleet-control "$d/graphics.py"
-chmod 0640 "$d/graphics.py"
+bundle=$(mktemp -d)
+"$py" -IB addons/panel-bootstrap/build.py "$bundle/mesa"
+echo "60901ac832637874e909adba8ad7d7d0cea70139e07ba194fc9cb2ca6a68158b  $bundle/mesa/panel.py" | sha256sum --check
+install -o root -g xenoid-fleet-control -m 0640 "$bundle/mesa/panel.py" "$d/graphics-yuv.py"
 "$py" -IB "$d/release.py" fetch "$d" --key "$d/release/key"
 pin=$(sha256sum addons/prebuilt/panel.py | cut -d' ' -f1)
 "$py" -IB "$d/deploy.py" check --sha256 "$pin"
 "$py" -IB "$d/deploy.py" enable --sha256 "$pin"
 ```
 
-The packaged `graphics.py` is the panel module emitted by
+Keep the previous `graphics.py` for rollback. The new `graphics-yuv.py` is the panel module emitted by
 `addons/panel-bootstrap/build.py`. Installation requires an idle controller.
 Only the control service is restarted. The exact previous jobs module is
 saved privately. To restore it, run the following in the same shell.

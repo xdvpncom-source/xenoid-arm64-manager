@@ -17,6 +17,7 @@ NAME = "xenoid-boot-health"
 PREVIOUS_SHAS = frozenset({
     "c0e217764d929364570daf6bbfa92e7f5bc40ef310ca06604a8fd4cb880cff04",
     "1ba1900bb394b881fcab3681f26e9c463ac357090fe1974b7bdcdcd8359cea5d",
+    "978aaf5e5e552238b8d140f3eada935f634efe0305eb532a602fb9d8b60d723c",
 })
 SERVICE, TIMER = NAME + ".service", NAME + ".timer"
 PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin"

@@ -40,7 +40,8 @@ class Noble(unittest.TestCase):
     def test_release_chain_and_entrypoint(self):
         self.assertEqual(host.PINS['panel-bootstrap/noble.py'],
                          hashlib.sha256(Path(noble.__file__).read_bytes()).hexdigest())
-        self.assertEqual(host.PINS['entry.sh'], noble.ENTRY)
+        # The retained adapter still belongs to the historical DS entry.
+        self.assertEqual(noble.ENTRY, hashlib.sha256(ENTRY.read_bytes()).hexdigest())
         entry = noble.checked(ENTRY, noble.ENTRY)
         compose = noble.checked(COMPOSE, noble.COMPOSE)
         self.assertIn(compose, entry)
@@ -191,33 +192,35 @@ class HostSelection(unittest.TestCase):
         self.addCleanup(p.stop)
         return p.start()
 
-    def test_systemd_255_selected_only_by_exact_version(self):
-        for version in (b'systemd 255 (255.4)\n', b'systemd 2550', b'systemd 256', b'other 255'):
-            self.version.return_value = version
-            self.assertEqual(host.compatible_ds(self.original, self.root),
-                             self.alternate if version.startswith(b'systemd 255 ') else self.original)
-
-    def test_fresh_install_fallback_and_readback_reuse_the_adapter(self):
+    def test_fresh_entry_handles_noble_and_selects_yuv_directly(self):
         events = []
+        journals = set()
 
         def run(argv, stage):
-            if stage.startswith('ds_'):
+            if stage.startswith('yuv_'):
                 events.append((stage, argv))
-                if stage == 'ds_status' and argv[:-1] == self.original:
-                    raise RuntimeError('ds_status_readonly_command_incomplete')
-                return self.receipt
+                if stage == 'yuv_install':
+                    journals.update(host.HOME / name / 'state.json' for name in
+                                    ('functional-cpu-vulkan-ds', 'functional-mesa-yuv'))
+                return dict(self.receipt, patchId=host.YUV, default='yuv')
             return dict(installed=True, timer='active', sha256=host.PINS[
                 'model-ram/xenoid-model-ram' if stage.startswith('ram_') else 'boot-health/boot_health.py'])
 
-        with patch.object(host, 'run', side_effect=run):
-            self.assertTrue(host.prepare(self.root, False)['ok'])
+        with patch('os.path.lexists', side_effect=journals.__contains__), patch.object(host, 'run', side_effect=run):
+            self.assertEqual(host.prepare(self.root, False)['patchId'], host.YUV)
         self.fresh.assert_called_once()
+        self.version.assert_not_called()
         self.assertEqual(events, [
-            ('ds_install', self.alternate + ['--install-only']),
-            ('ds_status', self.original + ['--status-ds-default']),
-            ('ds_status', self.alternate + ['--status-ds-default']),
-            ('ds_readback', self.alternate + ['--status-ds-default']),
+            ('yuv_install', self.original + ['--install-only']),
+            ('yuv_status', self.original + ['--status-yuv-default']),
+            ('yuv_readback', self.original + ['--status-yuv-default']),
         ])
+
+    def test_partial_fresh_install_never_enters_ds_upgrade(self):
+        with patch.object(host, 'run', return_value=self.receipt) as run:
+            with self.assertRaisesRegex(RuntimeError, 'missing_install_receipt'):
+                host.prepare(self.root, False)
+            run.assert_called_once_with(self.original + ['--install-only'], 'yuv_install')
 
     def test_check_only_and_partial_hosts_do_not_install(self):
         with patch.object(host, 'run') as command:
@@ -229,14 +232,17 @@ class HostSelection(unittest.TestCase):
             command.assert_not_called()
 
     def test_unrelated_status_failures_are_never_retried_or_reinstalled(self):
-        for version, reason in ((b'systemd 255', 'ds_status_unexpected'),
-                                (b'systemd 256', 'ds_status_readonly_command_incomplete')):
-            self.version.return_value = version
-            with patch('os.path.lexists', return_value=True), patch.object(host, 'run', side_effect=RuntimeError(reason)) as run:
+        for generation in ('ds', 'yuv'):
+            stage = generation + '_status'
+            reason = stage + '_readonly_command_incomplete'
+            def exists(path):
+                return generation == 'yuv' or path != host.HOME / 'functional-mesa-yuv/state.json'
+            with patch('os.path.lexists', side_effect=exists), patch.object(host, 'run', side_effect=RuntimeError(reason)) as run:
                 with self.assertRaisesRegex(RuntimeError, reason):
                     host.prepare(self.root, False)
-                run.assert_called_once_with(self.original + ['--status-ds-default'], 'ds_status')
+                run.assert_called_once_with(self.original + ['--status-' + generation + '-default'], stage)
         self.fresh.assert_not_called()
+        self.version.assert_not_called()
 
     def test_busy_retries_only_read_only_status(self):
         with patch.object(host, 'run', side_effect=[RuntimeError('ds_status_busy'), self.receipt]) as run:
