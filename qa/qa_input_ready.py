@@ -58,7 +58,9 @@ def probe_command():
     """Read status, service/socket ownership and kernel axes without events.
 
     A deterministic private alias can supply the SAME node after interrupted
-    public unlink/link. No file is written by this probe.
+    public unlink/link. Use the same system binary as the running service for
+    status and its digest. The separately staged helper can be a different
+    build. No file is written by this probe.
     """
     return _command(r'''set -eu
 f(){ printf '{"ok":false,"code":"native_input_binding_invalid"}\n'; exit 2; }
@@ -71,7 +73,9 @@ t=$(awk '{print $22}' /proc/$p/stat)
 [ "$(readlink /proc/$p/exe)" = /system/bin/xenoid-input ]||f
 [ "$(awk '/^Uid:/{print $2":"$3":"$4":"$5}' /proc/$p/status)" = 0:0:0:0 ]||f
 [ "$(tr '\000' ' ' </proc/$p/cmdline)" = '/system/bin/xenoid-input serve ' ]||f
-s=$(/data/local/tmp/xenoid-input status)||f
+server=$(h /proc/$p/exe); client=$(h /system/bin/xenoid-input)
+[ -n "$server" ]&&[ "$server" = "$client" ]||f
+s=$(/system/bin/xenoid-input status)||f
 n=$(printf '%s' "$s"|sed -n 's/.*"eventNode":"\(\/dev\/input\/event[0-9][0-9]*\)".*/\1/p'); [ -n "$n" ]||f
 a=/dev/input/.xenoid-reannounce-$p-$t-${n##*/}
 u=''; k=''; si=$(awk '$8=="/dev/socket/.inputd"{print $7}' /proc/net/unix)
@@ -83,7 +87,7 @@ if [ ! -e "$n" ]; then [ ! -L "$a" ]&&[ "$(stat -c '%u:%g:%a' "$a")" = 0:0:700 ]
 [ -c "$v" ]&&[ ! -L "$v" ]||f
 m=$(stat -c '%d:%i:%f:%t:%T:%u:%g:%a' "$v")
 x=/sys/class/input/${n##*/}/device
-printf 'STATUS\t%s\nPID\t%s\nSTART\t%s\nNODE\t%s\nALIAS\t%s\nUINPUT_FD\t%s\nSOCKET_FD\t%s\nSOCKET_INODE\t%s\nMETA\t%s\nPROFILE_SHA\t%s\nSERVER_SHA\t%s\nCLIENT_SHA\t%s\nSYSFS_NAME\t' "$s" "$p" "$t" "$n" "$a" "$u" "$k" "$si" "$m" "$(h /data/local/tmp/xenoid-profile/effective.json)" "$(h /proc/$p/exe)" "$(h /data/local/tmp/xenoid-input)"
+printf 'STATUS\t%s\nPID\t%s\nSTART\t%s\nNODE\t%s\nALIAS\t%s\nUINPUT_FD\t%s\nSOCKET_FD\t%s\nSOCKET_INODE\t%s\nMETA\t%s\nPROFILE_SHA\t%s\nSERVER_SHA\t%s\nCLIENT_SHA\t%s\nSYSFS_NAME\t' "$s" "$p" "$t" "$n" "$a" "$u" "$k" "$si" "$m" "$(h /data/local/tmp/xenoid-profile/effective.json)" "$server" "$client"
 base64 "$x/name"|tr -d '\n'; printf '\nSYSFS_DEV\t'; cat "/sys/class/input/${n##*/}/dev"; printf 'PROPERTIES\t'; cat "$x/properties"; printf 'GETEVENT\t'; getevent -lp "$v"|sed '/^add device [0-9][0-9]*: /d;s/value [-0-9][0-9]*/value 0/g'|base64|tr -d '\n'; printf '\n'
 ''')
 
@@ -215,11 +219,11 @@ st(){ stat -c '%d:%i:%f:%t:%T:%u:%g:%a' "$1"; }
 ck(){
 [ "$(getprop init.svc.xenoid-input)" = running ]&&[ "$(getprop init.svc_debug_pid.xenoid-input)" = "$p" ]||f
 [ "$(cat /proc/$p/comm)" = xenoid-input ]&&[ "$(awk '{print $4":"$22}' /proc/$p/stat)" = "1:$t" ]||f
-[ "$(readlink /proc/$p/exe)" = /system/bin/xenoid-input ]&&[ "$(h /proc/$p/exe)" = "$bh" ]&&[ "$(h /data/local/tmp/xenoid-input)" = "$bh" ]||f
+[ "$(readlink /proc/$p/exe)" = /system/bin/xenoid-input ]&&[ "$(h /proc/$p/exe)" = "$bh" ]&&[ "$(h /system/bin/xenoid-input)" = "$bh" ]||f
 [ "$(readlink /proc/$p/fd/$u)" = /dev/uinput ]&&[ "$(readlink /proc/$p/fd/$k)" = "socket:[$si]" ]||f
 [ "$(awk '$8=="/dev/socket/.inputd"{print $7}' /proc/net/unix)" = "$si" ]||f
 [ "$(h /data/local/tmp/xenoid-profile/effective.json)" = "$ph" ]||f
-s=$(/data/local/tmp/xenoid-input status)||f; [ "$(printf '%s' "$s"|sha256sum|cut -d' ' -f1)" = "$sh" ]||f
+s=$(/system/bin/xenoid-input status)||f; [ "$(printf '%s' "$s"|sha256sum|cut -d' ' -f1)" = "$sh" ]||f
 }
 ck
 if [ ! -e "$a" ]; then mkdir -m 700 "$a"||f; fi

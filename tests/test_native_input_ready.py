@@ -179,6 +179,26 @@ class ActualShellLinkRecoveryTests(unittest.TestCase):
         q.parse_repair(r.stdout,b)
         self.assertEqual(self.s.node.stat().st_ino,self.s.original_inode)
         self.assertFalse(self.s.alias.exists())
+    def test_probe_and_repair_ignore_stale_staged_client(self):
+        self.s.create('data/local/tmp/xenoid-input',
+                      '#!/bin/sh\n: > "$SANDBOX/staged-client-used"\nexit 1\n',0o755)
+        b=self.s.probe()
+        self.assertEqual(b.server_sha,sha((self.s.root/'system/bin/xenoid-input').read_text()))
+        r=self.s.run(q.repair_command(b))
+        self.assertEqual(r.returncode,0,(r.stdout,r.stderr))
+        q.parse_repair(r.stdout,b)
+        self.assertFalse((self.s.root/'staged-client-used').exists())
+        self.assertEqual(self.s.node.stat().st_ino,self.s.original_inode)
+    def test_changed_system_binary_rejected_before_reannouncement(self):
+        b=self.s.probe()
+        system=self.s.root/'system/bin/xenoid-input'
+        system.write_text(system.read_text()+'# different binary, identical status\n')
+        before=self.s.node.stat()
+        r=self.s.run(q.repair_command(b))
+        self.assertNotEqual(r.returncode,0)
+        self.assertEqual(self.s.node.stat().st_ino,self.s.original_inode)
+        self.assertEqual(self.s.node.stat().st_ctime_ns,before.st_ctime_ns)
+        self.assertFalse(self.s.alias.exists())
     def test_process_interruption_after_unlink_recovers_with_fresh_probe(self):
         b=self.s.probe();r=self.s.run(q.repair_command(b),INTERRUPT_LINK='1')
         self.assertNotEqual(r.returncode,0)
