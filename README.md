@@ -734,6 +734,10 @@ Original state is kept privately under
 `/var/lib/xenoid-fleet/ui-preferences/` with the instance binding. Do not delete
 that directory while rollback is needed.
 
+See [UI preference backup diagnostics](addons/ui-backup/README.md) to
+distinguish a previous container's backup from checksum errors, preserve a
+private copy and interpret waiting messages in the script list.
+
 Apps can choose their own language, theme or text sizing. Android preference
 readback proves the system setting; a browser or app must be checked separately
 to establish which preferences it honors.
