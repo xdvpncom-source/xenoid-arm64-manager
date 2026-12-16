@@ -112,6 +112,43 @@ class CoveredInterstitialTests(TestCase):
             self.assertEqual(self.actions, [({'observation': self.d.screen['native_navigation_observation']}, 'back')])
             self.assertFalse(self.d.taps)
 
+    def test_text_only_close_and_occluded_skip_never_receive_a_tap(self):
+        from test_qa_interstitial import GENERIC
+        label = dict(GENERIC, class_name='android.widget.TextView', content_desc='', text='Close',
+                     bounds=[273, 2121, 370, 2160], clickable=False)
+        skip = dict(GENERIC, content_desc='Skip', bounds=[955, 57, 1023, 126])
+        other = dict(GENERIC, class_name='android.view.View', content_desc='Open', bounds=[28, 28, 1052, 1052])
+        for items in ([label], [skip, other]):
+            cycle = m.Cycle(self.d, MAIN['package'])
+            self.actions.clear()
+            self.d.screen.update(controls=items)
+            with patch.object(m, 'time', self.d):
+                screen = cycle.observe()
+                self.assertIsNone(cycle.ad_close_control(screen))
+                self.assertFalse(cycle.close_ad_control(screen, items[0]))
+                self.assertTrue(cycle.covered_interstitial_close(screen))
+                self.assertFalse(cycle.service_missing_ad_close(screen))
+                self.d.sleep(m.AD_MISSING_CLOSE_BACK_SECONDS)
+                self.assertTrue(cycle.service_missing_ad_close(cycle.observe()))
+                self.assertEqual(len(self.actions), 1)
+                self.assertFalse(self.d.taps)
+        for items in ([label, label], [dict(label, window_focused=False)], [skip],
+                      [dict(label, text='Continue')], [skip, dict(other, window_id=4)]):
+            self.assertFalse(cycle.covered_interstitial_close(dict(self.d.screen, controls=items)))
+
+    def test_countdown_blocks_navigation_when_label_has_no_action(self):
+        from test_qa_interstitial import GENERIC
+        label = dict(GENERIC, class_name='android.widget.TextView', clickable=False)
+        timer = dict(label, content_desc='Close in 30 seconds')
+        self.d.screen.update(controls=[label, timer])
+        with patch.object(m, 'time', self.d):
+            self.assertFalse(self.cycle.service_missing_ad_close(self.cycle.observe()))
+            self.d.sleep(m.AD_MISSING_CLOSE_BACK_SECONDS)
+            timer['content_desc'] = 'Close in 15 seconds'
+            self.assertFalse(self.cycle.service_missing_ad_close(self.cycle.observe()))
+            self.assertTrue(self.cycle.ad_progress_blocked)
+            self.assertFalse(self.d.taps or self.actions)
+
     def test_no_navigation_with_missing_evidence(self):
         for change in (dict(active_application_windows=2), dict(geometry_match=False), dict(user=12)):
             proof = self.d.screen['focus_observation']
@@ -123,6 +160,22 @@ class CoveredInterstitialTests(TestCase):
 
 
 class FullWorkflowTests(TestCase):
+    def test_no_launch_or_cleanup_when_existing_grant_is_missing(self):
+        from test_vpn_cycle import Clock, FakeDevice
+        device = FakeDevice(Clock())
+        with self.assertRaisesRegex(RuntimeError, 'existing Android grant'):
+            m.Cycle(device, device.package).run()
+        self.assertEqual([e[0] for e in device.trace], ['configure', 'adb'])
+        self.assertEqual(device.trace[-1][2], ['shell', 'appops', 'get', '--user', '0',
+                                               device.package, 'ACTIVATE_VPN'])
+
+    def test_grant_lost_after_preflight_does_not_authorize_system_input(self):
+        d = Session(error=None)
+        d.screen.update(package=m.VPN_PACKAGE, controls=[dict(NATIVE, resource_id='android:id/button1')])
+        with self.assertRaisesRegex(RuntimeError, 'Android VPN consent required'):
+            m.Cycle(d, MAIN['package']).approve_vpn(ads=False)
+        self.assertFalse(d.taps or d.commands)
+
     def test_existing_grant_dwell_duplicate_close_and_clean_return(self):
         from test_vpn_cycle import Clock, FakeDevice, control, window
         from test_qa_interstitial import GENERIC
@@ -130,7 +183,6 @@ class FullWorkflowTests(TestCase):
         class TestApp(FakeDevice):
             def app_open(self):
                 super().app_open()
-                self.allowed = True
                 self.state = 'ready'
 
             def inspect_window(self, **opts):
@@ -148,6 +200,7 @@ class FullWorkflowTests(TestCase):
 
         clock = Clock()
         device = TestApp(clock)
+        device.allowed = True
         with patch.object(m, 'time', clock), patch.object(m, 'REGENERATE_ENABLED', False), \
                 patch.object(m.random, 'randint', return_value=94):
             m.Cycle(device, device.package).run()
@@ -155,6 +208,7 @@ class FullWorkflowTests(TestCase):
         self.assertEqual([e[2:] for e in taps], [('ready', 500, 500), ('ad', 988, 91)])
         self.assertGreaterEqual(taps[1][1] - taps[0][1], 94)
         self.assertEqual(len([e for e in device.trace if e[0] == 'clear']), 1)
+        self.assertEqual(sum(e[0] == 'adb' and e[2][-1] == 'ACTIVATE_VPN' for e in device.trace), 2)
         self.assertTrue(any(e[0] == 'log' and 'completed successfully' in e[2] for e in device.trace))
 
     def test_slow_background_read_does_not_authorize_an_expired_close(self):
@@ -188,24 +242,47 @@ class RecoveryTests(TestCase):
 
     def test_failed_pre_input_inspection_consumes_the_offer(self):
         from test_cycle_ad_windows import W_AD
+        for message in ('Navigation reader verification failed: ui_reader_timeout',
+                        'Display configuration transport timed out'):
+            d = Session(error=None)
+            d.screen.update(navigation_controls=W_AD['navigation_controls'],
+                            native_navigation_observation='xenoid-native-navigation/v1:fixture')
+            cycle = m.Cycle(d, MAIN['package'])
+            calls = []
+
+            def timeout(offer, action):
+                calls.append(offer['observation'])
+                if len(calls) == 1:
+                    raise RuntimeError(message)
+                return dict(official_backend='xenoid_native', action=action, input_sent=True, handled=True)
+            d.click_window_action = timeout
+            window = cycle.observe()
+            self.assertFalse(cycle.tap_observed_navigation(window, 'test'))
+            self.assertFalse(cycle.tap_observed_navigation(window, 'test'))
+            self.assertFalse(cycle.tap_observed_navigation(cycle.observe(), 'test'))
+            self.assertEqual(len(calls), 1)
+            d.screen.update(native_navigation_observation='xenoid-native-navigation/v1:fresh')
+            self.assertTrue(cycle.tap_observed_navigation(cycle.observe(), 'test'))
+            self.assertEqual(len(set(calls)), 2)
+            self.assertFalse(d.taps)
+
+    def test_unknown_navigation_outcomes_propagate(self):
+        from test_cycle_ad_windows import W_AD
         d = Session(error=None)
         d.screen.update(navigation_controls=W_AD['navigation_controls'],
                         native_navigation_observation='xenoid-native-navigation/v1:fixture')
         cycle = m.Cycle(d, MAIN['package'])
-        calls = []
-
-        def timeout(*args):
-            calls.append(args)
-            raise RuntimeError('Navigation reader verification failed: ui_reader_timeout')
-        d.click_window_action = timeout
-        window = cycle.observe()
-        self.assertFalse(cycle.tap_observed_navigation(window, 'test'))
-        self.assertFalse(cycle.tap_observed_navigation(window, 'test'))
-        self.assertEqual(len(calls), 1)
+        for message in ('input acknowledgement lost', 'Display configuration transport timed out after input',
+                        'Error: Display configuration transport timed out',
+                        'Navigation reader verification failed: ui_reader_cleanup_unconfirmed',
+                        'Navigation reader verification failed: ui_reader_epoch_unreadable'):
+            def fail(*args):
+                raise RuntimeError(message)
+            d.click_window_action = fail
+            with self.assertRaises(RuntimeError) as err:
+                cycle.tap_observed_navigation(cycle.observe(), 'test')
+            self.assertEqual(str(err.exception), message)
         self.assertFalse(d.taps)
-        d.click_window_action = lambda *_: (_ for _ in ()).throw(RuntimeError('input acknowledgement lost'))
-        with self.assertRaisesRegex(RuntimeError, 'acknowledgement lost'):
-            cycle.tap_observed_navigation(cycle.observe(), 'test')
 
     def test_null_focus_reopens_only_the_assigned_task_once_without_input(self):
         for focus, expected in [('mCurrentFocus=null\nmFocusedApp=ActivityRecord{ab u0 com.android.permissioncontroller/.Grant t5}', 1),

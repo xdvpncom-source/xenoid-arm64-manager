@@ -327,14 +327,21 @@ or a screen change that the snapshot does not contain.
 
 For assigned test apps with test ads, the editable workflow recognizes a
 single native `Interstitial close button` beside generic Close labels in
-the same active window. If another action covers that button or a single
-explicit Close button, the workflow leaves both targets untouched. After the countdown and grace checks, it can
-request one independently verified SystemUI Back for that ad state. A fresh
+the same active window. When a clickable action covers that button or a
+single Close or Skip button, the workflow leaves both targets untouched.
+A non-clickable Close label cannot authorize a tap. In these cases, after
+countdown and grace checks, the workflow can request one independently
+verified SystemUI Back for that ad state. A timeout during the pre-input
+node or routing check invalidates the offer. Only a new observation can
+authorize another request. Unknown input outcomes remain errors. A fresh
 unobstructed app view must confirm dismissal. A slow final read can extend
 only the confirmation time, up to 120 seconds.
 
-After Connect, the editable workflow checks `ACTIVATE_VPN` for the assigned
-package and Android user. A transient reader timeout or missing XML can
+The editable workflow requires an existing Android VPN grant for the assigned
+test app. It checks `ACTIVATE_VPN` for that package and Android user before
+launch and again after Connect. A missing grant prevents the launch and
+requires normal Android authorization. The workflow never accepts a system
+VPN dialog. A transient reader timeout or missing XML can
 trigger one logged, read-only stock inspection. It requires matched focus,
 geometry and a complete active application root. The workflow distinguishes
 unreadable UI, unreadable permission state and an unconfirmed grant.

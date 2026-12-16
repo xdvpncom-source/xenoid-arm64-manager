@@ -518,6 +518,7 @@ class Cycle:
         self.last_observation_error = None
         self.latest_observation_window = None
         self.last_snapshot_record = None
+        self.expired_navigation_token = None
         self.last_read_stats = None
         self.missing_close_reason = "not_observed"
         self.missing_close_grace_seconds = 0.0
@@ -628,13 +629,18 @@ class Cycle:
         if not isinstance(token, str) or not token.startswith("xenoid-native-navigation/v1:") or not callable(handler):
             self.missing_close_reason = "native_navigation_offer_unavailable"
             return False
+        if token == self.expired_navigation_token:
+            self.missing_close_reason = "navigation_read_expired"
+            return False
         try:
             result = handler({"observation": token}, "back")
         except RuntimeError as error:
-            # This exact broker error occurs during pre-input node verification.
-            # Discard the consumed offer. Never replay a tap or an unknown result.
-            if str(error) != "Navigation reader verification failed: ui_reader_timeout":
+            # Only these broker reads (node proof and display routing) time
+            # out before the tap. Never retry an unknown acknowledgement.
+            if str(error) not in {"Navigation reader verification failed: ui_reader_timeout",
+                                  "Display configuration transport timed out"}:
                 raise
+            self.expired_navigation_token = token
             self.latest_observation_window = None
             self.missing_close_reason = "navigation_read_expired"
             self.log("Back verification expired before input; waiting for a fresh observation")
@@ -804,9 +810,8 @@ class Cycle:
             # Existing saved SDKs remain compatible with the new editable file.
             choices = [{**item, "index": index} for index, item in enumerate(
                 (item for item in window.get("controls", ()) if item.get("clickable") is True), 1)]
-        # Some SDKs expose a Close label child as nonclickable, with no parent
-        # relationship in their flat snapshot. Preserve that explicit semantic
-        # candidate instead of guessing an unrelated geometric parent.
+        # Keep non-clickable labels for diagnostics. A label alone cannot
+        # authorize a tap on itself or an inferred parent.
         for item in window.get("controls", ()):
             if item.get("clickable") is not True and self.close_control(
                     {**window, "controls": [{**item, "enabled": True}]}, AD_CLOSE_SELECTORS) is not None:
@@ -840,7 +845,7 @@ class Cycle:
         # separately verified last-resort Back path, never Close detection.
         candidates = [item for item in choices if item.get("window_type") != "TYPE_SYSTEM"]
         selected = self.close_control({**window, "controls": candidates}, AD_CLOSE_SELECTORS)
-        if (unsafe_dismissal(window, selected)
+        if (unsafe_dismissal(window, selected) or selected.get("clickable") is not True
                 or AD_CLOSE_SELECTORS and self.close_control({**window, "controls": [selected]}) is None):
             return None
         # Enumeration indexes belong to the list, not the legacy control value.
@@ -892,9 +897,9 @@ class Cycle:
                 signals.append(("unknown", "disabled_close", item.get("resource_id", "")))
         return tuple(signals) if signals else None
 
-    def wait_for_ad_progress(self, window):
+    def wait_for_ad_progress(self, window, *, unusable=False):
         # A real enabled Close wins even if a decorative progress view remains.
-        if self.close_control(window, AD_CLOSE_SELECTORS, geometric=False) is not None:
+        if not unusable and self.close_control(window, AD_CLOSE_SELECTORS, geometric=False) is not None:
             self.ad_progress_wait = None
             return False
         signals = self.ad_progress(window)
@@ -949,7 +954,7 @@ class Cycle:
         return True
 
     def covered_interstitial_close(self, window):
-        """Detect a proven Close sharing its hit point with another action.
+        """Recognize an obscured button or a Close label without an action.
 
         Never tap either layer. Only the normal, separately verified Android
         navigation path may handle this case after the same progress and grace checks.
@@ -965,17 +970,27 @@ class Cycle:
             return False
         native = [c for c in controls(window) if c.get("class_name") == "android.widget.ImageButton"
                   and normalized(c.get("content_desc")) == "interstitial close button"]
+        label_only = False
         if native:
             if len(native) != 1 or button != native[0]:
                 return False
-        elif (button.get("class_name") != "android.widget.Button" or labels(button) != {"close"}
-              or sum("close" in labels(c) and c.get("clickable") is True for c in controls(window)) != 1):
-            return False
-        if (button.get("clickable") is not True or button.get("window_active") is not True
+        else:
+            if sum(self.close_control({**window, "controls": [c]}) is not None for c in controls(window)) != 1:
+                return False
+            label_only = (button.get("class_name") == "android.widget.TextView"
+                          and button.get("clickable") is False and labels(button) == {"close"})
+            if not label_only and (button.get("class_name") != "android.widget.Button"
+                                   or labels(button) not in ({"close"}, {"skip"})):
+                return False
+        if (button.get("window_active") is not True
                 or button.get("window_focused") is not True or button.get("window_type") != "TYPE_APPLICATION"
                 or type(button.get("window_id")) is not int or button.get("package") != self.package
                 or button.get("display_id") != window.get("display_id") or conflicting_ad_label(button)
                 or close_rejected(button, ad=True)):
+            return False
+        if label_only:
+            return True
+        if button.get("clickable") is not True:
             return False
         x, y = center(bounds(button))
         for item in controls(window):
@@ -999,12 +1014,12 @@ class Cycle:
             self.missing_ad_close = None
             self.missing_close_reason = "not_a_confirmed_ad"
             return False
-        if self.wait_for_ad_progress(window):
+        covered = self.covered_interstitial_close(window)
+        if self.wait_for_ad_progress(window, unusable=covered):
             self.missing_ad_close = None
             self.missing_close_reason = "ad_countdown_or_progress_wait"
             return False
         # An ambiguous pair of real Close controls is not an absent Close.
-        covered = self.covered_interstitial_close(window)
         if not covered and any(self.close_control({**window, "controls": [control]}, AD_CLOSE_SELECTORS,
                                                geometric=False) is not None for control in controls(window)):
             self.missing_ad_close = None
@@ -1035,7 +1050,7 @@ class Cycle:
             self.missing_close_reason = ("grace_not_elapsed" if self.missing_close_grace_seconds < AD_MISSING_CLOSE_BACK_SECONDS
                 else "action_cooldown" if now - self.last_action < ACTION_COOLDOWN_SECONDS else "back_attempt_budget_exhausted")
             return False
-        reason = ("leave ad with covered Close via observed Android Back" if covered
+        reason = ("leave ad with unusable dismissal control via observed Android Back" if covered
                   else "leave confirmed ad with partial app hierarchy via observed Android Back"
                   if application_hierarchy_missing(window) else "dismiss ad with no exposed Close via observed Android Back")
         if not self.tap_observed_navigation(window, reason):
@@ -1313,11 +1328,9 @@ class Cycle:
             return True
         package = window.get("package")
         if package == VPN_PACKAGE:
-            if not vpn:
-                return False
-            selected = explicit_control(window, ({"resource_id": "android:id/button1"},))
-            if selected:
-                return self.tap(selected, "approve Android VPN permission")
+            # A system dialog alone cannot prove which app requested consent.
+            if vpn:
+                raise RuntimeError("Android VPN consent required; no system input sent")
             return False
         if is_notification(window):
             selected = choose_unique([(100, control) for control in controls(window)
@@ -1796,6 +1809,13 @@ class Cycle:
 
     def run(self):
         self.device.configure_run(package=self.package)
+        # Check the verified test APK before opening or clearing it. The
+        # normal post-Connect check still requires a fresh UI and grant.
+        if not self.vpn_allowed():
+            if self.last_permission_error:
+                raise RuntimeError("VPN preflight unavailable before launch")
+            raise RuntimeError("VPN preflight needs an existing Android grant before launch")
+        self.log("Existing VPN grant verified before launch")
         self.ad_skip_pending = False
         self.post_connect_dwell_active = False
         self.post_connect_dwell_complete = False
