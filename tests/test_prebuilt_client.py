@@ -149,6 +149,69 @@ class Client(unittest.TestCase):
         self.asset.assert_called_once_with('seed.py', panel.CLIENT)
         self.services.assert_not_called()
 
+    def test_graphics_checks_registry_before_launch(self):
+        graphics = (b"DESCRIPTOR='pin'\n"
+                    b"def ensure_graphics_host(host_id, ssh, log, **kw): return 'checked'\n")
+        def asset(name, pin):
+            return graphics if name == 'graphics.py' else SOURCE
+        with patch.object(panel, 'asset', side_effect=asset):
+            self.ssh.root.return_value = reply(dict(ok=True, mode='registry', initialized=True))
+            self.assertEqual('checked', panel.ensure_graphics_host(
+                4, self.ssh, self.log, descriptor_sha256='pin'))
+            sent = self.ssh.root.call_args
+            self.assertEqual(sent.args[0], ['/usr/bin/python3', '-IB', '-'])
+            self.assertIn(SOURCE, sent.kwargs['stdin'])
+            compile(sent.kwargs['stdin'], 'registry', 'exec')
+            self.ssh.root.return_value = reply(dict(ok=True, mode='registry', initialized=1))
+            with self.assertRaisesRegex(RuntimeError, 'invalid_registry_receipt'):
+                panel.ensure_graphics_host(4, self.ssh, self.log, descriptor_sha256='pin')
+            self.ssh.reset_mock()
+            with self.assertRaisesRegex(RuntimeError, 'unknown_panel_bootstrap'):
+                panel.ensure_graphics_host(4, self.ssh, self.log, descriptor_sha256='different')
+            self.ssh.root.assert_not_called()
+
+    def test_registry_creation_is_locked_idempotent_and_preserves_orphans(self):
+        import os
+        import tempfile
+        ns = {'__name__': 'test_registry'}
+        exec(SOURCE, ns)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            project = root / 'upstream'
+            project.mkdir()
+            registry = root / 'private'
+            target = registry / 'registry.json'
+            launcher = root / 'xenoid-fleet'
+            launcher.write_bytes(b'fake')
+            platform = SimpleNamespace(geteuid=lambda: 0, uname=lambda: SimpleNamespace(machine='aarch64'))
+            # Keep real file ownership checks in the worker.
+            ns.update(ROOT=project, REGISTRY=registry, sha=lambda _:
+                'aa60d00c5eb1a076da171bd84abb917afb2e8f7ae44db27b0c7d6b66f321142a')
+            body = panel.REGISTRY_INIT.split('os.umask(')[0].replace('os.geteuid()', 'platform.geteuid()')
+            exec(body.replace('os.uname()', 'platform.uname()'), dict_ns := dict(ns, platform=platform))
+            initialize = dict_ns['initialize']
+            def publish(src, dst):
+                os.link(src, dst)
+                src.unlink()
+            dict_ns['publish_one'] = publish
+            orphan = project / '.xenoid/instances/lost'
+            orphan.mkdir(parents=True)
+            with self.assertRaisesRegex(ValueError, 'unbound_instances'):
+                initialize()
+            self.assertFalse(target.exists())
+            orphan.rmdir()
+            with ns['empty_host_lock'](), self.assertRaises(BlockingIOError):
+                initialize()
+            self.assertTrue(initialize())
+            self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(json.loads(target.read_bytes()), dict(schemaVersion=1, leases={}, pending={}))
+            for contents in (target.read_bytes(), b'{"leases":{"existing":1}}', b'broken'):
+                target.write_bytes(contents)
+                before = target.stat()
+                self.assertFalse(initialize())
+                self.assertEqual(target.read_bytes(), contents)
+                self.assertEqual(before.st_mtime_ns, target.stat().st_mtime_ns)
+
     def test_tools_binary_and_receipt(self):
         data = dict(ok=True, mode='tools', writes=1, sha256=panel.CARGO)
         self.ssh.root.return_value = reply(data)
@@ -167,13 +230,27 @@ class Client(unittest.TestCase):
         for downloaded in (True, False):
             self.ssh.reset_mock()
             doc = dict(ok=True, mode='services', downloaded=downloaded)
-            self.ssh.root.return_value = reply(doc)
+            self.ssh.root.side_effect = [reply(doc), reply(dict(ok=True, mode='image_cache'))]
             self.assertEqual(self.prepare_services(self.ssh, self.log), doc)
-            self.assertEqual(self.ssh.root.call_args_list, [self.rpc('services')])
+            self.assertEqual(self.ssh.root.call_args_list[0], self.rpc('services'))
+            self.assertEqual(self.ssh.root.call_count, 2)
+            payload = self.ssh.root.call_args.kwargs['stdin']
+            self.assertIn(panel.IMAGE_CACHE.encode(), payload)
+            compile(payload, 'image_cache', 'exec')
+        self.ssh.root.side_effect = None
         for change in (dict(mode='audit'), dict(downloaded=1), dict(downloaded='no')):
             self.ssh.root.return_value = reply(dict(doc, **change))
             with self.assertRaisesRegex(RuntimeError, 'invalid_services_receipt'):
                 self.prepare_services(self.ssh, self.log)
+
+    def test_image_cache_failure_stops_creation(self):
+        self.ssh.root.side_effect = [reply(dict(ok=True, mode='services', downloaded=False)),
+                                     failure('unsafe_directory')]
+        with self.assertRaisesRegex(RuntimeError, 'prebuilt_image_cache_unsafe_directory'):
+            self.prepare_services(self.ssh, self.log)
+        self.ssh.root.side_effect = [reply(dict(ok=True, mode='audit'))]
+        with self.assertRaisesRegex(RuntimeError, 'invalid_image_cache_receipt'):
+            panel.prepare_image_cache(self.ssh, self.log)
 
     def test_service_failure_propagates_on_warm_host(self):
         self.ssh.root.side_effect = [reply(self.receipt('cached')), failure('missing_assets')]

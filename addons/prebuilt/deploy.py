@@ -21,7 +21,7 @@ import types
 STAGE = Path(__file__).resolve().parent
 PANEL = Path('/opt/xenoid-fleet-panel/current')
 SERVICE = 'xenoid-fleet-control.service'
-PATCH_SHA = '0edeb23b2ef62a02a32d8081a5064a1dc14e8deb13a1e05497dbbd945d025f12'
+PATCH_SHA = 'dfa2488e015fa68c9fd3bee4efb6fbb08aa4c41a062dd8883617659dc1c62b09'
 DS = '80517ca8a27fe69e18d9e504b5209c713d4522d12037512a8547ce2fcccf5050'
 PINS = {
     'panel_ds_' + DS + '.py': DS,
@@ -134,8 +134,8 @@ def identify(panel, history, patch, jobs):
     active = pins.pop().decode('ascii')
     base = read(history / 'ds.py', patch.DS_ONLY)
     client = read(panel / ('panel_prebuilt_' + active + '.py'), active)
-    need(patch.render(base, client)[1] == jobs or patch.render(base, client, legacy=True)[1] == jobs,
-         'unexpected_panel_update')
+    need(patch.render(base, client)[1] == jobs or patch.render(base, client, pre_capacity=True)[1] == jobs
+         or patch.render(base, client, legacy=True)[1] == jobs, 'unexpected_panel_update')
     return base, active
 
 

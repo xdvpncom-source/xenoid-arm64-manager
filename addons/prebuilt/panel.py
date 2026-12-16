@@ -88,9 +88,58 @@ def worker():
 GRAPHICS = '1b1984e09ffa397be78e63be032d7ac8bd18c2e06f38e4d65fc54b2114fe0b45'
 
 
+# The stock health timer inventories the registry even before the first
+# allocation. Persist upstream's empty default once under its registry lock.
+# Existing state, including incomplete allocations, is never repaired here.
+REGISTRY_INIT = """
+def initialize():
+    need(os.geteuid() == 0 and os.uname().machine == 'aarch64', 'platform')
+    target = REGISTRY / 'registry.json'
+    if os.path.lexists(target):
+        return False
+    home(ROOT)
+    need(sha(regular(ROOT.parent / 'xenoid-fleet')) ==
+         'aa60d00c5eb1a076da171bd84abb917afb2e8f7ae44db27b0c7d6b66f321142a', 'fleet_version')
+    with empty_host_lock():
+        if os.path.lexists(target):
+            return False
+        home(REGISTRY, private=True)
+        need(is_unused() and not os.path.lexists(ROOT / '.xenoid/registry.json'), 'unbound_instances')
+        data = norm(dict(schemaVersion=1, leases={}, pending={})) + bytes([10])
+        with tempfile.TemporaryDirectory(dir=REGISTRY) as staging:
+            temp = Path(staging) / 'new'
+            with temp.open('xb') as f:
+                os.fchmod(f.fileno(), 0o600)
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
+            publish_one(temp, target)
+        need(regular(target, mode=0o600) == data, 'registry_changed')
+        return True
+os.umask(0o077)
+print(json.dumps(dict(ok=True, mode='registry', initialized=initialize())))
+"""
+
+
+def prepare_registry(ssh, log):
+    log.check()
+    source, _ = worker()
+    # Load the pinned worker's file, locking and atomic no-replace helpers.
+    program = "__name__ = 'registry_init'\n" + source + '\n' + REGISTRY_INIT
+    result = rpc(ssh, 'registry', ['/usr/bin/python3', '-IB', '-'], program.encode())
+    require(result.get('mode') == 'registry' and type(result.get('initialized')) is bool,
+            'invalid_registry_receipt')
+    if result['initialized']:
+        log.write('Initialized the empty Fleet registry before boot health checks.\n', force=True)
+    log.check()
+
+
 def ensure_graphics_host(host_id, ssh, log, **kwargs):
     env = {'CANARY': None}
     exec(compile(asset('graphics.py', GRAPHICS), 'graphics.py', 'exec'), env)
+    require(env['DESCRIPTOR'] == kwargs.get('descriptor_sha256') and type(host_id) is int
+            and host_id > 0, 'unknown_panel_bootstrap')
+    prepare_registry(ssh, log)
     return env['ensure_graphics_host'](host_id, ssh, log, **kwargs)
 
 
@@ -127,6 +176,37 @@ def prepare_tools(ssh, log):
     return d
 
 
+# The first read-only up observation stages a signed APK under the image
+# cache before RuntimeImageBuilder.__init__ normally creates its directories.
+# Create the two private directories without importing or building an image.
+IMAGE_CACHE = """
+def prepare_cache():
+    need(os.geteuid() == 0 and os.uname().machine == 'aarch64', 'platform')
+    home(ROOT)
+    with empty_host_lock():
+        need(is_unused(), 'host_changed')
+        checked_parents(ROOT)
+        for folder in ('cache', 'locks'):
+            parent = ROOT / '.xenoid' / folder
+            home(parent)
+            directory = parent / 'runtime-images'
+            directory.mkdir(mode=0o700, exist_ok=True)
+            home(directory, private=True)
+os.umask(0o077)
+prepare_cache()
+print(json.dumps(dict(ok=True, mode='image_cache')))
+"""
+
+
+def prepare_image_cache(ssh, log):
+    log.check()
+    source, _ = worker()
+    program = "__name__ = 'image_cache'\n" + source + '\n' + IMAGE_CACHE
+    result = rpc(ssh, 'image_cache', ['/usr/bin/python3', '-IB', '-'], program.encode())
+    require(result.get('mode') == 'image_cache', 'invalid_image_cache_receipt')
+    log.check()
+
+
 def prepare_services(ssh, log):
     log.check()
     log.write('Checking pinned Google services inputs for the first runtime image.\n', force=True)
@@ -134,7 +214,7 @@ def prepare_services(ssh, log):
     result = rpc(ssh, 'services', ['/bin/bash', '-e', '-c', RUNNER, 'prebuilt', source, 'services'])
     require(result.get('mode') == 'services' and type(result.get('downloaded')) is bool,
             'invalid_services_receipt')
-    log.check()
+    prepare_image_cache(ssh, log)
     return result
 
 

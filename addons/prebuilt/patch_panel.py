@@ -68,7 +68,21 @@ def replace_once(raw, old, new):
     return raw.replace(old, new)
 
 
-def render(base, client, *, legacy=False):
+def patch_capacity(jobs):
+    """Keep Fleet's resource recommendation separate from the panel's ID limit."""
+    jobs = replace_once(jobs, b'def _device_capacity(self, ssh, requested, log):',
+                        b'def _device_capacity(self, ssh, requested, log, *, install=False):')
+    jobs = replace_once(jobs, b'self._device_capacity(ssh, required_devices, log)',
+                        b'self._device_capacity(ssh, required_devices, log, install=True)')
+    jobs = replace_once(jobs, b'or not 0 <= recommended <= 100):', b'or recommended < 0):')
+    return replace_once(jobs, b'        count = recommended if requested == "auto" else requested\n',
+                        b'        minimum = 0 if install else 1\n'
+                        b'        if requested != "auto" and (type(requested) is not int or not minimum <= requested <= 100):\n'
+                        b'            raise RemoteError(f"Device count must be auto or an integer from {minimum} to 100")\n'
+                        b'        count = min(recommended, 100) if requested == "auto" else requested\n')
+
+
+def render(base, client, *, legacy=False, pre_capacity=False):
     """Return (client filename, new jobs bytes) without importing either input."""
     if sha(base) in HAL_VERSIONS:
         base = HAL_BLOCK.sub(b'', base, count=1)
@@ -121,6 +135,8 @@ def render(base, client, *, legacy=False):
         previous = (b'from panel_ds_80517ca8a27fe69e18d9e504b5209c713d4522d12037512a8547ce2fcccf5050'
                     b' import ensure_graphics_host')
         jobs = replace_once(jobs, previous, b'from ' + module + b' import ensure_graphics_host')
+    if not legacy and not pre_capacity:
+        jobs = patch_capacity(jobs)
     compile(jobs, 'jobs.py', 'exec')
     return name + '.py', jobs
 

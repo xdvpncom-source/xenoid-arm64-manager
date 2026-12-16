@@ -21,6 +21,18 @@ CLIENT = (b'def prepare(ssh, log): log.append("cache"); return dict(ok=True, mod
 GRAPHICS = panel.GRAPHICS.decode().strip()
 BASE = f'''
 class Jobs:
+    def _device_capacity(self, ssh, requested, log):
+        recommended = ssh["recommended_count"]
+        if (type(recommended) is not int or not 0 <= recommended <= 100):
+            raise RuntimeError("invalid report")
+        count = recommended if requested == "auto" else requested
+        if requested == "auto" and ssh.get("swap_capacity_ok") is not True:
+            raise RuntimeError("swap")
+        return count
+
+    def capacity_for_install(self, ssh, required_devices, log):
+        return self._device_capacity(ssh, required_devices, log)
+
     def _install(self, host, ssh, log):
         command = INSTALL_COMMAND
         log.append(command)
@@ -75,6 +87,33 @@ class PanelPatch(unittest.TestCase):
         self.assertEqual(name, 'panel_prebuilt_' + hashlib.sha256(CLIENT).hexdigest() + '.py')
         self.assertNotIn(b'hal_cache', jobs)
         self.assertEqual(jobs.count(name[:-3].encode()), 3)
+
+    def test_capacity_recommendation_is_not_a_panel_count(self):
+        jobs, _ = self.jobs()
+        report = dict(recommended_count=124, swap_capacity_ok=True)
+        for requested, wanted in ((1, 1), (100, 100), ('auto', 100)):
+            self.assertEqual(jobs._device_capacity(report, requested, None), wanted)
+            self.assertEqual(jobs.capacity_for_install(report, requested, None), wanted)
+        self.assertEqual(jobs.capacity_for_install(report, 0, None), 0)
+        with self.assertRaisesRegex(RuntimeError, '1 to 100'):
+            jobs._device_capacity(report, 0, None)
+        for value in (0, 7, 100, 101, 1000):
+            report['recommended_count'] = value
+            self.assertEqual(jobs._device_capacity(report, 'auto', None), min(value, 100))
+        report['swap_capacity_ok'] = False
+        with self.assertRaisesRegex(RuntimeError, 'swap'):
+            jobs.capacity_for_install(report, 'auto', None)
+        self.assertEqual(jobs.capacity_for_install(report, 1, None), 1)
+
+    def test_capacity_rejects_invalid_report_and_explicit_counts(self):
+        jobs, _ = self.jobs()
+        for calculate in (jobs._device_capacity, jobs.capacity_for_install):
+            for value in (-1, True, 1.5, '1', None):
+                with self.assertRaisesRegex(RuntimeError, 'invalid report'):
+                    calculate(dict(recommended_count=value), 1, None)
+            for value in (-1, False, 101, 1.5, '1', None):
+                with self.assertRaisesRegex(RuntimeError, 'Device count'):
+                    calculate(dict(recommended_count=124), value, None)
 
     def test_prepare_tools_only_before_fresh_install(self):
         jobs, module = self.jobs()

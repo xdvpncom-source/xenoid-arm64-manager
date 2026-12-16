@@ -13,6 +13,13 @@ It sends prebuilt cargo-ndk before the v0.1.54 host installer, then prepares the
 complete unit-file list to handle an absent worker template. It verifies
 timer triggers on both sides of the service PID checks.
 
+Before the first health inventory, the panel initializes a missing registry
+with the upstream empty schema under the registry lock. It refuses to do so
+when it finds orphaned instances. It also creates the private runtime image
+cache and lock directories before the initial read-only image observation.
+A host can recommend more than 100 devices. The controller accepts a smaller
+explicit request and limits automatic allocation to the panel maximum of 100.
+
 A cold import selects 26 targets with 35 output files. A warm import checks
 the actual objects and input digests before skipping transmission. A host
 with allocations, pending registry changes or an existing signing identity
@@ -36,6 +43,12 @@ assembles a runtime image for the selected configuration. The upstream
 kernel-dependent host components have their own lifecycle outside these
 26 targets. A cache receipt does not establish a successful boot.
 
+The tested host image is Ubuntu 24.04.5 ARM64 on the 6.8.0-155-generic
+kernel. Tool fingerprints can change with host package updates. Check a
+fresh install before expanding to additional servers. If a failure happens
+after the first slot was allocated, review its status directly. Running
+Install again counts that slot as present, even if Android never booted.
+
 The release contains 29 records and 37 unique objects. Two toolchain
 variants are present for each of daemon, keymint and proxySandbox. Only a
 matching set is selected. Two earlier daemon APKs had valid v3 signatures
@@ -53,8 +66,10 @@ records use the same verified APK. No private signing keys are distributed.
 
 ## Controller installation and recovery
 
-Use a verified checkout of the matching tag and an existing supported
-controller. Run the following on the controller as root. The controller's
+Use the current controller integration from the repository's main branch
+with the matching component archive and an existing supported controller.
+The asset tag identifies the immutable binaries. The main branch includes
+subsequent first-boot and capacity fixes. Run the following on the controller as root. The controller's
 Python environment must include `cryptography`. The AES-GCM release key
 must be restored separately into a private, root-owned file. Keep an
 encrypted operator backup of the key. It is never sent to workers.

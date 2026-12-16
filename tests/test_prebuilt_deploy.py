@@ -112,6 +112,26 @@ class Deploy(unittest.TestCase):
         self.assertEqual(self.jobs.read_bytes(), prior)
         self.assertEqual(backup.read_bytes(), HAL)
 
+    def test_restore_exact_hook_before_capacity_fix(self):
+        patcher, _ = deploy.load('patch_panel.py', deploy.PATCH_SHA)
+        name, prior = patcher.render(DS, CLIENT, pre_capacity=True)
+        self.assertIn(b'--skip-build', prior)
+        self.assertIn(b'recommended <= 100', prior)
+        self.history.mkdir(mode=0o700)
+        (self.history / 'ds.py').write_bytes(DS)
+        (self.history / (self.pin + '.before.py')).write_bytes(HAL)
+        (self.panel / name).write_bytes(CLIENT)
+        self.jobs.write_bytes(prior)
+        self.client.write_bytes(CLIENT + b'# updated client\n')
+        new = deploy.sha(self.client.read_bytes())
+        self.assertEqual(self.apply('check', new)['state'], 'previous')
+        self.assertTrue(self.apply('enable', new)['changed'])
+        self.assertIn(b'min(recommended, 100)', self.jobs.read_bytes())
+        self.assertTrue(self.apply('restore', new)['changed'])
+        self.assertEqual(self.jobs.read_bytes(), prior)
+        self.assertTrue(self.apply('restore')['changed'])
+        self.assertEqual(self.jobs.read_bytes(), HAL)
+
     def test_failed_asset_readback_rolls_back(self):
         self.restart.side_effect = lambda: self.pack.unlink(missing_ok=True)
         with self.assertRaisesRegex(RuntimeError, 'no_package'):
