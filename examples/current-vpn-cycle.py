@@ -1006,6 +1006,33 @@ class Cycle:
                                   "package": window.get("package", ""), "action": kind}
         return True
 
+    def nested_close_label(self, window):
+        """A single Close container can expose the same caption as a second node.
+
+        This shape permits waiting for a verified system Back only. Neither
+        the caption nor an inferred clickable ancestor is a tap target.
+        """
+        candidates = [c for c in controls(window)
+                      if self.close_control({**window, "controls": [c]}, AD_CLOSE_SELECTORS)]
+        if len(candidates) != 2:
+            return False
+        outer, inner = sorted(candidates, key=lambda c: c.get("clickable") is not True)
+        if (outer.get("class_name") != "android.view.View" or outer.get("clickable") is not True
+                or inner.get("class_name") != "android.widget.TextView" or inner.get("clickable") is not False
+                or normalized(outer.get("content_desc")) != "close" or normalized(inner.get("text")) != "close"
+                or outer.get("window_id") != inner.get("window_id")):
+            return False
+        for node in candidates:
+            if (node.get("window_active") is not True or node.get("window_focused") is not True
+                    or node.get("window_type") != "TYPE_APPLICATION" or node.get("package") != self.package
+                    or type(node.get("window_id")) is not int or type(node.get("display_id")) is not int
+                    or node["display_id"] != window.get("display_id") or labels(node) != {"close"}
+                    or close_rejected(node, ad=True) or conflicting_ad_label(node)):
+                return False
+        l, t, r, b = bounds(outer)
+        left, top, right, bottom = bounds(inner)
+        return l < left < right < r and t < top < bottom < b
+
     def covered_interstitial_close(self, window):
         """Recognize an obscured button or a Close label without an action.
 
@@ -1020,7 +1047,7 @@ class Cycle:
             return False
         button = self.close_control(window)
         if not button:
-            return False
+            return self.nested_close_label(window)
         native = [c for c in controls(window) if c.get("class_name") == "android.widget.ImageButton"
                   and normalized(c.get("content_desc")) == "interstitial close button"]
         label_only = False

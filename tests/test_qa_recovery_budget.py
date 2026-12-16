@@ -160,3 +160,50 @@ class RecoveryBudget(TestCase):
         self.assertEqual(d.calls, [None, None])
         self.assertEqual(len(d.commands), 1)
         self.assertFalse(d.taps)
+
+
+class NestedCloseLabelTests(TestCase):
+    def setUp(self):
+        self.d = Session(error=None)
+        self.outer = dict(GENERIC, class_name="android.view.View", bounds=[91, 1664, 987, 1779])
+        self.inner = dict(GENERIC, class_name="android.widget.TextView", clickable=False,
+                          text="Close", content_desc="", bounds=[126, 1708, 958, 1750])
+        self.cycle = m.Cycle(self.d, MAIN["package"])
+
+    def test_one_system_back_for_paired_caption_neither_node_tapped(self):
+        for nodes in ((self.outer, self.inner), (self.inner, self.outer)):
+            self.d.screen = screen(self.d, *nodes)
+            self.d.click_window_action = Mock(return_value=dict(official_backend="xenoid_native",
+                                                              action="back", input_sent=True, handled=True))
+            cycle = m.Cycle(self.d, MAIN["package"])
+            with patch.object(m, "time", self.d):
+                view = cycle.observe()
+                self.assertIsNone(cycle.ad_close_control(view))
+                self.assertTrue(cycle.covered_interstitial_close(view))
+                self.assertTrue(cycle.service_missing_ad_close(view))
+                self.d.sleep(20)
+                self.assertFalse(cycle.service_missing_ad_close(cycle.observe()))
+            self.d.click_window_action.assert_called_once_with(
+                {"observation": view["native_navigation_observation"]}, "back")
+            self.assertFalse(self.d.taps)
+
+    def test_ambiguous_controls_and_unrelated_owners_cannot_request_back(self):
+        for changes in (dict(window_focused=False), dict(window_id=99), dict(display_id=1),
+                        dict(package='other.app'), dict(clickable=True), dict(content_desc='Install'),
+                        dict(bounds=[10, 1708, 958, 1750]), dict(window_type='TYPE_SYSTEM')):
+            with self.subTest(changes=changes):
+                view = screen(self.d, self.outer, dict(self.inner, **changes))
+                self.assertFalse(self.cycle.nested_close_label(view))
+        self.assertFalse(self.cycle.nested_close_label(screen(self.d, self.outer, self.inner, GENERIC)))
+        self.assertFalse(self.cycle.covered_interstitial_close(dict(screen(self.d, self.outer, self.inner), truncated=True)))
+
+    def test_countdown_and_initial_grace_are_mandatory(self):
+        with patch.object(m, 'time', self.d):
+            view = screen(self.d, self.outer, self.inner)
+            view["focus_observation"]["elapsed_seconds"] = 0
+            self.assertFalse(self.cycle.service_missing_ad_close(view))
+            self.d.sleep(16)
+            timer = dict(self.inner, text="Close in 10 seconds")
+            self.assertFalse(self.cycle.service_missing_ad_close(screen(self.d, self.outer, self.inner, timer)))
+            self.assertEqual(self.cycle.missing_close_reason, "ad_countdown_or_progress_wait")
+            self.assertFalse(self.d.taps)

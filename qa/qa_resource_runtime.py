@@ -556,11 +556,10 @@ def ensure_mesa_threads(broker, manager, owned, *, deadline):
 
 
 def ensure_qa_renderer(broker, manager, owned, *, deadline):
-    """Use the installed DS Vulkan path for new Android UI processes.
+    """Limit software raster workers only on the tested DS graphics pair.
 
-    The GL rasterizer crashed in generated code even in synchronous mode.
-    Restrict this boot-local default to the exact qualified CPU graphics pair.
-    Never restart a process, change an explicit renderer or replace a driver.
+    Keep Android's renderer selection. Changing the Skia backend introduces
+    another failure path while releasing SurfaceTexture video buffers.
     """
     path = manager.context.state_root / "graphics-patch" / "graphics-patch.json"
     patch = _private_json(path, maximum=128 * 1024)
@@ -575,16 +574,7 @@ def ensure_qa_renderer(broker, manager, owned, *, deadline):
         raise ValueError("renderer_owner_changed")
     if execute("getprop", "ro.hardware.egl") != "mesa" or execute("getprop", "ro.hardware.vulkan") != "lvp":
         return {"changed": False, "skipped": "other_driver"}
-    key = "debug.hwui.renderer"
-    current = execute("getprop", key)
-    if current and current != "skiavk":
-        return {"changed": False, "skipped": "explicit_renderer"}
-    threads = ensure_mesa_threads(broker, manager, owned, deadline=deadline)
-    if not current:
-        execute("setprop", key, "skiavk")
-        if execute("getprop", key) != "skiavk":
-            raise ValueError("renderer_selection_unconfirmed")
-    return {"changed": not current or threads["changed"], "hwui": "skiavk", "threads": threads}
+    return ensure_mesa_threads(broker, manager, owned, deadline=deadline)
 
 
 def reconcile_owned(name, config, manager, *, force=False, broker=None):

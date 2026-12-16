@@ -102,16 +102,16 @@ class RendererTests(unittest.TestCase):
         self.broker.native_display_exec.side_effect = [SimpleNamespace(stdout=out) for out in outputs]
         return runtime.ensure_qa_renderer(self.broker, self.manager, self.owned, deadline=120)
 
-    def test_selects_existing_vulkan_driver_only_for_qualified_pair_and_reads_back(self):
-        result = self.ensure(b'mesa', b'lvp', b'', b'1', b'', b'skiavk')
+    def test_only_thread_default_changes_on_verified_pair(self):
+        result = self.ensure(b'mesa', b'lvp', b'', b'', b'', b'', b'1')
         self.assertTrue(result['changed'])
-        self.assertEqual([x.args[1] for x in self.broker.native_display_exec.call_args_list][-2:],
-                         [['setprop', 'debug.hwui.renderer', 'skiavk'], ['getprop', 'debug.hwui.renderer']])
-        with self.assertRaisesRegex(ValueError, 'unconfirmed'):
-            self.ensure(b'mesa', b'lvp', b'', b'1', b'', b'')
+        writes = [x.args[1] for x in self.broker.native_display_exec.call_args_list if x.args[1][0] == 'setprop']
+        self.assertEqual(writes, [['setprop', DEBUG, '1']])
+        self.assertFalse(any('debug.hwui.renderer' in x.args[1]
+                             for x in self.broker.native_display_exec.call_args_list))
 
-    def test_renderer_overrides_and_existing_selections_are_preserved(self):
-        for props in ((b'mesa', b'lvp', b'skiagl'), (b'mesa', b'lvp', b'skiavk', b'1'),
+    def test_other_drivers_and_explicit_thread_settings_are_preserved(self):
+        for props in ((b'mesa', b'lvp', b'2'), (b'mesa', b'lvp', b'1'),
                       (b'other',), (b'mesa', b'other')):
             self.assertFalse(self.ensure(*props)['changed'])
         self.assertTrue(all(x.args[1][0]=='getprop' for x in self.broker.native_display_exec.call_args_list))

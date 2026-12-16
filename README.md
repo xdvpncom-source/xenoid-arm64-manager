@@ -335,7 +335,9 @@ covers that button or a single Close or Skip button, the workflow leaves
 both targets untouched. A non-clickable Close label cannot authorize a
 tap. An unchanged button retains its original attempt count. After
 countdown and grace checks, the workflow can request one independently
-verified SystemUI Back for that ad state. A timeout during the pre-input
+verified SystemUI Back for that ad state. This also covers a single
+clickable Close container with a strictly enclosed, non-clickable Close
+caption in the same active window. Neither layer is tapped. A timeout during the pre-input
 node or routing check invalidates the offer. Only a new observation can
 authorize another request. Unknown input outcomes remain errors. A fresh
 unobstructed app view must confirm dismissal. A slow final read can extend
@@ -379,9 +381,9 @@ Logs distinguish a previously verified route that disappeared from a route
 that neither check could verify. These samples do not measure uninterrupted
 connectivity or reachability of an external service.
 
-On the one-core DS profile, explicit QA resource setup selects the installed
-Skia Vulkan renderer for new Android processes and sets one worker per Mesa
-pool. These guest-wide properties last for the boot. The helper preserves
+On the one-core DS profile, explicit QA resource setup selects one worker
+per Mesa pool for new processes. This guest-wide default lasts for the boot.
+Android keeps its existing renderer selection. The helper preserves
 explicit overrides and checks the DS selection and live drivers before
 writing defaults. The render cap, advertised refresh rate, image and driver
 files stay unchanged.
