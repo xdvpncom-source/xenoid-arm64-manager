@@ -110,7 +110,7 @@ class HomeVpnRouteTests(TestCase):
         with self.assertRaisesRegex(RuntimeError, 'consent required'):
             self.verify(d)
         self.assertFalse(d.commands or d.taps)
-        d.check_v2_connection.assert_not_called()
+        d.check_v2_connection.assert_called_once_with()
 
     def test_repeated_home_store_or_foreign_task_cannot_establish_readiness(self):
         for owner in ('home.qa', 'com.android.vending', 'other.qa'):
@@ -119,7 +119,7 @@ class HomeVpnRouteTests(TestCase):
             with self.assertRaisesRegex(RuntimeError, 'route'):
                 self.verify(d)
             d.app_open.assert_called_once_with()
-            d.check_v2_connection.assert_not_called()
+            d.check_v2_connection.assert_called_once_with()
             self.assertFalse(d.commands or d.taps)
 
     def test_wrong_user_partial_or_truncated_focus_does_not_authorize_reopening(self):
@@ -157,12 +157,13 @@ class HomeVpnRouteTests(TestCase):
         self.assertTrue(all(call.args[0] == ['shell', 'am', 'get-current-user'] for call in d.adb.call_args_list))
         self.assertFalse(d.taps)
 
-    def test_slow_route_result_never_claims_permission_or_uses_a_stale_window(self):
+    def test_slow_route_requires_a_matching_refresh_before_reading_the_grant(self):
         d = ReturnedSession()
         def slow():
             d.sleep(6)
             return dict(connected=True, retried=False)
         d.check_v2_connection.side_effect = slow
+        d.views.append(d.view('foreign.qa', '.MainActivity'))
         with self.assertRaisesRegex(RuntimeError, 'route'):
             self.verify(d, 12)
         self.assertFalse(d.commands or d.taps)
@@ -186,12 +187,12 @@ class HomeVpnRouteTests(TestCase):
         d.app_open.assert_called_once_with()
         self.assertFalse(d.commands or d.taps)
 
-    def test_normal_flow_has_no_extra_sdk_queries(self):
+    def test_only_return_from_home_needs_route_even_on_connected_screen(self):
         for from_home in (True, False):
             d = ReturnedSession()
             d.views = [d.home, d.screen] if from_home else [d.screen]
             self.verify(d)
-            d.check_v2_connection.assert_not_called()
+            self.assertEqual(d.check_v2_connection.call_count, int(from_home))
             self.assertEqual(d.app_open.call_count, int(from_home))
             self.assertEqual(len(d.commands), 1)
             self.assertFalse(d.taps)

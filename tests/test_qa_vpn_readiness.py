@@ -181,6 +181,10 @@ class FullWorkflowTests(TestCase):
         from test_qa_interstitial import GENERIC
 
         class TestApp(FakeDevice):
+            def check_v2_connection(self):
+                self.trace.append(('route', self.clock.now, self.state))
+                return {'connected': True, 'retried': False}
+
             def app_open(self):
                 super().app_open()
                 self.state = 'ready'
@@ -208,6 +212,7 @@ class FullWorkflowTests(TestCase):
         self.assertEqual([e[2:] for e in taps], [('ready', 500, 500), ('ad', 988, 91)])
         self.assertGreaterEqual(taps[1][1] - taps[0][1], 94)
         self.assertEqual(len([e for e in device.trace if e[0] == 'clear']), 1)
+        self.assertEqual([e[2] for e in device.trace if e[0] == 'route'], ['ad', 'connected'])
         self.assertEqual(sum(e[0] == 'adb' and e[2][-1] == 'ACTIVATE_VPN' for e in device.trace), 2)
         self.assertTrue(any(e[0] == 'log' and 'completed successfully' in e[2] for e in device.trace))
 
@@ -304,6 +309,7 @@ class RecoveryTests(TestCase):
         home['focus_observation'] = dict(home['focus_observation'], package=home['package'], component=home['component'])
         launches = []
         d.app_open = lambda: launches.append(True)
+        d.check_v2_connection = lambda: dict(connected=True, retried=False)
         d.inspect_window = lambda **kwargs: d.screen if launches else home
         c = m.Cycle(d, MAIN['package'])
         c.home_checked, c.home_component = True, 'home.qa/home.qa.Launcher'

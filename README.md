@@ -347,6 +347,10 @@ post-dwell ad phase can spend up to 150 additional seconds on these checks.
 The broker still enforces a five-second navigation lease and one Back per
 ad state. A timeout report separates an unavailable read, a rejected or
 exhausted control, and a blocker observed after an acknowledged Back.
+The stock UI reader discards an expired reply. It can spend up to two
+seconds draining a complete, correctly sequenced frame before accepting
+a new request. An incomplete frame retires the reader. Each subsequent
+request verifies the runtime and helper process again.
 
 The editable workflow requires an existing Android VPN grant for the assigned
 test app. It checks `ACTIVATE_VPN` for that package and Android user before
@@ -358,11 +362,29 @@ geometry and a complete active application root. The workflow distinguishes
 unreadable UI, unreadable permission state and an unconfirmed grant.
 It never changes AppOps. Android retains control of VPN consent. If the
 launcher takes focus during verification, the workflow can resume the
-assigned app once. If Connect reappears, the workflow allows up to 30
-seconds within the original deadline to verify the app's VPN route and
-grant. It never repeats Connect. After the dwell, returning from HOME or
+assigned app once. It checks the route on the first complete app view
+after HOME, even if the screen already says Connected. The route and
+grant checks share a 30-second limit within the original deadline.
+An expired observation requires a fresh read of the assigned app on
+the same display and Android user. The workflow never repeats Connect.
+After the dwell, returning from HOME or
 a recent test ad's verified WebView shell requires the app's route, grant
 and a fresh unobstructed app view. No input is sent to the browser.
+
+The editable workflow samples the assigned UID's connected default VPN route
+at the end of the dwell and before cleanup. If the final route is missing,
+the app has up to 45 seconds to connect on its own. A late connection
+requires another clear app view. A missing final route fails the attempt.
+Logs distinguish a previously verified route that disappeared from a route
+that neither check could verify. These samples do not measure uninterrupted
+connectivity or reachability of an external service.
+
+On the one-core DS profile, explicit QA resource setup selects the installed
+Skia Vulkan renderer for new Android processes and sets one worker per Mesa
+pool. These guest-wide properties last for the boot. The helper preserves
+explicit overrides and checks the DS selection and live drivers before
+writing defaults. The render cap, advertised refresh rate, image and driver
+files stay unchanged.
 
 The [historical v19 asset](https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/v0.1.31/vpn-cycle-v19.py)
 has its own [SHA-256 sidecar](https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/v0.1.31/vpn-cycle-v19.py.sha256).

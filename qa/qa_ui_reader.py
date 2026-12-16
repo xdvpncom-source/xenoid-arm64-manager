@@ -6,6 +6,7 @@ The separate rare navigation-proof request reads only SystemUI Back through a
 fresh cache-bypassing connection in that same serialized JVM.
 """
 import base64
+import errno
 import gzip
 import hashlib
 import json
@@ -25,6 +26,12 @@ import time
 MAGIC = 0x58554931
 MAX_XML = 8 * 1024 * 1024
 MAX_NAVIGATION = 16 * 1024
+# StockUiServer.waitForBridge requests a 250 ms quiet interval. Leave the
+# synchronized pipe alone if even this interval no longer fits the offer.
+NAVIGATION_IDLE_SECONDS = .250
+# A late reply can only be drained and discarded. This never extends the
+# broker's input deadline, and an incomplete frame still retires the pipe.
+NAVIGATION_DRAIN_SECONDS = 2.0
 # One guest command per verification. Never interpolate caller data into it.
 _EPOCH_COMMAND = r"""set -eu
 pid=$(pidof system_server)
@@ -45,6 +52,14 @@ class UiReaderError(RuntimeError):
 
 class EpochTimeout(UiReaderError):
     """The probe exhausted its budget. Keep the existing public error code."""
+
+
+class _NavigationNotStarted(TimeoutError):
+    """The offer ran short before sending any bytes to the reader."""
+
+
+class _NavigationDiscarded(TimeoutError):
+    """The reader is synchronized but its proof expired before use."""
 
 
 class DumpFailed(UiReaderError):
@@ -83,13 +98,30 @@ def proc_record(pid):
             'nspid': int(re.search(r'^NSpid:\s+(.+)$', status, re.M)[1].split()[-1])}
 
 
+def _process_snapshot(pid, *, cleanup):
+    """A failed procfs read is not proof that the original PID has exited."""
+    for attempt in range(2):
+        try:
+            return proc_record(pid)
+        except (FileNotFoundError, ProcessLookupError):
+            return None
+        except (OSError, ValueError, TypeError, IndexError, AttributeError) as error:
+            # Only repeat a transient observation during fenced cleanup.
+            # Repeat the complete sample, never a partial identity or signal.
+            if (cleanup and not attempt and isinstance(error, OSError)
+                    and error.errno in (errno.EINTR, errno.EAGAIN, errno.ESTALE, errno.EIO)):
+                continue
+            raise UiReaderError('ui_reader_process_unverified') from error
+
+
 class PipeProcess:
     """Framing/timeout/serialization; the owner supplies a fenced remote cleanup."""
-    def __init__(self, argv, deadline, stopping, cleanup, prepare_cleanup=None):
+    def __init__(self, argv, deadline, stopping, cleanup, prepare_cleanup=None, *, navigation_idle_seconds=0):
         if stopping.is_set():
             raise UiReaderError('ui_reader_stopping')
         self.stopping, self.cleanup = stopping, cleanup
         self.prepare_cleanup = prepare_cleanup
+        self.navigation_idle_seconds = navigation_idle_seconds
         self.lock = threading.Lock()
         self.closed, self.sequence, self.identity = False, 0, None
         self.cleanup_pending = False
@@ -157,20 +189,31 @@ class PipeProcess:
         with self.lock:
             if self.closed:
                 raise UiReaderError('ui_reader_closed')
+            # Check under serialization, after the caller's ownership checks
+            # and before allocating a sequence or writing part of a frame.
+            if (flags == 4 and self.navigation_idle_seconds and deadline is not None
+                    and deadline - time.monotonic() < self.navigation_idle_seconds):
+                if self.stopping.is_set():
+                    raise UiReaderError('ui_reader_stopping')
+                raise _NavigationNotStarted('ui_reader_timeout')
             self.sequence += 1
             try:
                 remaining(deadline)
                 self.process.stdin.write(struct.pack('>IIB', MAGIC, self.sequence, flags) + payload)
                 self.process.stdin.flush()
-                sequence, status, data = self._reply(deadline, maximum=maximum)
+                drain = flags == 4 and self.navigation_idle_seconds and deadline is not None
+                read_deadline = deadline + NAVIGATION_DRAIN_SECONDS if drain else deadline
+                sequence, status, data = self._reply(read_deadline, maximum=maximum)
                 if sequence != self.sequence:
                     raise UiReaderError('ui_reader_sequence_mismatch')
+                if drain and status in (0, 1) and time.monotonic() >= deadline:
+                    raise _NavigationDiscarded('ui_reader_timeout')
                 if status == 1:
                     raise DumpFailed(data.decode('ascii'))
                 if status != 0:
                     raise UiReaderError('ui_reader_protocol_rejected')
                 return data
-            except DumpFailed:
+            except (DumpFailed, _NavigationDiscarded):
                 raise
             except BaseException as error:
                 try:
@@ -289,7 +332,8 @@ class PersistentUiReader:
                 (shlex.join(['nice', '-n', str(priority)])+' ' if priority is not None else '')+
                 shlex.join(['app_process', '/system/bin', MAIN_CLASS, self.private]))
             self.pipe = PipeProcess(self._argv(shlex.join(['sh','-c',self.launch_body])),
-                                    deadline, stopping, self._terminate, self._capture_cleanup)
+                                    deadline, stopping, self._terminate, self._capture_cleanup,
+                                    navigation_idle_seconds=NAVIGATION_IDLE_SECONDS)
             self._helper(self.pipe.identity, required=True)
             self._verify()
             self._qualify_proc_mount()
@@ -540,6 +584,23 @@ class PersistentUiReader:
         return identity is None or (record['nspid']==identity['pid'] and
                     record['starttime']==identity['starttime'] and identity['uid']==self.guest_uid)
 
+    def _guest_processes(self, *, cleanup):
+        # Exclude foreign Linux PID namespace links only. Other identifiers
+        # still require the complete process-record comparison below.
+        linux_namespace = re.fullmatch(r'pid:\[[0-9]+\]', self.pidns)
+        for path in Path('/proc').iterdir():
+            if not path.name.isdigit():
+                continue
+            if linux_namespace:
+                try:
+                    if os.readlink(str(path / 'ns/pid')) != self.pidns:
+                        continue
+                except OSError:
+                    pass  # An inconclusive filter cannot establish absence.
+            record = _process_snapshot(int(path.name), cleanup=cleanup)
+            if record is not None and record['pidns'] == self.pidns:
+                yield record
+
     def _helper(self, identity=None, *, required=False):
         if identity is None and self.directory is not None:
             record_path = self.directory/'process'
@@ -552,17 +613,12 @@ class PersistentUiReader:
                 if len(values) != 2 or not all(v.isdigit() and int(v)>0 for v in values):
                     raise UiReaderError('ui_reader_pid_record_invalid')
                 identity = {'pid':int(values[0]), 'starttime':int(values[1]), 'uid':self.guest_uid}
-        candidates = [self.host_helper] if self.host_helper else []
-        if not candidates:
-            for path in Path('/proc').iterdir():
-                if path.name.isdigit():candidates.append(int(path.name))
-        found = []
-        for pid in candidates:
-            try:
-                record = proc_record(pid)
-                if self._matches(record, identity):found.append(record)
-            except (OSError, ValueError, TypeError, AttributeError):
-                continue
+        if self.host_helper:
+            # Never filter out or silently skip a previously verified helper.
+            candidates = (_process_snapshot(self.host_helper, cleanup=not required),)
+        else:
+            candidates = self._guest_processes(cleanup=not required)
+        found = [record for record in candidates if record is not None and self._matches(record, identity)]
         if len(found) > 1:
             raise UiReaderError('ui_reader_process_ambiguous')
         if found:
@@ -611,16 +667,7 @@ class PersistentUiReader:
                     os.kill(current['pid'],signal.SIGCONT)
                     raise UiReaderError('ui_reader_freeze_unconfirmed')
                 time.sleep(.01)
-        processes = {}
-        for path in Path('/proc').iterdir():
-            if not path.name.isdigit():
-                continue
-            try:
-                record = proc_record(int(path.name))
-                if record['pidns'] == self.pidns:
-                    processes[record['pid']] = record
-            except (OSError, ValueError, TypeError, AttributeError):
-                continue
+        processes = {record['pid']: record for record in self._guest_processes(cleanup=True)}
         for pid, record in processes.items():
             if not record['cmdline'] or not Path(os.fsdecode(record['cmdline'][0])).name.startswith('dex2oat'):
                 continue
@@ -632,9 +679,8 @@ class PersistentUiReader:
                 self.cleanup_targets[pid] = dict(record, kind='compiler')
 
     def _live_cleanup_target(self, expected):
-        try:
-            current = proc_record(expected['pid'])
-        except (OSError, ValueError, TypeError, AttributeError):
+        current = _process_snapshot(expected['pid'], cleanup=True)
+        if current is None:
             return None
         if current['starttime'] != expected['starttime']:
             return None  # The original process is gone; never signal its reused PID.
@@ -716,7 +762,9 @@ class PersistentUiReader:
             self._helper(self.pipe.identity, required=True)
             remaining(deadline)
             return result
-        except DumpFailed:
+        except (DumpFailed, _NavigationNotStarted, _NavigationDiscarded):
+            # No proof leaves this method. The next request must first pass
+            # the full runtime, epoch and process ownership checks again.
             raise
         except BaseException as error:
             try:

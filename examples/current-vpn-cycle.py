@@ -54,6 +54,8 @@ AD_CONTROL_LOG_INTERVAL_SECONDS = 10   # Changed inventories may be logged this 
 DIALOG_READY_SECONDS = 240
 CONNECT_READY_SECONDS = 180
 VPN_READY_SECONDS = 180
+VPN_ROUTE_GRACE_SECONDS = 45           # Allow the VPN service to finish connecting, without another Connect.
+VPN_ROUTE_POLL_SECONDS = 10
 POST_ACTION_QUIET_SECONDS = 2
 CONTINUE_AFTER_CYCLE_ERROR = True
 FAILED_CYCLE_BACKOFF_SECONDS = 15
@@ -143,6 +145,7 @@ AD_CLOSE_INFO_TOKENS = {"adchoices", "choices", "choice", "info", "information",
 GEOMETRIC_CLOSE_LABELS = {"button", "imagebutton", "image button", "image", "icon", "view"}
 TERMS_WORDS = {"terms of service", "terms and conditions", "privacy policy", "data collection disclosure",
                "قوانین", "شرایط استفاده", "سیاست حریم خصوصی", "شفافیت جمع آوری داده"}
+DISCONNECTED_WORDS = {"disconnected", "not connected", "vpn disconnected", "متصل نیستید"}
 CONNECT_WORDS = {"connect", "اتصال", "وصل شدن"}
 LOADING_DIALOG_WORDS = {"refreshing server list", "please wait while the app fetches enough servers",
                         "almost ready to connect"}
@@ -1922,6 +1925,54 @@ class Cycle:
         return (isinstance(result, dict) and result.get("connected") is True
                 and result.get("retried") is False)
 
+    def finish_vpn_check(self, seen):
+        """Check the assigned UID's route before the intentional app shutdown."""
+        deadline = time.monotonic() + VPN_ROUTE_GRACE_SECONDS
+        probes = 0
+        while time.monotonic() < deadline:
+            probes += 1
+            connected = self.returned_vpn_route()
+            if time.monotonic() >= deadline:
+                break
+            if connected:
+                if probes > 1:
+                    # The foreground may have changed during the extra wait.
+                    # This check is read-only and cannot spend an input offer.
+                    current = self.observe()
+                    if (time.monotonic() >= deadline or not self.ad_screen_clear(current)
+                            or not self.vpn_return_focus(current)):
+                        raise RuntimeError("Unable to confirm clear app after VPN route recovery")
+                self.log(f"Assigned VPN route verified before cleanup (probes={probes})")
+                return
+            if probes == 1:
+                self.log("Waiting for assigned VPN route before cleanup; no Connect replay")
+            time.sleep(min(VPN_ROUTE_POLL_SECONDS, max(0, deadline - time.monotonic())))
+        if seen:
+            raise RuntimeError("Previously verified VPN route unavailable before cleanup")
+        raise RuntimeError("No verified VPN route during dwell or before cleanup")
+
+    def vpn_status_labels(self, window):
+        return {word for c in controls(window) if c.get("package", self.package) == self.package
+                for word in labels(c)}
+
+    def route_view(self, window, focus):
+        return (window and window.get("package") == self.package and focus is not None
+                and self.vpn_return_focus(window) == focus and not is_loading(window, self.package)
+                and not is_blocking_ad(window, self.package) and not is_crash_dialog(window)
+                and not is_terms(window) and not is_notification(window) and not is_notification_shade(window))
+
+    def confirm_route_view(self, focus, deadline):
+        """Refresh after a slow RPC. Never reuse this snapshot to authorize input."""
+        if deadline is not None and time.monotonic() >= deadline:
+            return False
+        view = self.observe()
+        if deadline is not None and time.monotonic() >= deadline:
+            return False
+        if view and view.get("package") == VPN_PACKAGE:
+            raise RuntimeError("Android VPN consent required; no system input sent")
+        return (self.route_view(view, focus)
+                and not self.vpn_status_labels(view) & DISCONNECTED_WORDS)
+
     def approve_vpn(self, *, ads=True):
         deadline = time.monotonic() + VPN_READY_SECONDS if VPN_READY_SECONDS else None
         last_loading = False
@@ -1974,7 +2025,7 @@ class Cycle:
                     self.log("Resumed assigned app after returning to Android HOME during VPN verification")
                     time.sleep(min(POLL_SECONDS, max(0, deadline - time.monotonic())) if deadline is not None else POLL_SECONDS)
                     continue
-                if resumed is not None and window.get("package") == VPN_PACKAGE:
+                if not read_only and window.get("package") == VPN_PACKAGE:
                     raise RuntimeError("Android VPN consent required; no system input sent")
                 last_loading = is_loading(window, self.package)
                 if last_loading and not loading_logged:
@@ -1991,32 +2042,46 @@ class Cycle:
                                 and not application_hierarchy_missing(window)
                                 and not is_terms(window) and not is_notification(window)
                                 and (not ads or not is_blocking_ad(window, self.package)))
-                if not handled and unobstructed:
-                    if resumed is None:
+                if not handled and unobstructed and not window.get("truncated"):
+                    supplied = window.get("focus_observation") is not None
+                    if not ads and supplied and not focus:
+                        # Neither a partial hierarchy nor a different user can confirm a grant.
+                        pass
+                    elif (resumed is None and not route_required
+                          and (ads or window.get("package") != self.package or is_ad_activity(window)
+                               or not self.vpn_status_labels(window) & DISCONNECTED_WORDS)):
                         checked = True
-                        if self.vpn_allowed():
+                        if self.vpn_allowed() and (deadline is None or time.monotonic() < deadline):
                             self.log("Android VPN permission confirmed (including previously authorized apps)")
                             return
-                    elif (focus == resumed and window.get("package") == self.package
-                          and not is_ad(window) and recent()):
-                        # After HOME, observe only. A transient startup Connect
-                        # label cannot establish either failure or success.
-                        if not route_required and (self.connect_control(window) or any(
-                                c.get("package", self.package) == self.package and labels(c) & CONNECT_WORDS
-                                for c in controls(window))):
+                    elif ((resumed is None or focus == resumed) and self.route_view(window, focus) and recent()):
+                        # A crash can return to a normal-looking main activity.
+                        # Query on the first clean frame, even when it says Connected.
+                        if not route_required:
                             route_required = True
                             cutoff = time.monotonic() + 30
                             deadline = min(deadline, cutoff) if deadline is not None else cutoff
-                            self.log("Waiting for the assigned VPN route after HOME without tapping Connect again")
-                        elif (not route_required or self.returned_vpn_route()) and recent():
-                            if self.current_vpn_user(focus[0]) and recent():
+                            self.log("Waiting for the assigned VPN route after task or connection loss")
+                        route = self.returned_vpn_route()
+                        status = self.vpn_status_labels(window)
+                        # A positive reply can coincide with a task change.
+                        # Refresh before the grant when the app is transitioning.
+                        transient = status & (CONNECT_WORDS | DISCONNECTED_WORDS)
+                        if route and transient and recent():
+                            time.sleep(min(POLL_SECONDS, max(0, deadline - time.monotonic())))
+                        refresh = transient or not recent()
+                        if route and (not refresh or self.confirm_route_view(focus, deadline)):
+                            if refresh:
+                                observed_at = time.monotonic()
+                            if self.current_vpn_user(focus[0]) and time.monotonic() < deadline:
                                 checked = True
-                                if self.vpn_allowed() and recent():
-                                    self.log("Assigned app and VPN permission confirmed after HOME")
+                                if self.vpn_allowed() and (recent() or self.confirm_route_view(focus, deadline)):
+                                    self.log("Assigned app and VPN permission confirmed after HOME" if resumed
+                                             else "Assigned VPN route and grant confirmed after status change")
                                     return
             time.sleep(min(POLL_SECONDS, max(0, deadline - time.monotonic())) if deadline is not None else POLL_SECONDS)
         if route_required and not checked:
-            raise RuntimeError("The assigned VPN route could not be verified after returning to Connect")
+            raise RuntimeError("The assigned VPN route could not be verified after task or connection loss")
         if last_loading:
             raise RuntimeError("App server list loading did not finish before the configured wait ended")
         if not checked:
@@ -2081,10 +2146,13 @@ class Cycle:
             finally:
                 self.post_connect_dwell_active = False
             self.post_connect_dwell_complete = True
+            route_seen = self.returned_vpn_route()
+            self.log("Assigned VPN route at end of dwell " + ("verified" if route_seen else "unverified"))
             self.dismiss_ads()
             self.prepare_screen(DIALOG_READY_SECONDS)
             self.log(f"Ad handling completed; keeping app in foreground for {AFTER_AD_WAIT_SECONDS}s")
             self.wait(AFTER_AD_WAIT_SECONDS, dialogs=True, vpn=True, ads=True)
+            self.finish_vpn_check(route_seen)
         except Exception as error:
             failure = error
             self.log("Cycle failed: " + type(error).__name__ + ": " + str(error))
@@ -2366,7 +2434,8 @@ def main():
                 or type(PASSIVE_WAIT_PERIODIC_UI) is not bool
                 or type(AD_SKIP_SAME_STATE_ATTEMPT_LIMIT) is not int or AD_SKIP_SAME_STATE_ATTEMPT_LIMIT < 0
                 or any(type(value) not in (int, float) or not math.isfinite(value) or value <= 0
-                       for value in (AD_STATE_POLL_SECONDS, AD_COUNTDOWN_RECHECK_SECONDS))
+                       for value in (AD_STATE_POLL_SECONDS, AD_COUNTDOWN_RECHECK_SECONDS,
+                                     VPN_ROUTE_GRACE_SECONDS, VPN_ROUTE_POLL_SECONDS))
                 or type(AD_COUNTDOWN_TOP_FRACTION) not in (int, float)
                 or not 0 < AD_COUNTDOWN_TOP_FRACTION <= 1):
             raise ValueError("Invalid script timing settings")
