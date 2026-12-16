@@ -99,6 +99,7 @@ AD_LANDING_ORIGIN_BACK_LIMIT = 1       # After store Back, dismiss only the same
 AD_MISSING_CLOSE_BACK_SECONDS = 15     # Grace after the initial dwell when a real AdActivity exposes no Close.
 AD_MISSING_CLOSE_BACK_LIMIT = 1        # Per semantic ad state, using only an observed native Back control.
 AD_NAV_SNAPSHOT_MAX_SECONDS = 5       # Client receipt age; broker independently checks its one-shot offer.
+AD_READ_RESERVE_SECONDS = 150         # Total extra time only for confirmed pre-input failures, per ad phase.
 AD_RECOVERY_VERIFY_SECONDS = 60       # One post-Back verification allowance; 0 adds no allowance.
 AD_LANDING_PROVENANCE_SECONDS = 120    # A store already foreground before an ad click is not recovered.
 AD_SAME_TARGET_ATTEMPT_LIMIT = 2        # Do not keep clicking an unchanged accessibility target.
@@ -518,7 +519,11 @@ class Cycle:
         self.last_observation_error = None
         self.latest_observation_window = None
         self.last_snapshot_record = None
-        self.expired_navigation_token = None
+        self.consumed_navigation_tokens = set()
+        self.pending_read_recovery = False
+        self.post_dwell_resume = None
+        self.return_pending = False
+        self.recent_ad_focus = None
         self.last_read_stats = None
         self.missing_close_reason = "not_observed"
         self.missing_close_grace_seconds = 0.0
@@ -541,6 +546,7 @@ class Cycle:
         self.missing_ad_close = None
         self.missing_ad_close_backs = {}
         self.last_ad_window = None
+        self.ad_diagnostic = {}
         self.post_connect_dwell_active = False
         self.post_connect_dwell_complete = False
         self.observed_post_connect_ad = None
@@ -555,6 +561,10 @@ class Cycle:
     def observe(self, *, verification_only=False):
         started = time.monotonic()
         self.latest_observation_window = None
+        # A previous snapshot's fallback verdict cannot describe this read.
+        self.pending_read_recovery = False
+        self.missing_close_reason = "not_evaluated"
+        self.missing_close_grace_seconds = 0.0
         try:
             options = {"windows": True} if UI_ALL_WINDOWS else {}
             if UI_INSPECTION_PRIORITY is not None:
@@ -609,6 +619,38 @@ class Cycle:
             return None
         return proof
 
+    def navigation_read_failed(self, token, reason):
+        # The broker consumed this observation before any input. The next
+        # iteration must prove focus, progress, controls and routing again.
+        self.consumed_navigation_tokens.add(token)
+        self.latest_observation_window = None
+        self.missing_close_reason = reason
+        self.pending_read_recovery = True
+        report = self.ad_diagnostic
+        report["pre_input_failures"] = report.get("pre_input_failures", 0) + 1
+        report["last_pre_input_failure"] = reason
+        self.log("Back verification expired before input; waiting for a fresh observation")
+        return False
+
+    def navigation_poll(self, window, deadline, reserve):
+        """Draw from one finite reserve on failed pre-input proof, never renew an offer."""
+        if not self.pending_read_recovery:
+            return deadline, reserve, self.ad_observation_delay(window)
+        self.pending_read_recovery = False
+        # Break lockstep across emulators and leave the provider idle after
+        # cleanup. No additional actions are allowed on this observation.
+        delay = random.uniform(3.0, 9.0)
+        if deadline is not None and reserve > 0 and window and is_ad_activity(window) and window.get("package") == self.package:
+            # Compensate for slow re-acquisition. The broker still enforces
+            # its original five-second lease on every individual operation.
+            duration = (self.last_read_stats or {}).get("rpc_seconds", 0)
+            credit = min(reserve, duration + AD_NAV_SNAPSHOT_MAX_SECONDS + delay)
+            deadline += credit
+            reserve -= credit
+            report = self.ad_diagnostic
+            report["reserve_seconds"] = round(report.get("reserve_seconds", 0) + credit, 2)
+        return deadline, reserve, delay
+
     def tap_observed_navigation(self, window, reason):
         """Choose a fresh one-shot native action; never fall back to coordinates or an ADB key."""
         proof = self.paired_focus(window)
@@ -616,6 +658,9 @@ class Cycle:
         now = time.monotonic()
         if proof is None:
             self.missing_close_reason = "focus_or_geometry_unproven"
+            return False
+        if self.user not in ("current", str(proof["user"])):
+            self.missing_close_reason = "unexpected_android_user"
             return False
         if (record is None or self.latest_observation_window is not window or record[0] is not window or
                 not 0 <= now - record[1] <= AD_NAV_SNAPSHOT_MAX_SECONDS or self.last_action > record[1]):
@@ -629,7 +674,7 @@ class Cycle:
         if not isinstance(token, str) or not token.startswith("xenoid-native-navigation/v1:") or not callable(handler):
             self.missing_close_reason = "native_navigation_offer_unavailable"
             return False
-        if token == self.expired_navigation_token:
+        if token in self.consumed_navigation_tokens:
             self.missing_close_reason = "navigation_read_expired"
             return False
         try:
@@ -638,13 +683,11 @@ class Cycle:
             # Only these broker reads (node proof and display routing) time
             # out before the tap. Never retry an unknown acknowledgement.
             if str(error) not in {"Navigation reader verification failed: ui_reader_timeout",
+                                  "Display configuration timed out",
                                   "Display configuration transport timed out"}:
                 raise
-            self.expired_navigation_token = token
-            self.latest_observation_window = None
-            self.missing_close_reason = "navigation_read_expired"
-            self.log("Back verification expired before input; waiting for a fresh observation")
-            return False
+            self.last_navigation_result = None
+            return self.navigation_read_failed(token, "navigation_read_expired")
         if not isinstance(result, dict) or result.get("official_backend") != "xenoid_native":
             raise RuntimeError("Official native navigation was not confirmed")
         self.last_navigation_result = {key: result.get(key) for key in
@@ -652,8 +695,13 @@ class Cycle:
         if result.get("reason") != self.last_navigation_reported_reason:
             self.log("Native navigation verification " + json.dumps(self.last_navigation_result, separators=(",", ":")))
             self.last_navigation_reported_reason = result.get("reason")
+        self.consumed_navigation_tokens.add(token)
         if result.get("handled") is not True:
+            if result.get("handled") is not False or result.get("input_sent") is not False or result.get("action") != "back":
+                raise RuntimeError("Unknown native navigation acknowledgement")
             code = result.get("reason", "native_navigation_not_sent")
+            if code in ("navigation_reader_epoch_unreadable", "navigation_observation_stale"):
+                return self.navigation_read_failed(token, code)
             self.missing_close_reason = code if isinstance(code, str) and re.fullmatch(r"[a-z_]{1,96}", code) else "native_navigation_not_sent"
             return False
         if result.get("input_sent") is not True or result.get("action") != "back":
@@ -663,6 +711,8 @@ class Cycle:
         self.ad_progress_wait = None
         self.ad_progress_blocked = False
         self.missing_close_reason = "observed_native_navigation_sent"
+        self.ad_diagnostic["back_acknowledged"] = True
+        self.last_ad_window = None  # The pre-input snapshot is not clearance evidence.
         self.log("Input sent: " + reason)
         return True
 
@@ -992,11 +1042,24 @@ class Cycle:
             return True
         if button.get("clickable") is not True:
             return False
+        # A redirect or two acknowledged Close taps can leave the very same
+        # control in place. Do not tap it again or reset its action budget.
+        attempt = self.ad_attempt_key(window, button)
+        if (attempt in self.ad_unsafe_targets or
+                (ad_action_kind(button) == "close" and AD_SAME_TARGET_ATTEMPT_LIMIT > 0
+                 and self.ad_close_attempts.get(attempt, 0) >= AD_SAME_TARGET_ATTEMPT_LIMIT)):
+            return True
         x, y = center(bounds(button))
         for item in controls(window):
             l, t, r, b = bounds(item)
-            if (item.get("clickable") is True and l <= x < r and t <= y < b
+            # A WebView description may cover the button without itself
+            # being actionable. The veto in unsafe_dismissal still applies.
+            if (l <= x < r and t <= y < b
                     and all(item.get(k) == button[k] for k in ("window_id", "display_id", "package"))
+                    and (item.get("clickable") is True or
+                         (item.get("clickable") is False and item.get("window_type") == "TYPE_APPLICATION"
+                          and item.get("window_active") is True and item.get("window_focused") is True
+                          and unsafe_dismissal({**window, "controls": [button, item]}, button)))
                     and conflicting_ad_label(item)):
                 return True
         return False
@@ -1181,9 +1244,26 @@ class Cycle:
         available = self.ad_close_control(window, emit_log=False)
         candidates = sum(self.close_control({**window, "controls": [item]}, AD_CLOSE_SELECTORS,
                                             geometric=False) is not None for item in controls(window))
-        reason = ("application_hierarchy_unavailable" if application_hierarchy_missing(window) else
-                  "no_semantic_close" if not candidates else "ambiguous_semantic_close" if selected is None
-                  else "close_attempt_budget_exhausted" if available is None else "close_still_observed")
+        if application_hierarchy_missing(window) or window.get("truncated"):
+            reason = "application_hierarchy_unavailable"
+        elif available is not None:
+            reason = "close_still_observed"
+        elif not candidates:
+            # A CTA can veto an explicit dismissal ID or accessibility label
+            # before it enters the candidate list. Never log the label itself.
+            hint = any(labels(item) & (CLOSE_WORDS | CLOSE_SYMBOLS) or semantic_close_label(item)
+                       or item.get("resource_id", "").rsplit("/", 1)[-1].casefold() in CLOSE_IDS | AD_PACKED_CLOSE_IDS
+                       for item in items)
+            reason = "semantic_close_rejected" if hint else "no_semantic_close"
+        elif selected is None:
+            reason = "ambiguous_semantic_close"
+        else:
+            # An obscured, non-clickable or vetoed label can have zero attempts.
+            attempt = self.ad_attempt_key(window, selected)
+            limit = (AD_SKIP_SAME_STATE_ATTEMPT_LIMIT if ad_action_kind(selected) == "skip"
+                     else AD_SAME_TARGET_ATTEMPT_LIMIT)
+            exhausted = limit > 0 and self.ad_close_attempts.get(attempt, 0) >= limit
+            reason = "close_attempt_budget_exhausted" if exhausted else "semantic_close_rejected"
         vocabulary = CLOSE_LABEL_TOKENS | CLOSE_REJECT_TOKENS | AD_CLOSE_INFO_TOKENS
         rows, used = [], 0
         # Actionable/control-ID nodes precede anonymous layout containers when
@@ -1259,6 +1339,7 @@ class Cycle:
             self.log(line)
         for line in rows:
             self.log(line)
+        return reason
 
     def ad_failure(self, message):
         window = self.last_ad_window or {}
@@ -1267,8 +1348,29 @@ class Cycle:
         # Diagnose the exact already-observed state that exhausted the budget.
         # Reading again here could hide a transient blocker or add UI work.
         visible = controls(window)
-        self.ad_failure_evidence(window)
-        diagnostic = {"stable": window.get("stable") is True,
+        control_reason = self.ad_failure_evidence(window)
+        report = self.ad_diagnostic
+        missing = application_hierarchy_missing(window)
+        if report.get("phase") == "connect":
+            reason = "connect_not_confirmed"
+        elif report.get("verification") == "late_read":
+            reason = "verification_read_late"
+        elif not window:
+            reason = ("reader_timeout" if (self.last_observation_error or "").endswith("ui_reader_timeout")
+                      else "no_fresh_observation")
+        elif missing or window.get("truncated"):
+            reason = "application_hierarchy_unavailable"
+        elif report.get("back_acknowledged") and is_blocking_ad(window, self.package):
+            reason = "blocking_ad_observed_after_back"
+        elif report.get("verification"):
+            reason = "clearance_not_confirmed"
+        elif report.get("late_read"):
+            reason = "action_read_late"
+        else:
+            reason = control_reason or "foreground_not_ready"
+        diagnostic = {**report, "reason": reason, "control_reason": control_reason,
+                      "application_hierarchy_missing": missing,
+                      "stable": window.get("stable") is True,
                       "loading": is_loading(window, self.package),
                       "terms": is_terms(window), "notification": is_notification(window),
                       "ad": is_ad(window), "blocking_ad": is_blocking_ad(window, self.package),
@@ -1466,8 +1568,58 @@ class Cycle:
             return min(AD_COUNTDOWN_RECHECK_SECONDS, max(POLL_SECONDS, min(countdowns)))
         return AD_STATE_POLL_SECONDS
 
+    def check_dwell_return(self, window, deadline):
+        """Recover a verified HOME or a recent test ad's external browser once.
+
+        No input on external apps. Never treat a relaunch, a permission alone,
+        or the absence of the original window as a successful dismissal.
+        """
+        if not self.post_connect_dwell_complete or not window:
+            return False
+        package = window.get("package")
+        if (package == VPN_PACKAGE or is_crash_dialog(window) or is_notification(window)
+                or is_terms(window) or is_notification_shade(window)):
+            return False
+        now = time.monotonic()
+        focus = self.vpn_return_focus(window)
+        if package == self.package:
+            if focus and is_ad_activity(window):
+                self.recent_ad_focus = focus, now
+            if not self.return_pending:
+                return False
+            if focus == self.post_dwell_resume and not is_loading(window, self.package):
+                if (self.current_vpn_user(focus[0]) and self.returned_vpn_route() and self.vpn_allowed()
+                        and (deadline is None or time.monotonic() < deadline)):
+                    self.return_pending = False
+                    self.log("Assigned app, VPN route and grant confirmed after task return")
+                    # Always read again. This window predates the route probe.
+            return True
+        if not focus or self.post_dwell_resume is not None or is_ad(window) or package in AD_LANDING_PACKAGES:
+            return False
+        browser = (package == "org.chromium.webview_shell" and self.canonical_component(window["component"])
+                   == "org.chromium.webview_shell/org.chromium.webview_shell.WebViewBrowserActivity")
+        if browser:
+            if (not self.recent_ad_focus or self.recent_ad_focus[0] != focus or
+                    not 0 <= now - self.recent_ad_focus[1] <= AD_LANDING_PROVENANCE_SECONDS):
+                return False
+        elif not self.is_home_window(window):
+            return False
+        if (not self.current_vpn_user(focus[0]) or time.monotonic() - now > AD_NAV_SNAPSHOT_MAX_SECONDS
+                or deadline is not None and time.monotonic() >= deadline):
+            return False
+        self.post_dwell_resume = focus
+        self.return_pending = True
+        if browser and self.last_ad_close:
+            self.ad_unsafe_targets.add(self.last_ad_close["target"])
+        self.device.app_open()
+        self.invalidate_idle_monitor()
+        self.missing_ad_close = None
+        self.latest_observation_window = None
+        self.log("Resumed assigned app after post-dwell " + ("browser redirect" if browser else "HOME"))
+        return True
+
     def ad_screen_clear(self, window):
-        return (not self.ad_skip_pending and window and window.get("stable") is True
+        return (not self.return_pending and not self.ad_skip_pending and window and window.get("stable") is True
                 and window.get("package") == self.package
                 and not is_loading(window, self.package)
                 and not application_hierarchy_missing(window)
@@ -1491,33 +1643,48 @@ class Cycle:
         while time.monotonic() < deadline:
             time.sleep(min(POLL_SECONDS, max(0, deadline - time.monotonic())))
             window = self.observe()
-            if time.monotonic() > deadline or (single_read and window is None):
+            self.last_ad_window = window
+            if time.monotonic() > deadline:
+                self.ad_diagnostic["verification"] = "late_read"
                 return False
             if window is None:
+                self.ad_diagnostic["verification"] = "unavailable"
+                if single_read:
+                    return False
                 continue
             if not self.ad_screen_clear(window):
+                self.ad_diagnostic["verification"] = "blocked"
                 return False
             if time.monotonic() - quiet_since >= POST_ACTION_QUIET_SECONDS:
                 self.log("Fresh app window confirmed clear after the observation deadline")
                 return window
+            self.ad_diagnostic["verification"] = "quiet_period_incomplete"
         return False
 
     def dismiss_ads(self):
+        self.ad_diagnostic = {"phase": "dismiss_ads"}
+        self.last_navigation_result = None
         if any(type(value) not in (int, float) or not math.isfinite(value) or value < 0
-               for value in (AD_RECOVERY_VERIFY_SECONDS, AD_FINAL_READY_VERIFY_SECONDS, AD_SLOW_READ_VERIFY_MAX_SECONDS)):
+               for value in (AD_RECOVERY_VERIFY_SECONDS, AD_FINAL_READY_VERIFY_SECONDS, AD_SLOW_READ_VERIFY_MAX_SECONDS,
+                             AD_READ_RESERVE_SECONDS)):
             raise ValueError("Use a nonnegative finite post-Back verification allowance")
         deadline = time.monotonic() + AD_READY_SECONDS if AD_READY_SECONDS else None
+        reserve = min(AD_READ_RESERVE_SECONDS, AD_READY_SECONDS or 0)
         recovery_verification_used = False
         quiet_since = None
         while deadline is None or time.monotonic() < deadline:
             window = self.observe()
-            if window:
-                self.last_ad_window = window
+            self.last_ad_window = window
             # A slow inspection can consume the whole action budget. Never
             # dispatch an input from that result, even if a Close is visible.
             if deadline is not None and time.monotonic() >= deadline:
+                self.ad_diagnostic["late_read"] = True
                 quiet_since = time.monotonic() if self.ad_screen_clear(window) else None
                 break
+            if self.check_dwell_return(window, deadline):
+                quiet_since = None
+                time.sleep(POLL_SECONDS)
+                continue
             if window:
                 if is_notification_shade(window):
                     self.close_notification_shade(window)
@@ -1553,7 +1720,7 @@ class Cycle:
                     return
             else:
                 quiet_since = None
-            delay = self.ad_observation_delay(window)
+            deadline, reserve, delay = self.navigation_poll(window, deadline, reserve)
             time.sleep(min(delay, max(0, deadline - time.monotonic())) if deadline is not None else delay)
         if quiet_since is not None and AD_FINAL_READY_VERIFY_SECONDS:
             # Allow for another equally slow UI read, with a hard cap. No
@@ -1561,7 +1728,7 @@ class Cycle:
             allowance = self.slow_verification_budget()
             if self.confirm_ad_clearance(quiet_since, verification_seconds=allowance):
                 return
-        raise self.ad_failure("The advertisement did not expose a usable close control")
+        raise self.ad_failure("App readiness timed out after checking for a usable close control")
 
 
     def is_home_window(self, window):
@@ -1588,17 +1755,24 @@ class Cycle:
         return owner + "/" + (owner + activity if activity.startswith(".") else activity)
 
     def prepare_screen(self, seconds, *, ads=True, blocking_ads_only=False):
+        self.ad_diagnostic = {"phase": "prepare_screen"}
+        self.last_navigation_result = None
         deadline = time.monotonic() + seconds if seconds else None
         quiet_since = None
+        reserve = min(AD_READ_RESERVE_SECONDS, seconds or 0) if ads and self.post_connect_dwell_complete else 0
         reopened_from_home = False
         missing_since = None
         while deadline is None or time.monotonic() < deadline:
             window = self.observe()
+            self.last_ad_window = window
             if deadline is not None and time.monotonic() >= deadline:
-                if window:
-                    self.last_ad_window = window
+                self.ad_diagnostic["late_read"] = True
                 quiet_since = time.monotonic() if self.ad_screen_clear(window) else None
                 break
+            if self.check_dwell_return(window, deadline):
+                quiet_since = None
+                time.sleep(POLL_SECONDS)
+                continue
             if (not window and blocking_ads_only and not reopened_from_home
                     and (self.last_observation_error or "").endswith("stock_dump_no_xml")):
                 if missing_since is None:
@@ -1621,7 +1795,6 @@ class Cycle:
             else:
                 missing_since = None
             if window:
-                self.last_ad_window = window
                 if ads and self.return_from_ad_landing(window):
                     quiet_since = None
                     time.sleep(POLL_SECONDS)
@@ -1633,7 +1806,7 @@ class Cycle:
             known_overlay = window and (is_crash_dialog(window) or is_terms(window)
                                          or is_notification(window) or is_notification_shade(window) or is_ad_activity(window)
                                          or window.get("package") == VPN_PACKAGE)
-            if foreign and not known_overlay and self.is_home_window(window):
+            if foreign and not known_overlay and not self.post_connect_dwell_complete and self.is_home_window(window):
                 quiet_since = None
                 if not reopened_from_home:
                     reopened_from_home = True
@@ -1648,7 +1821,7 @@ class Cycle:
             handled = (window and ((loading and ad_actions and self.service_missing_ad_close(window))
                        or (not loading and self.service_dialog(window, ads=ad_actions))))
             self.check_target_crash()
-            blocked = (not window or loading or is_crash_dialog(window) or is_terms(window) or is_notification(window)
+            blocked = (self.return_pending or not window or loading or is_crash_dialog(window) or is_terms(window) or is_notification(window)
                        or is_notification_shade(window)
                        or application_hierarchy_missing(window)
                        or window.get("package") == VPN_PACKAGE or (ads and is_blocking_ad(window, self.package)))
@@ -1661,7 +1834,7 @@ class Cycle:
                     return window
             else:
                 quiet_since = None
-            delay = self.ad_observation_delay(window)
+            deadline, reserve, delay = self.navigation_poll(window, deadline, reserve)
             time.sleep(min(delay, max(0, deadline - time.monotonic())) if deadline is not None else delay)
         if quiet_since is not None and AD_FINAL_READY_VERIFY_SECONDS:
             confirmed = self.confirm_ad_clearance(quiet_since, verification_seconds=self.slow_verification_budget())
@@ -1706,6 +1879,7 @@ class Cycle:
                 break
             time.sleep(min(POLL_SECONDS, remaining) if remaining is not None else POLL_SECONDS)
             window = None
+        self.ad_diagnostic = {"phase": "connect"}
         raise self.ad_failure("No unique Connect control was found; set CONNECT_SELECTORS or CONNECT_POSITION")
 
     def vpn_allowed(self):
@@ -1722,11 +1896,42 @@ class Cycle:
         modes = re.findall(r"^\s*ACTIVATE_VPN\s*:\s*([a-z_]+)(?=\s|;|$)", output, re.I | re.M)
         return len(modes) == 1 and modes[0].lower() == "allow"
 
+    def vpn_return_focus(self, window):
+        """Bind HOME and the resumed app to a complete, matching display and Android user."""
+        proof = self.paired_focus(window)
+        if (not proof or proof.get("hierarchy_state") != "available" or window.get("truncated")
+                or type(proof.get("active_application_windows", 1)) is not int
+                or proof.get("active_application_windows", 1) != 1
+                or window["component"].partition("/")[0] != window.get("package")
+                or self.user not in ("current", str(proof["user"]))):
+            return None
+        return proof["user"], proof["display_id"]
+
+    def current_vpn_user(self, expected):
+        if self.user != "current":
+            return self.user == str(expected)
+        return self.device.adb(["shell", "am", "get-current-user"]).strip() == str(expected)
+
+    def returned_vpn_route(self):
+        # The pinned SDK checks the verified package UID against Android's current
+        # connected VPN default route. It sends no input and does not reconnect.
+        check = getattr(self.device, "check_v2_connection", None)
+        if not callable(check):
+            return False
+        result = check()
+        return (isinstance(result, dict) and result.get("connected") is True
+                and result.get("retried") is False)
+
     def approve_vpn(self, *, ads=True):
         deadline = time.monotonic() + VPN_READY_SECONDS if VPN_READY_SECONDS else None
         last_loading = False
         loading_logged = False
-        checked = fallback_used = verify_next = resumed = False
+        checked = fallback_used = verify_next = route_required = False
+        resumed = None
+
+        def recent():
+            now = time.monotonic()
+            return 0 <= now - observed_at <= AD_NAV_SNAPSHOT_MAX_SECONDS and (deadline is None or now < deadline)
         while deadline is None or time.monotonic() < deadline:
             read_only = verify_next
             verify_next = False
@@ -1739,30 +1944,43 @@ class Cycle:
                 if not window and not fallback_used and not ads:
                     verify_next = (self.last_observation_error or "").rsplit(": ", 1)[-1] in {
                         "ui_reader_epoch_unreadable", "ui_reader_timeout", "stock_dump_no_xml"}
-            if deadline is not None and time.monotonic() >= deadline:
+            observed_at = time.monotonic()
+            if deadline is not None and observed_at >= deadline:
                 break
             if window:
+                # A partial application hierarchy is common while a WebView
+                # is attaching. It is not a reader failure. Keep the serialized
+                # reader warm and await a complete window, never launch a
+                # competing stock dump or act on a partial app view.
+                if (not ads and window.get("package") == self.package
+                        and application_hierarchy_missing(window) and not is_crash_dialog(window)):
+                    time.sleep(min(POLL_SECONDS, max(0, deadline - time.monotonic())) if deadline is not None else POLL_SECONDS)
+                    continue
                 # A stopped test task can leave HOME in front after Connect.
                 # Resume only the assigned task once. Never tap the launcher,
                 # replay Connect, or consider the old permission alone sufficient.
-                if (not read_only and not ads and not resumed
+                focus = self.vpn_return_focus(window) if not ads else None
+                if (not read_only and not ads and resumed is None and focus
                         and window.get("package") != self.package
                         and window.get("package") not in (*AD_LANDING_PACKAGES, VPN_PACKAGE)
                         and not is_ad(window) and not is_crash_dialog(window)
                         and not is_terms(window) and not is_notification(window)
                         and not is_notification_shade(window)
-                        and self.paired_focus(window) and self.is_home_window(window)):
-                    resumed = True
+                        and self.is_home_window(window) and self.current_vpn_user(focus[0])
+                        and recent()):
+                    resumed = focus
                     self.device.app_open()
                     self.invalidate_idle_monitor()
                     self.log("Resumed assigned app after returning to Android HOME during VPN verification")
-                    time.sleep(POLL_SECONDS)
+                    time.sleep(min(POLL_SECONDS, max(0, deadline - time.monotonic())) if deadline is not None else POLL_SECONDS)
                     continue
+                if resumed is not None and window.get("package") == VPN_PACKAGE:
+                    raise RuntimeError("Android VPN consent required; no system input sent")
                 last_loading = is_loading(window, self.package)
                 if last_loading and not loading_logged:
                     self.log("Waiting for app server list loading to finish")
                     loading_logged = True
-                handled = not read_only and (
+                handled = resumed is None and not read_only and (
                     (last_loading and ads and self.service_missing_ad_close(window))
                     or (not last_loading and self.service_dialog(window, vpn=True, ads=ads)))
                 self.check_target_crash()
@@ -1774,13 +1992,31 @@ class Cycle:
                                 and not is_terms(window) and not is_notification(window)
                                 and (not ads or not is_blocking_ad(window, self.package)))
                 if not handled and unobstructed:
-                    if resumed and window.get("package") == self.package and not is_ad(window) and self.connect_control(window):
-                        raise RuntimeError("The assigned app returned to Connect after leaving the foreground")
-                    checked = True
-                    if self.vpn_allowed():
-                        self.log("Android VPN permission confirmed (including previously authorized apps)")
-                        return
+                    if resumed is None:
+                        checked = True
+                        if self.vpn_allowed():
+                            self.log("Android VPN permission confirmed (including previously authorized apps)")
+                            return
+                    elif (focus == resumed and window.get("package") == self.package
+                          and not is_ad(window) and recent()):
+                        # After HOME, observe only. A transient startup Connect
+                        # label cannot establish either failure or success.
+                        if not route_required and (self.connect_control(window) or any(
+                                c.get("package", self.package) == self.package and labels(c) & CONNECT_WORDS
+                                for c in controls(window))):
+                            route_required = True
+                            cutoff = time.monotonic() + 30
+                            deadline = min(deadline, cutoff) if deadline is not None else cutoff
+                            self.log("Waiting for the assigned VPN route after HOME without tapping Connect again")
+                        elif (not route_required or self.returned_vpn_route()) and recent():
+                            if self.current_vpn_user(focus[0]) and recent():
+                                checked = True
+                                if self.vpn_allowed() and recent():
+                                    self.log("Assigned app and VPN permission confirmed after HOME")
+                                    return
             time.sleep(min(POLL_SECONDS, max(0, deadline - time.monotonic())) if deadline is not None else POLL_SECONDS)
+        if route_required and not checked:
+            raise RuntimeError("The assigned VPN route could not be verified after returning to Connect")
         if last_loading:
             raise RuntimeError("App server list loading did not finish before the configured wait ended")
         if not checked:
@@ -1817,6 +2053,8 @@ class Cycle:
             raise RuntimeError("VPN preflight needs an existing Android grant before launch")
         self.log("Existing VPN grant verified before launch")
         self.ad_skip_pending = False
+        self.post_dwell_resume = self.recent_ad_focus = None
+        self.return_pending = False
         self.post_connect_dwell_active = False
         self.post_connect_dwell_complete = False
         self.observed_post_connect_ad = None

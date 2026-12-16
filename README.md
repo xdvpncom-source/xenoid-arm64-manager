@@ -330,15 +330,23 @@ or a screen change that the snapshot does not contain.
 
 For assigned test apps with test ads, the editable workflow recognizes a
 single native `Interstitial close button` beside generic Close labels in
-the same active window. When a clickable action covers that button or a
-single Close or Skip button, the workflow leaves both targets untouched.
-A non-clickable Close label cannot authorize a tap. In these cases, after
+the same active window. When a conflicting action or a WebView label
+covers that button or a single Close or Skip button, the workflow leaves
+both targets untouched. A non-clickable Close label cannot authorize a
+tap. An unchanged button retains its original attempt count. After
 countdown and grace checks, the workflow can request one independently
 verified SystemUI Back for that ad state. A timeout during the pre-input
 node or routing check invalidates the offer. Only a new observation can
 authorize another request. Unknown input outcomes remain errors. A fresh
 unobstructed app view must confirm dismissal. A slow final read can extend
 only the confirmation time, up to 120 seconds.
+
+After a confirmed pre-input timeout or a safely closed unreadable reader,
+the workflow pauses for 3–9 seconds before collecting fresh evidence. Each
+post-dwell ad phase can spend up to 150 additional seconds on these checks.
+The broker still enforces a five-second navigation lease and one Back per
+ad state. A timeout report separates an unavailable read, a rejected or
+exhausted control, and a blocker observed after an acknowledged Back.
 
 The editable workflow requires an existing Android VPN grant for the assigned
 test app. It checks `ACTIVATE_VPN` for that package and Android user before
@@ -350,7 +358,11 @@ geometry and a complete active application root. The workflow distinguishes
 unreadable UI, unreadable permission state and an unconfirmed grant.
 It never changes AppOps. Android retains control of VPN consent. If the
 launcher takes focus during verification, the workflow can resume the
-assigned app once and requires fresh evidence before continuing.
+assigned app once. If Connect reappears, the workflow allows up to 30
+seconds within the original deadline to verify the app's VPN route and
+grant. It never repeats Connect. After the dwell, returning from HOME or
+a recent test ad's verified WebView shell requires the app's route, grant
+and a fresh unobstructed app view. No input is sent to the browser.
 
 The [historical v19 asset](https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/v0.1.31/vpn-cycle-v19.py)
 has its own [SHA-256 sidecar](https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/v0.1.31/vpn-cycle-v19.py.sha256).
