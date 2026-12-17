@@ -5,6 +5,12 @@ restores all 26 Android build targets from a verified controller cache.
 The first managed device uses the upstream `--skip-build` option.
 The installer still prepares Docker, third-party packages and host dependencies.
 
+The [proxy capacity add-on](addons/proxy-capacity/README.md) lets healthy
+agents check their routes concurrently and keeps network changes exclusive.
+It extends automatic sizing to 124 devices on the verified forward family.
+The panel applies it after prebuilt verification on new hosts. Populated
+hosts require an explicit, per-host upgrade.
+
 For managed creation, the [panel preflight](addons/panel-bootstrap/README.md)
 verifies the matching 128-file source package, the selected graphics default,
 the model report and the boot timer. The v4 controller reader remains a

@@ -23,7 +23,10 @@ with the upstream empty schema under the registry lock. It refuses to do so
 when it finds orphaned instances. It also creates the private runtime image
 cache and lock directories before the initial read-only image observation.
 A host can recommend more than 100 devices. The controller accepts a smaller
-explicit request and limits automatic allocation to the panel maximum of 100.
+explicit request and limits automatic allocation to 100 on the original release.
+The [proxy capacity add-on](../proxy-capacity/README.md) extends automatic
+allocation to 124 on its verified source family and requires the prebuilt
+creation path for subsequent devices on those hosts.
 
 A cold import selects 26 targets with 35 output files. A warm import checks
 the actual objects and input digests before skipping transmission. A host

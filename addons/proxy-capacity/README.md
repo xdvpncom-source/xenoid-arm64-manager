@@ -1,0 +1,97 @@
+# Concurrent proxy checks for managed ARM64 installations
+
+This add-on extends the [prebuilt panel client](../prebuilt/README.md).
+It keeps the Android artifact catalog, SDK worker, Mesa YUV build and device
+limits unchanged. On an empty server the panel validates the 26 prebuilt
+targets, selects the [engine revision](native/candidate.json) and reads back
+the new 128-file source bundle before creating devices. Hosts with allocations
+require an explicit upgrade. The standalone shell installer is unchanged.
+
+## How it works
+
+The host previously ran every engine operation through one exclusive lock.
+Short agent probes retried out of band and could time out behind repeated
+controller checks. A queue now admits both callers through the same gate.
+Status and liveness can share a lock only while the matching owner, lease,
+generation and runtime are in the applied state. The original owner validation
+still runs. Writes, OFF checks, epoch transitions, quarantine and startup
+retain exclusive access. An IPC request keeps its original 20-second lock budget.
+
+The controller keeps the previous reader families, adds the exact forward
+native and SDK digests, and checks prior receipts before source selection.
+The host records the engine and two pointer changes in a separate transaction.
+The preflight checks ownership in batches and verifies the entire selected
+source family before and after the read-only Mesa status check.
+
+On upgraded hosts automatic capacity uses the CPU and RAM recommendation,
+checks swap and permits up to 124 devices. Explicit requests still accept up
+to 100 IDs at a time. An automatic recommendation is a resource budget.
+Measure actual load, guest boot and route health before relying on that count.
+All new devices on the updated family use `--skip-build`. Missing or changed
+artifacts fail validation.
+
+## Build and test
+
+Use a complete, trusted Git checkout with the published parent release.
+From the repository root, choose a new output directory outside the checkout.
+
+```sh
+python3 -IB addons/proxy-capacity/build.py "$OUT"
+python3 -B -m unittest discover -s addons/proxy-capacity/concurrency
+python3 -B -m unittest discover -s addons/proxy-capacity/status
+python3 -IB addons/proxy-capacity/test_panel.py
+ENGINE_UPDATE="$OUT/engine_update.py" python3 -IB addons/proxy-capacity/native/test_update.py
+```
+
+Record the printed SHA-256 values for this build. Transfer the output to
+a private directory owned by root on the controller. Check file ownership
+and all digests after transfer. Keep the directory for deployment and recovery.
+The controller needs the exact previous prebuilt client and v4 reader. The
+deployer recognizes the hashes in [deploy.py](deploy.py) and refuses other
+controller edits.
+
+Run these commands in the staged directory as root. Set PANEL_SHA to the
+verified panel.py digest. The switch requires an idle controller and
+restarts only the control service.
+
+```sh
+python3 -IB deploy.py check --sha256 "$PANEL_SHA"
+python3 -IB deploy.py install --sha256 "$PANEL_SHA"
+python3 -IB deploy.py check --sha256 "$PANEL_SHA"
+```
+
+Use the regular panel Install action for new servers. Confirm the prebuilt
+receipt and the engine revision on the first new host. The automatic path
+uses `--require-empty` under the registry lock. Trial, audit and populated
+cache receipts never authorize a source transition.
+
+## Existing installations
+
+For an explicitly selected host, verify the controller's loaded reader
+against the release digest. Send the verified engine_update.py to that host
+through the authenticated root channel. Use the actual controller reader
+digest for READER_SHA. Check the v4 state first. Keep other panel jobs off
+the selected host, pause both QA timers, let existing services and script
+workers finish and keep the original container bindings. Resume both timers
+after the source transaction, including on failure.
+
+```sh
+python3 -IB engine_update.py check --reader-sha256 "$READER_SHA"
+python3 -IB engine_update.py install --reader-sha256 "$READER_SHA"
+python3 -IB engine_update.py check --reader-sha256 "$READER_SHA"
+```
+
+An active source receipt alone does not establish that running agents have
+loaded it. Upgrade one selected device at a time with the managed command
+`xenoid-fleet qa upgrade-proxy ID --timeout 260`. This briefly quarantines
+its route while replacing the agent. Verify the unchanged container, desired
+proxy and live engine process receipt before continuing. Check boot completion,
+input, graphics and the controller inventory after rollout.
+
+If a source write was interrupted, use the same host tool with `recover`
+after verifying the recorded transaction. Use `rollback` only for an
+intentional return to the parent. Verify the restored source, refresh the
+runtime controls and preserve all historical directories. Use the successor
+observer for restored history because original inode identities can change.
+Roll the controller back with `deploy.py rollback --sha256 "$PANEL_SHA"` only
+after every host using this reader has returned to the parent family.
