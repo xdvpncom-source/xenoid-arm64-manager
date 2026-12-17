@@ -50,6 +50,39 @@ class UiReaderError(RuntimeError):
     pass
 
 
+_TRANSIENT_IO = (errno.EINTR, errno.EAGAIN, errno.ESTALE, errno.EIO)
+_CLEANUP_BACKOFF = (.05, .15)
+_CLEANUP_RETRY_SECONDS = 2.0
+
+
+class _CleanupUnconfirmed(UiReaderError):
+    """Keep the public error stable. Never export paths or subprocess output."""
+    def __init__(self, cause, attempts=1):
+        super().__init__('ui_reader_cleanup_unconfirmed')
+        self.cleanup_attempts = attempts
+        if isinstance(cause, _CleanupUnconfirmed):
+            self.cleanup_reason = cause.cleanup_reason
+        elif isinstance(cause, TimeoutError) and str(cause) == 'ui_reader_timeout':
+            self.cleanup_reason = 'cleanup_timeout'
+        elif isinstance(cause, OSError):
+            self.cleanup_reason = errno.errorcode.get(cause.errno, 'io_error')
+        elif isinstance(cause, subprocess.TimeoutExpired):
+            self.cleanup_reason = 'transport_timeout'
+        elif isinstance(cause, UiReaderError) and re.fullmatch(r'ui_reader_[a-z_]{1,48}', str(cause)):
+            self.cleanup_reason = str(cause)
+        else:
+            self.cleanup_reason = 'unclassified'
+
+
+def _cleanup_cause(error):
+    if isinstance(error, _CleanupUnconfirmed) and error.__cause__ is not None:
+        error = error.__cause__
+    if (isinstance(error, UiReaderError) and str(error) == 'ui_reader_process_unverified'
+            and isinstance(error.__cause__, OSError)):
+        return error.__cause__
+    return error
+
+
 class EpochTimeout(UiReaderError):
     """The probe exhausted its budget. Keep the existing public error code."""
 
@@ -109,7 +142,7 @@ def _process_snapshot(pid, *, cleanup):
             # Only repeat a transient observation during fenced cleanup.
             # Repeat the complete sample, never a partial identity or signal.
             if (cleanup and not attempt and isinstance(error, OSError)
-                    and error.errno in (errno.EINTR, errno.EAGAIN, errno.ESTALE, errno.EIO)):
+                    and error.errno in _TRANSIENT_IO):
                 continue
             raise UiReaderError('ui_reader_process_unverified') from error
 
@@ -141,6 +174,8 @@ class PipeProcess:
                 self.close(force=True)
             except Exception as cleanup_error:
                 error.cleanup_error = cleanup_error
+                # Construction failed before the owner could store the pipe.
+                error._pending_ui_pipe = self
             raise
 
     def _stderr(self):
@@ -222,13 +257,31 @@ class PipeProcess:
                     error.cleanup_error = cleanup_error
                 raise
 
+    def _stop_transport(self):
+        if self.process.poll() is not None:
+            return
+        try:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait(timeout=2)
+        except (ProcessLookupError, subprocess.TimeoutExpired):
+            if self.process.poll() is None:
+                raise
+        if self.process.poll() is None:
+            raise UiReaderError('ui_reader_transport_live')
+
     def close(self, *, force=False):
         if self.closed:
             if self.cleanup_pending:
+                self._stop_transport()
                 self.cleanup(self.identity)
                 self.cleanup_pending = False
             return
         self.closed = True
+        self.cleanup_pending = True
         cleanup_error = None
         try:
             if not force and self.process.poll() is None:
@@ -250,26 +303,23 @@ class PipeProcess:
             # Close the submitting transport before sweeping its guest process:
             # a delayed adbd launch must not be submitted after that sweep.
             try:
-                if self.process.poll() is None:
-                    self.process.terminate()
-                    try:
-                        self.process.wait(timeout=1)
-                    except subprocess.TimeoutExpired:
-                        self.process.kill()
-                        self.process.wait(timeout=2)
+                self._stop_transport()
             except BaseException as error:
                 cleanup_error = cleanup_error or error
-            try:
-                self.cleanup(self.identity)
-            except BaseException as error:
-                self.cleanup_pending = True
-                cleanup_error = error
+            if cleanup_error is None:
+                try:
+                    self.cleanup(self.identity)
+                    self.cleanup_pending = False
+                except BaseException as error:
+                    cleanup_error = error
         finally:
             self.pump.join(timeout=.5)
             for stream in (self.process.stdin, self.process.stdout, self.process.stderr):
                 stream.close()
         if cleanup_error:
-            raise UiReaderError('ui_reader_cleanup_unconfirmed') from cleanup_error
+            if not isinstance(cleanup_error, Exception):
+                raise cleanup_error
+            raise _CleanupUnconfirmed(cleanup_error) from cleanup_error
 
 
 class PersistentUiReader:
@@ -281,6 +331,8 @@ class PersistentUiReader:
         self.pipe, self.private_identity = None, None
         self.cleanup_targets = {}
         self._cleanup_binding_verified = False
+        self._cleanup_deadline = None
+        self._retired = False
         self.private = '/data/local/tmp/xenoid-ui-reader-' + os.urandom(16).hex()
         self.claim = os.urandom(16).hex()
         self.directory = self.binding = self.root = self.pidns = None
@@ -338,7 +390,10 @@ class PersistentUiReader:
             self._verify()
             self._qualify_proc_mount()
             self.started = True
-        except BaseException:
+        except BaseException as error:
+            pending = getattr(error, '_pending_ui_pipe', None)
+            if self.pipe is None and pending is not None and pending.cleanup == self._terminate:
+                self.pipe = pending
             self.close(force=True)
             raise
 
@@ -511,7 +566,7 @@ class PersistentUiReader:
         return hashlib.sha256(material.encode('ascii')).hexdigest()
 
     def _binding(self, *, include_epoch=True):
-        runtime = self._runtime_binding(self.deadline if include_epoch else None)
+        runtime = self._runtime_binding(self.deadline if include_epoch else getattr(self, '_cleanup_deadline', None))
         if not include_epoch:
             return dict(runtime, epoch=None)
         if getattr(self, '_proc_mount', None) is not None and any(
@@ -589,6 +644,8 @@ class PersistentUiReader:
         # still require the complete process-record comparison below.
         linux_namespace = re.fullmatch(r'pid:\[[0-9]+\]', self.pidns)
         for path in Path('/proc').iterdir():
+            if cleanup and getattr(self, '_cleanup_deadline', None) is not None:
+                remaining(self._cleanup_deadline)
             if not path.name.isdigit():
                 continue
             if linux_namespace:
@@ -644,10 +701,16 @@ class PersistentUiReader:
 
     def _capture_cleanup(self, identity=None):
         if not getattr(self, '_cleanup_binding_verified', False):
-            self._verify(cleanup=True)
+            try:
+                self._verify(cleanup=True)
+            except UiReaderError:
+                raise
+            except RuntimeError as error:
+                raise UiReaderError('ui_reader_runtime_unverified') from error
             self._cleanup_binding_verified = True
         if not self._private_ok():
             raise UiReaderError('ui_reader_private_directory_changed')
+        remaining(getattr(self, '_cleanup_deadline', None))
         self._mark_cancelled()
         helper = self._helper(identity)
         if helper is None:
@@ -655,16 +718,18 @@ class PersistentUiReader:
         self.cleanup_targets[helper['pid']] = dict(helper, kind='helper')
         # Freeze only the authenticated helper before enumerating descendants.
         # It cannot fork another compiler between this snapshot and pipe close.
-        current = self._live_cleanup_target(self.cleanup_targets[helper['pid']])
+        expected = self.cleanup_targets[helper['pid']]
+        current = self._live_cleanup_target(expected)
         if current is not None:
-            os.kill(current['pid'],signal.SIGSTOP)
+            self._signal_target(expected, signal.SIGSTOP)
             deadline = time.monotonic()+1
             while True:
-                current = self._live_cleanup_target(self.cleanup_targets[helper['pid']])
+                current = self._live_cleanup_target(expected)
                 if current is None or current.get('state') in ('T','t'):
                     break
+                remaining(getattr(self, '_cleanup_deadline', None))
                 if time.monotonic() >= deadline:
-                    os.kill(current['pid'],signal.SIGCONT)
+                    self._signal_target(expected, signal.SIGCONT)
                     raise UiReaderError('ui_reader_freeze_unconfirmed')
                 time.sleep(.01)
         processes = {record['pid']: record for record in self._guest_processes(cleanup=True)}
@@ -688,12 +753,43 @@ class PersistentUiReader:
             return None  # A reaping zombie has no running JVM/compiler to signal.
         if current['uid'] != expected['uid'] or current['pidns'] != expected['pidns']:
             raise UiReaderError('ui_reader_cleanup_identity_changed')
+        if not any(current['cmdline']):
+            # Linux can discard the address space before the final zombie
+            # state becomes visible. Only observe exit here. An empty argv
+            # never grants permission to signal, even if it later reappears.
+            for delay in (.005, .015, .03):
+                time.sleep(delay)
+                sample = _process_snapshot(expected['pid'], cleanup=True)
+                if (sample is None or sample['starttime'] != expected['starttime']
+                        or sample.get('state') in ('Z', 'X')):
+                    return None
+                if (sample['uid'] != expected['uid'] or sample['pidns'] != expected['pidns']
+                        or any(sample['cmdline'])):
+                    break
+            raise UiReaderError('ui_reader_process_unverified')
         if expected['kind'] == 'helper':
             if not self._matches(current):
                 raise UiReaderError('ui_reader_helper_exec_changed')
         elif current['cmdline'] != expected['cmdline']:
             raise UiReaderError('ui_reader_compiler_exec_changed')
         return current
+
+    def _signal_target(self, expected, sig):
+        # Called immediately after a complete identity check. A disappearing
+        # target is harmless only if a fresh sample proves the original gone.
+        if sig != signal.SIGCONT:
+            remaining(getattr(self, '_cleanup_deadline', None))
+        try:
+            os.kill(expected['pid'], sig)
+        except ProcessLookupError:
+            if self._live_cleanup_target(expected) is not None:
+                raise
+
+    def _resume_frozen(self):
+        for expected in self.cleanup_targets.values():
+            current = self._live_cleanup_target(expected)
+            if current is not None and current.get('state') in ('T','t'):
+                self._signal_target(expected, signal.SIGCONT)
 
     def _terminate(self, identity):
         # Capture descendants before the ADB transport closes, and again here.
@@ -705,21 +801,19 @@ class PersistentUiReader:
                 for expected in sorted(self.cleanup_targets.values(),key=lambda r:r['kind']=='helper'):
                     current = self._live_cleanup_target(expected)
                     if current is not None:
-                        os.kill(current['pid'],signal.SIGKILL if current.get('state') in ('T','t') else sig)
+                        self._signal_target(expected, signal.SIGKILL if current.get('state') in ('T','t') else sig)
                 end = time.monotonic()+1
                 while time.monotonic()<end:
+                    remaining(getattr(self, '_cleanup_deadline', None))
                     if not any(self._live_cleanup_target(r) is not None for r in self.cleanup_targets.values()):
                         success = True
                         return
                     time.sleep(.05)
             raise UiReaderError('ui_reader_process_survived')
         finally:
-            if not success:
+            if not success and getattr(self, '_cleanup_binding_verified', True):
                 # A failed cleanup must not leave an owned process suspended.
-                for expected in self.cleanup_targets.values():
-                    current = self._live_cleanup_target(expected)
-                    if current is not None and current.get('state') in ('T','t'):
-                        os.kill(current['pid'],signal.SIGCONT)
+                self._resume_frozen()
 
     def read(self, manager, windows, deadline):
         if self.closed:
@@ -773,56 +867,113 @@ class PersistentUiReader:
                 error.cleanup_error = cleanup_error
             raise
 
-    def close(self, *, force=False):
-        self.closed = True
-        if self.private_identity is None and (self.pipe is None or
-                self.pipe.closed and not self.pipe.cleanup_pending):
-            return
+    def _retire_directory(self):
+        if not self._private_ok():
+            raise UiReaderError('ui_reader_private_directory_changed')
+        if self._helper() is not None:
+            raise UiReaderError('ui_reader_process_survived')
+        entries = {}
+        for path in self.directory.iterdir():
+            temporary = path.name == 'process.tmp' or re.fullmatch(r'ui-[A-Za-z0-9_-]+\.xml', path.name)
+            if not temporary and path.name not in ('server.jar','owner','process','cancelled'):
+                raise UiReaderError('ui_reader_unknown_cleanup_entry')
+            try:
+                info = path.lstat()
+            except FileNotFoundError as error:
+                # The JVM can unlink its XML and the launcher can rename
+                # process.tmp between readdir and lstat. Recheck the whole set.
+                if temporary:
+                    raise UiReaderError('ui_reader_entry_raced') from error
+                raise
+            if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                    or info.st_uid != self.private_identity[2]):
+                raise UiReaderError('ui_reader_unknown_cleanup_entry')
+            entries[path.name] = (info.st_dev, info.st_ino, temporary)
+        remaining(self._cleanup_deadline)
+        # Retire the launch path before removing the cancellation marker.
+        # Reuse the same inode/path if a previous unlink was interrupted.
+        if not getattr(self, '_retired', False):
+            retired = self.directory.with_name(self.directory.name+'.retired-'+os.urandom(8).hex())
+            if retired.exists():
+                raise UiReaderError('ui_reader_retired_path_exists')
+            self.directory.rename(retired)
+            self.directory = retired
+            self._retired = True
+        if not self._private_ok():
+            raise UiReaderError('ui_reader_private_directory_changed')
+        for name, (device, inode, temporary) in entries.items():
+            path = self.directory/name
+            try:
+                info = path.lstat()
+                if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                        or (info.st_dev, info.st_ino, info.st_uid) != (device, inode, self.private_identity[2])):
+                    raise UiReaderError('ui_reader_cleanup_entry_changed')
+                path.unlink()
+            except FileNotFoundError as error:
+                if temporary:
+                    raise UiReaderError('ui_reader_entry_raced') from error
+                raise
+        try:
+            self.directory.rmdir()
+        except OSError as error:
+            if error.errno == errno.ENOTEMPTY:
+                raise UiReaderError('ui_reader_entry_raced') from error
+            raise
+        self.private_identity = None
+        if self.pipe is not None:
+            self.pipe.cleanup_pending = False
+
+    def _close_once(self, force):
         self._cleanup_binding_verified = False
-        error = None
         try:
             if self.pipe is not None:
                 self.pipe.close(force=force)
             elif self.private_identity is not None:
                 self._terminate(None)
-        except BaseException as failure:
-            error = failure
+        except Exception as failure:
+            cause = _cleanup_cause(failure)
+            # Preserve the final independent sweep for an untyped callback
+            # failure. Never override a concrete verification or I/O error.
+            if (self.private_identity is None or type(cause) not in (RuntimeError, UiReaderError)
+                    or str(cause).startswith('ui_reader_')):
+                if self.pipe is not None and self._cleanup_binding_verified and self._private_ok():
+                    self._resume_frozen()
+                raise
+        if self.pipe is not None and self.pipe.process.poll() is None:
+            raise UiReaderError('ui_reader_transport_live')
+        if self.private_identity is not None:
+            # A closed pipe alone does not establish guest process exit.
+            self._terminate(self.pipe.identity if self.pipe is not None else None)
+            if not self._cleanup_binding_verified:
+                self._verify(cleanup=True)
+            self._retire_directory()
+
+    def close(self, *, force=False):
+        self.closed = True
+        if self.private_identity is None and (self.pipe is None or
+                self.pipe.closed and not self.pipe.cleanup_pending and self.pipe.process.poll() is not None):
+            return
+        self._cleanup_deadline = None
         try:
-            if self.private_identity is not None:
-                # PipeProcess can already be closed after an earlier failed
-                # cleanup. Always retry the fenced guest sweep, not just files.
-                self._terminate(self.pipe.identity if self.pipe is not None else None)
-                if not self._cleanup_binding_verified:
-                    self._verify(cleanup=True)
-                if not self._private_ok() or self._helper() is not None:
-                    raise UiReaderError('ui_reader_cleanup_unconfirmed')
-                entries = list(self.directory.iterdir())
-                for path in entries:
-                    info = path.lstat()
-                    if (not stat.S_ISREG(info.st_mode) or info.st_nlink!=1 or
-                        info.st_uid!=self.private_identity[2] or
-                        path.name not in ('server.jar','owner','process','process.tmp','cancelled') and not re.fullmatch(r'ui-[A-Za-z0-9_-]+\.xml',path.name)):
-                        raise UiReaderError('ui_reader_unknown_cleanup_entry')
-                # Remove the launch path atomically before removing the cancel
-                # marker. A delayed shell then fails its PID-record redirection
-                # under set -e and cannot exec a new compiler/helper afterward.
-                retired = self.directory.with_name(self.directory.name+'.retired-'+os.urandom(8).hex())
-                if retired.exists():
-                    raise UiReaderError('ui_reader_retired_path_exists')
-                names = [path.name for path in entries]
-                self.directory.rename(retired)
-                self.directory = retired
-                for name in names:
-                    (self.directory/name).unlink()
-                self.directory.rmdir()
-                self.private_identity = None
-                if self.pipe is not None:
-                    # The outer fenced retry can complete a sweep that failed
-                    # in PipeProcess.close. Retire its pending flag only after
-                    # both the owned guest processes and directory are gone.
-                    self.pipe.cleanup_pending = False
-                error = None  # A retry within this close proved cleanup complete.
-        except BaseException as failure:
-            error = error or failure
-        if error:
-            raise UiReaderError('ui_reader_cleanup_unconfirmed') from error
+            for attempt, delay in enumerate((*_CLEANUP_BACKOFF, None), 1):
+                try:
+                    remaining(self._cleanup_deadline)
+                    self._close_once(force)
+                    return
+                except Exception as failure:
+                    cause = _cleanup_cause(failure)
+                    transient = (isinstance(cause, OSError) and cause.errno in _TRANSIENT_IO or
+                                 isinstance(cause, UiReaderError) and str(cause) == 'ui_reader_entry_raced')
+                    if (not transient or delay is None or self.private_identity is None or
+                            self.pipe is not None and self.pipe.process.poll() is None):
+                        raise _CleanupUnconfirmed(cause, attempt) from failure
+                    now = time.monotonic()
+                    if self._cleanup_deadline is None:
+                        self._cleanup_deadline = now + _CLEANUP_RETRY_SECONDS
+                    if now + delay >= self._cleanup_deadline:
+                        raise _CleanupUnconfirmed(cause, attempt) from failure
+                    time.sleep(delay)
+                    if time.monotonic() >= self._cleanup_deadline:
+                        raise _CleanupUnconfirmed(cause, attempt) from failure
+        finally:
+            self._cleanup_deadline = None

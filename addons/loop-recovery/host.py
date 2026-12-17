@@ -1,0 +1,134 @@
+"""One panel-requested health check. Executed over the panel's pinned SSH transport."""
+import contextlib
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import sys
+import threading
+import time
+
+SCRIPTS = Path("/opt/xenoid-fleet/panel-scripts")
+LOCATION = "identity_location_epoch_unverified"
+READER = "ui_reader_cleanup_unconfirmed"
+PINS = {
+    "script_host.py": "73a1446e4eebd591de9d5103ffc62428a0715248322367e104cb69a97690a356",
+    "qa_ui_reader.py": "e88c59ad3555aaadb28c061e2eb8d486c3ba3a4d5a108a3a4842eb5dba07354e",
+    "identity_reservations.py": "23df019e4699d8687401858bf38f4629794637bcc84fb46697f1f6c8d71e7bf3",
+}
+
+
+class Blocked(Exception):
+    pass
+
+
+def require(value, reason):
+    if not value:
+        raise Blocked(reason)
+
+
+def check_event(db, row, detail):
+    run, state, iteration, _ = row
+    events = db.execute("SELECT level,message FROM events WHERE run_id=? AND iteration=? ORDER BY seq DESC LIMIT 3",
+                        (run, iteration)).fetchall()
+    require(state == "failed" and events and events[0] == ("error", detail), "different_failure")
+    if detail == LOCATION:
+        require(events[1:] == [("info", f"Iteration {iteration} started")], "app_work_possible")
+    else:
+        require(detail == READER and events[1:2] == [
+            ("output", "QA attempt failed: app deadline reached after 300s")], "not_retry_exit")
+
+
+def check_readers(manager, owned):
+    # No signal or deletion is authorized here. Even an unknown or half-started
+    # shell referencing a reader workspace must block a replacement.
+    import qa_ui_reader as ui
+    probe = ui.PersistentUiReader(manager, owned["Id"], None, None, threading.Event(), defer_start=True)
+    pid = owned["State"]["Pid"]
+    probe.pidns = os.readlink(f"/proc/{pid}/ns/pid")
+    require(re.fullmatch(r"pid:\[[0-9]+\]", probe.pidns), "bad_namespace")
+    probe._cleanup_deadline = time.monotonic() + 10
+    for process in probe._guest_processes(cleanup=True):
+        require(not any(ui.MAIN_CLASS.encode() in arg or b"/data/local/tmp/xenoid-ui-reader-" in arg
+                        for arg in process["cmdline"]), "reader_live")
+
+
+def prove_idle(h, identity, db, folder, d, row, config, detail):
+    from qa_resource_runtime import pending_profile
+    check_event(db, row, detail)
+    identity._terminal_worker(folder)
+    manager = h.trusted_device(d, config)
+    with manager.instance_operation_lock(timeout_seconds=8):
+        def witness():
+            require(db.execute("SELECT id,state,iteration,config FROM runs WHERE current=1").fetchall() == [row],
+                    "run_changed")
+            require(not db.execute("SELECT 1 FROM regeneration_receipts WHERE json_extract(document, '$.status') IS NOT 'committed'").fetchone(),
+                    "receipt_pending")
+            require(manager._observe_pending_operations() == {"regeneration": None, "convergence": None}
+                    and manager._pending_proxy_restore is None, "native_pending")
+            owned, _ = manager._owned_container_record(timeout=5)
+            require(owned and owned["Id"] == config["expected_container_id"] and owned["State"]["Running"] is True
+                    and not pending_profile(manager, owned), "owner_changed")
+            bound = identity.process_binding(owned)
+            root = identity.run_folder(folder, row[0])
+            if root and os.path.lexists(root / "active.json"):
+                active, req = identity.active_request(root, row[0])
+                ack = identity._recovery_ack((root / active["path"]).with_suffix(".ack.json"), req)
+                require(ack and ack["decision"] == "finalized", "reservation_pending")
+            if detail == READER:
+                check_readers(manager, owned)
+            # Authenticated live read with exact stored digest, epoch, radio
+            # payload and process proofs. Do not copy or synthesize an observation.
+            return bound, identity.observe(manager)
+
+        first = witness()
+        time.sleep(1)
+        require(first == witness(), "unstable_readback")
+        identity._terminal_worker(folder)
+    return "eligible"
+
+
+def inspect_one(target, repair):
+    for name, expected in PINS.items():
+        path = SCRIPTS / name
+        require(not path.is_symlink() and path.stat().st_uid == 0 and not path.stat().st_mode & 0o022
+                and hashlib.sha256(path.read_bytes()).hexdigest() == expected, "helper_changed")
+    sys.path.insert(0, str(SCRIPTS))
+    import script_host as h
+    import identity_reservations as identity
+    os.chdir(h.UPSTREAM)
+    os.environ["XENOID_PROJECT"] = str(h.UPSTREAM)
+    h.adopt_native_environment()
+    d = target["device_id"]
+    require(type(d) is int and d > 0, "invalid_device")
+    folder = h.STATE / str(d)
+    identity.directory(folder)
+    with (folder / "operation.lock").open("rb") as lock, contextlib.closing(
+            sqlite3.connect("file:" + str(folder / "runs.db") + "?mode=ro", uri=True, timeout=5)) as db:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        rows = db.execute("SELECT id,state,iteration,config FROM runs WHERE current=1").fetchall()
+        require(len(rows) == 1, "no_unique_run")
+        row = rows[0]
+        config = json.loads(row[3])
+        require(row[:3] == (target["run_id"], target["state"], target["iteration"])
+                and all(config[k] == target[k] for k in ("instance_id", "resource_tag", "run_id", "script_id", "version"))
+                and config["expected_container_id"] == target["container_id"] and config["repeat_count"] == 0
+                and all(config[k] is True for k in ("verify_apk", "identity_reservations", "shared_app"))
+                and hashlib.sha256(config["source"].encode()).hexdigest() == target["source_sha"], "assignment_changed")
+        if row[1] == "running":
+            worker = identity._recovery_worker(folder)
+            # Let the normal stop path take operation.lock during the slow
+            # read-only probes. Reacquire nonblocking for the restart only.
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+            @contextlib.contextmanager
+            def admission():
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                require(worker == identity._recovery_worker(folder), "worker_changed")
+                yield
+
+            return repair(h, db, folder, d, row, config, admission)
+        return prove_idle(h, identity, db, folder, d, row, config, target["detail"])

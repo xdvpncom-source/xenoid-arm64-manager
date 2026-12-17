@@ -11,6 +11,11 @@ It extends automatic sizing to 124 devices on the verified forward family.
 The panel applies it after prebuilt verification on new hosts. Populated
 hosts require an explicit, per-host upgrade.
 
+The [QA recovery companion](addons/loop-recovery/README.md) runs on an
+existing controller. It rechecks interrupted location reads and reader
+shutdowns before queuing the same assignment. A verified Play Store ANR
+can trigger one Android userspace restart before a transaction begins.
+
 For managed creation, the [panel preflight](addons/panel-bootstrap/README.md)
 verifies the matching 128-file source package, the selected graphics default,
 the model report and the boot timer. The v4 controller reader remains a

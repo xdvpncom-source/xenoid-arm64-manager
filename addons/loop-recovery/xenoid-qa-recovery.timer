@@ -1,0 +1,10 @@
+[Unit]
+Description=Check requested QA runs for recoverable stops
+
+[Timer]
+OnActiveSec=20s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

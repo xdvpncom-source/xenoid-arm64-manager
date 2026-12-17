@@ -1,0 +1,194 @@
+"""Recover only attested, requested, repeating QA assignments on this panel."""
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sys
+
+ROOT = Path(__file__).resolve().parent
+PANEL = Path("/opt/xenoid-fleet-panel/current")
+STATE = Path("/var/lib/xenoid-fleet-control")
+WORKFLOW = "e061ca0dd00806f88f87afa86363c2469d1f871003b98eac03eb697ffd7b3a0e"
+SCRIPT_API = "b73cff2ab3ac6b8020a33f4e3035cba7f674bc2fd21b726c6848be321ae354db"
+ERRORS = ("identity_location_epoch_unverified", "ui_reader_cleanup_unconfirmed")
+SAME = ("script_id", "version", "assigned_apk", "assigned_apk_size", "execution_options", "shared_app",
+        "instance_id", "resource_tag", "startup_container_id", "interval", "timeout", "initial_delay",
+        "repeat_count", "host_id", "device_id")
+IMAGE = "regeneration_preparation_image_change_required"
+
+
+def need(condition, reason):
+    if not condition:
+        raise RuntimeError(reason)
+
+
+def eligible(row):
+    return (row["is_current"] == row["shared_app"] == 1 and row["desired"] == "run"
+            and bool(row["assigned_apk"]) and row["repeat_count"] == 0
+            and row["startup_container_id"] == row["identity_container_id"]
+            and re.fullmatch("[a-f0-9]{64}", row["identity_container_id"] or "") is not None)
+
+
+def same_assignment(old, new):
+    return all(old[k] == new[k] for k in SAME)
+
+
+def assignment(db, panel, row):
+    revision = panel._shared(db)
+    if not (revision and revision["enabled"] and revision["version"] == row["version"]
+            and revision["script_id"] == row["script_id"]
+            and hashlib.sha256(panel.storage.vault.decrypt(revision["source"])).hexdigest() == WORKFLOW):
+        return None
+    h = db.execute("SELECT devices,host_key_fingerprint FROM hosts WHERE installed=1 AND id=?",
+                   (row["host_id"],)).fetchone()
+    if not h or not h["host_key_fingerprint"]:
+        return None
+    devices = [d for d in json.loads(h["devices"]) if d["id"] == row["device_id"]]
+    if len(devices) != 1 or not panel._eligible_runtime(devices[0]):
+        return None
+    d = devices[0]
+    if (d["container_id"] != row["identity_container_id"]
+            or any(d[k] != row[k] for k in ("instance_id", "resource_tag"))):
+        return None
+    return revision, d
+
+
+def candidates(db, panel, *, terminal_only=False):
+    for row in db.execute("""SELECT * FROM device_script_runs WHERE is_current=1 AND desired='run'
+            AND repeat_count=0 AND shared_app=1 AND state IN ('running','failed') ORDER BY updated_at"""):
+        try:
+            if not eligible(row):
+                continue
+            if row["state"] == "failed":
+                if row["phase"] != "done" or row["detail"] not in ERRORS:
+                    continue
+                # At most two new assignments per device in a rolling hour.
+                count = db.execute("""SELECT count(*) FROM device_script_runs
+                    WHERE host_id=? AND device_id=? AND state='failed' AND detail IN (?,?)
+                    AND julianday(updated_at)>julianday('now','-1 hour')""",
+                                   (row["host_id"], row["device_id"], *ERRORS)).fetchone()[0]
+                if count > 2:
+                    continue
+            elif terminal_only or row["phase"] != "tracking":
+                continue
+            else:
+                recent = db.execute("""SELECT iteration,message FROM device_script_events
+                           WHERE run_id=? ORDER BY id DESC LIMIT 12""", (row["run_id"],)).fetchall()
+                age = datetime.now(timezone.utc) - datetime.fromisoformat(row["updated_at"])
+                if age.total_seconds() < 300 and sum(i == row["iteration"] and IMAGE in m for i, m in recent) < 2:
+                    continue
+            if assignment(db, panel, row):
+                yield dict(row)
+        except (ValueError, KeyError, TypeError, IndexError, OverflowError) as fault:
+            print(row["host_id"], row["device_id"], "invalid metadata", type(fault).__name__, flush=True)
+
+
+def requeue(db, panel, prior):
+    """Call the panel's own enqueue path inside a checked write transaction."""
+    db.execute("BEGIN IMMEDIATE")
+    pair = prior["host_id"], prior["device_id"]
+    query = "SELECT * FROM device_script_runs WHERE host_id=? AND device_id=? AND is_current=1"
+    rows = db.execute(query, pair).fetchall()
+    need(len(rows) == 1 and dict(rows[0]) == prior and eligible(prior)
+         and prior["phase"] == "done" and prior["state"] == "failed" and prior["detail"] in ERRORS,
+         "assignment_changed")
+    need(not db.execute("SELECT 1 FROM device_script_runs WHERE host_id=? AND device_id=? AND phase<>'done'",
+                        pair).fetchone(), "other_run")
+    current = assignment(db, panel, prior)
+    need(current, "binding_changed")
+    revision, device = current
+    need(panel._queue_shared(db, pair[0], [device], revision, explicit=True) == 1, "not_queued")
+    after = db.execute(query, pair).fetchall()
+    need(len(after) == 1 and same_assignment(prior, after[0]) and after[0]["run_id"] != prior["run_id"]
+         and after[0]["desired"] == "run" and after[0]["phase"] == "new", "options_changed")
+
+
+def inspect(remote, panel, row):
+    store = panel.storage
+    target = {k: row[k] for k in ("device_id", "run_id", "iteration", "version", "script_id",
+                                  "state", "resource_tag", "instance_id")}
+    target.update(source_sha=WORKFLOW, container_id=row["identity_container_id"],
+                  detail=row["detail"] if row["state"] == "failed" else "")
+    source = (ROOT / "play.py").read_text() + "\n" + (ROOT / "host.py").read_text() + """
+try:
+    print(inspect_one(TARGET, recover))
+except (Blocked, _Rejected) as exc:
+    print('blocked', str(exc))
+except Exception as exc:
+    print('failed', type(exc).__name__)
+"""
+    host = store.get_host(row["host_id"], private=True)
+    need(host and host["host_key_fingerprint"], "no_host_pin")
+    # Rows may have waited in the pool. Recheck intent after connecting too.
+    def current():
+        with store.connection() as db:
+            fresh = db.execute("SELECT * FROM device_script_runs WHERE run_id=?", (row["run_id"],)).fetchone()
+            need(fresh and eligible(fresh) and same_assignment(row, fresh)
+                 and all(fresh[k] == row[k] for k in ("iteration", "state", "phase", "detail"))
+                 and assignment(db, panel, fresh), "stale_assignment")
+            pinned = db.execute("SELECT host_key_fingerprint FROM hosts WHERE id=?", (row["host_id"],)).fetchone()
+            need(pinned and pinned[0] == host["host_key_fingerprint"], "stale_host")
+    current()
+    ssh = remote.Connection(host, store)
+    try:
+        current()
+        job = "TARGET=" + repr(target) + "\n" + source
+        result = ssh.root(["python3", "-B", "-"], stdin=job.encode(), timeout=470, capture=512)
+        need(result.code == 0, "host_check_failed")
+        answer = result.stdout.decode().strip()
+        need(re.fullmatch(r"[a-zA-Z_]{1,32}( [a-zA-Z_]{1,64})?", answer), "bad_reply")
+        return answer
+    finally:
+        ssh.close()
+
+
+def main(preview=False, terminal_only=False):
+    need(os.geteuid() == STATE.stat().st_uid != 0, "run_as_panel_user")
+    need(hashlib.sha256((PANEL / "device_scripts.py").read_bytes()).hexdigest() == SCRIPT_API, "panel_changed")
+    sys.path.insert(0, str(PANEL))
+    import device_scripts as ds
+    import storage
+    import remote
+
+    class Existing(storage.Storage):
+        # The regular constructors own startup migration and job reconciliation.
+        def __init__(self):
+            self.directory = STATE
+            self.path = STATE / "fleet.sqlite3"
+            self.vault = storage.Fernet(self._key())
+
+    class Queue(ds.DeviceScripts):
+        def __init__(self):
+            self.storage = Existing()
+
+    panel = Queue()
+    with panel.storage.connection() as db:
+        work = list(candidates(db, panel, terminal_only=terminal_only or preview))
+
+    def check(row):
+        try:
+            result = inspect(remote, panel, row)
+            if result == "eligible":
+                with panel.storage.connection() as db:
+                    requeue(db, panel, row)
+                    if preview:
+                        db.rollback()
+                result = "preview" if preview else "queued"
+        except Exception as exc:
+            result = "deferred " + type(exc).__name__
+        print(row["host_id"], row["device_id"], result, flush=True)
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        list(pool.map(check, work))
+
+
+if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--preview", action="store_true", help="check terminal runs and roll back queue writes")
+    parser.add_argument("--terminal-only", action="store_true")
+    args = parser.parse_args()
+    main(args.preview, args.terminal_only)
