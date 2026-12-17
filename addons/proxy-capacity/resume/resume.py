@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import types
 import stat
 import sys
 import uuid
@@ -96,6 +97,12 @@ def main():
         require(hashlib.sha256(trusted(PROJECT / 'src/xenoid' / name)).hexdigest() == pin)
     sys.path.insert(0, str(PROJECT / 'src'))
     from xenoid import cli, convergence, proxy_bootstrap
+    sidecar = Path(__file__).with_name('seed_wait.py')
+    helper = trusted(sidecar)
+    require(hashlib.sha256(helper).hexdigest() == '4c53c89e9df3587973545a1701430f87bc5684caf001ec1ae357337b6d9a3801')
+    module = types.ModuleType('seed_wait')
+    exec(compile(helper, str(sidecar), 'exec'), vars(module))
+    cli.RuntimeManager = module.make_manager(cli.RuntimeManager, convergence.ConvergenceJournal, iid)
     # Keep the original CLI parser, operation locks and command timeout.
     cli.ConvergenceExecutor = make_executor(
         convergence.ConvergenceExecutor, convergence.ConvergenceError, proxy_bootstrap, iid, ROOT)

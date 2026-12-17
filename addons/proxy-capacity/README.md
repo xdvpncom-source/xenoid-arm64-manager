@@ -124,3 +124,23 @@ launcher for subsequent commands and complete the panel's usual post-install
 checks. There is no change to the installed native source or to other hosts.
 
 Run the offline checks with `python3 -IB addons/proxy-capacity/resume/test_resume.py`.
+
+### Late Docker shutdown acknowledgement
+
+Stage [seed_wait.py](resume/seed_wait.py) next to the adapter in the same
+root-owned private directory. The adapter verifies its digest before use.
+For an allocated fresh device it can also run the first prebuilt `up` after
+the panel has completed `init`. Require the new UUID, an empty device
+without a prior runtime or storage, and the same approved proxy configuration.
+
+A seed shutdown can return an error after sync while Docker is completing
+the stop. The helper observes that exact container for up to 25 reads. It
+requires a matching pending seed operation, an unchanged start time and
+lease, no restart or OOM, and an exited container with PID zero. It then
+asks the native owner to confirm the stopped state and quarantine again.
+A missing or inconsistent observation preserves the failure. No extra kill
+signal is sent. Run both test files with the following command.
+
+```sh
+python3 -B -m unittest discover -s addons/proxy-capacity/resume
+```
