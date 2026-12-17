@@ -74,6 +74,50 @@ class PendingBootstrap(unittest.TestCase):
         self.assertEqual(self.state, before)
         self.executor.original.assert_not_called()
 
+    def before_control(self):
+        cid = self.state['newContainerId']
+        self.state.update(phase='container_created', completed=['container_created'])
+        self.executor.journal.load.return_value = deepcopy(self.state)
+        self.status.update(runtimeEpoch='')
+        self.runtime.update(ok=False, state='transport_ready', generation=0, instanceId='', runtimeEpoch='')
+        self.row = dict(Id=cid, State=dict(Running=True, Pid=44, StartedAt='sample'))
+        mgr = self.executor.manager
+        mgr._owned_container_record = Mock(return_value=(self.row, None))
+        mgr._container_matches_lease = Mock(return_value=True)
+        mgr.wait_daemon_transport = Mock(return_value={'ok': True, 'transportReady': True})
+        return mgr
+
+    def test_uninitialized_daemon_needs_verified_transport_and_second_read(self):
+        mgr = self.before_control()
+        self.assertEqual(self.recover(), self.state)
+        self.assertEqual(self.client.proxy_status.call_count, 2)
+        self.assertEqual(self.client.bootstrap_status.call_count, 2)
+        mgr.wait_daemon_transport.assert_called_once_with(
+            timeout=25, allow_activity_launch=False, expected_container_id=self.row['Id'])
+
+    def test_rejects_transport_rebind(self):
+        mgr = self.before_control()
+        other = deepcopy(self.row)
+        other['State']['Pid'] += 1
+        mgr._owned_container_record.side_effect = [(self.row, None), (other, None)]
+        self.assert_rejected()
+
+    def test_rejects_unconfirmed_listener(self):
+        mgr = self.before_control()
+        mgr.wait_daemon_transport.return_value = {'ok': False}
+        self.assert_rejected()
+
+    def test_rejects_generation_change_during_proof(self):
+        self.before_control()
+        self.client.proxy_status.side_effect = [self.status, dict(self.status, generation=1)]
+        self.assert_rejected()
+
+    def test_rejects_transport_only_after_control(self):
+        self.before_control()
+        self.state['completed'].append('control_ready')
+        self.executor.journal.load.return_value = deepcopy(self.state)
+        self.assert_rejected()
+
     def test_confirmed_zero_keeps_pending_intent_and_existing_block(self):
         before = deepcopy(self.state)
         self.assertEqual(self.recover(), before)

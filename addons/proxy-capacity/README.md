@@ -144,3 +144,10 @@ signal is sent. Run both test files with the following command.
 ```sh
 python3 -B -m unittest discover -s addons/proxy-capacity/resume
 ```
+
+When the guest is interrupted before the control phase, its authenticated
+transport can be ready before it has a bootstrap epoch. For that specific
+zero-generation state the adapter asks the native transport implementation
+to prove the expected live container, repeats the empty-store and listener
+observations, and matches the lease, container ID, process ID and start time
+on both sides. A later phase still requires a matching nonempty epoch.

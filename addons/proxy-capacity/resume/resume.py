@@ -69,12 +69,44 @@ def make_executor(base, error, bootstrap, iid, root):
                 client = manager.daemon_client(timeout=6)
                 status = client.proxy_status(timeout=6)
                 runtime = client.bootstrap_status(timeout=6)
-                require(status['ok'] is runtime['ok'] is True and status['stateReadable'] is True
-                        and status['instanceId'] == runtime['instanceId'] == iid
-                        and isinstance(status['runtimeEpoch'], str) and status['runtimeEpoch']
-                        and status['runtimeEpoch'] == runtime['runtimeEpoch']
-                        and status['configured'] is status['enabled'] is False
-                        and type(status['generation']) is int and status['generation'] == 0)
+                def empty_proxy(value):
+                    return (value['ok'] is True and value['stateReadable'] is True
+                            and value['instanceId'] == iid
+                            and value['configured'] is value['enabled'] is False
+                            and type(value['generation']) is int and value['generation'] == 0)
+
+                def transport_only(value):
+                    return (value.get('state') == 'transport_ready' and value['ok'] is False
+                            and type(value['generation']) is int and value['generation'] == 0
+                            and value['instanceId'] == value['runtimeEpoch'] == '')
+
+                require(empty_proxy(status))
+                if (state.get('phase') in ('container_created', 'runtime_started', 'live_resolved',
+                                          'components_deployed')
+                        and 'control_ready' not in state['completed']
+                        and status['runtimeEpoch'] == '' and transport_only(runtime)):
+                    # The bootstrap has no epoch until control starts. Prove the
+                    # authenticated listener on the same live container, then
+                    # repeat both observations without publishing anything.
+                    cid = state['newContainerId']
+                    first, _ = manager._owned_container_record(timeout=8)
+                    require(first['Id'] == cid and manager._container_matches_lease(first))
+                    proof = manager.wait_daemon_transport(
+                        timeout=25, allow_activity_launch=False, expected_container_id=cid)
+                    require(proof['ok'] is proof['transportReady'] is True)
+                    second = client.proxy_status(timeout=6)
+                    require(empty_proxy(second) and second['runtimeEpoch'] == ''
+                            and transport_only(client.bootstrap_status(timeout=6)))
+                    last, _ = manager._owned_container_record(timeout=8)
+                    require(last['Id'] == cid and manager._container_matches_lease(last)
+                            and first['State']['Running'] is last['State']['Running'] is True
+                            and first['State']['Pid'] == last['State']['Pid'] > 0
+                            and first['State']['StartedAt'] == last['State']['StartedAt']
+                            and first['State']['StartedAt'])
+                else:
+                    require(runtime['ok'] is True and runtime['instanceId'] == iid
+                            and isinstance(status['runtimeEpoch'], str) and status['runtimeEpoch']
+                            and status['runtimeEpoch'] == runtime['runtimeEpoch'])
                 quarantine(root / iid, iid, manager.context.resource_tag)
                 require(self.journal.load() == dict(state))
             except Exception:
