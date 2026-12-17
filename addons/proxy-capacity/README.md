@@ -95,3 +95,32 @@ runtime controls and preserve all historical directories. Use the successor
 observer for restored history because original inode identities can change.
 Roll the controller back with `deploy.py rollback --sha256 "$PANEL_SHA"` only
 after every host using this reader has returned to the parent family.
+
+## Interrupted first installation
+
+The optional [resume adapter](resume/resume.py) is scoped to one managed
+prebuilt resume. It is separate from the controller build. A fresh journal
+can have an absent generation because no guest existed during planning.
+After the daemon starts, generation zero can indicate an empty proxy store.
+Trying to recover a committed source in that case fails with
+`proxy_bootstrap_checkpoint_unverified`.
+
+The adapter checks the native file pins, UUID, lease, image, volume, source,
+quarantine records, authenticated daemon status and unchanged journal inside
+the native operation lock. Only an unconfigured, disabled generation zero
+with a pending enabled intent can take this path. It leaves the journal
+unchanged. The native installation still has to import the desired source,
+prove routing and pass final acceptance. Nonzero generations use the
+original authenticated recovery path.
+
+Use only from a managed first-install job with a retained journal. Check the
+verified release and adapter digest, run the ordinary prebuilt dry run with
+the same initial proxy arguments while holding the device lock, and require
+a resumed plan with all 26 artifact records. In the Fleet invocation replace
+only the final launcher path in the toolchain prefix with
+`/usr/bin/python3 -IB /path/to/resume.py INSTANCE_UUID`. Keep the original
+instance selector, initial proxy arguments and `--skip-build`. Restore the
+launcher for subsequent commands and complete the panel's usual post-install
+checks. There is no change to the installed native source or to other hosts.
+
+Run the offline checks with `python3 -IB addons/proxy-capacity/resume/test_resume.py`.
