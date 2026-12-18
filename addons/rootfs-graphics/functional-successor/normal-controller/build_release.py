@@ -5,6 +5,7 @@ newline in INSTALL. The two original public source owners run byte-for-byte.
 The third keeps its original transaction and checks the new exact output.
 """
 import argparse
+import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -139,6 +140,13 @@ def payload_entries(loader, reviewed, legacy):
     return rows
 
 
+def release_inputs():
+    """Reconstruct v4 from its original helpers, independent of later QA releases."""
+    raw = gzip.decompress((ROOT / "v4-inputs.json.gz").read_bytes())
+    need(sha(raw) == INPUTS, "frozen_helper_inputs")
+    return json.loads(raw)
+
+
 def candidate():
     transition = ROOT.parent / "transition.py"
     t = program(pinned(transition, "1bed044a09f9f050230a5cb6e58112e5e5c7f8d523f9c702f8b4e82a93806d66"),
@@ -151,7 +159,7 @@ def candidate():
     reader = sha(payload[REGISTRY][0])
     check = ROOT.parent / "reader_check.py"
     helpers = program(pinned(check, "ec365ef7a7cfbd4b02e88e70537d0059357c4e300968b222d76041a857c2b0dd"), check)
-    binding = helpers.controller_binding(payload[TARGET][0], helpers.inputs(ADDON.parents[1] / "qa"))
+    binding = helpers.controller_binding(payload[TARGET][0], release_inputs())
     need(binding == {"controllerSha256": target, "readerSha256": reader, "inputSha256": INPUTS},
          "reader_check_binding")
     code = specialize(legacy, reader, target, payload[THIRD][0], helpers.NAMES)

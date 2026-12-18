@@ -48,3 +48,11 @@ to reproduce both entries. The standalone `build_release.py` generates
 held controller assets for inspection. The controller descriptor binds
 the loaded reader to the paired host release through a whole-file evidence
 digest. The original reports stay private.
+
+The offline builder reads `v4-inputs.json.gz` so updates under `qa/` cannot
+change the historical v4 release. Its contents are the 18 UTF-8 files listed
+in `../reader_check.py` from commit `0ba6773b45c354aabd31327af826f3673a5c0206`,
+encoded by filename with `json.dumps(files, sort_keys=True, separators=(",", ":"))`.
+The SHA-256 of that uncompressed JSON must match the published `sdkInputSha256`.
+The snapshot stays out of the installation archives. The running controller
+check still reads the actual helper files on disk.

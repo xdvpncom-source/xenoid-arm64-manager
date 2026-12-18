@@ -91,7 +91,7 @@ class Tests(unittest.TestCase):
                 self.assertEqual(row, old["controllerFiles"][name])
         self.assertEqual(m["controllerFiles"][C.THIRD]["sha256"], C.THIRD_PIN)
         actual = (self.payload / C.TARGET).read_bytes()
-        binding = R.controller_binding(actual, R.inputs(prior.ROOT / "qa"))
+        binding = R.controller_binding(actual, C.release_inputs())
         self.assertEqual(binding, {"controllerSha256": source.C.AFTER[source.C.OBSERVED],
                                    "readerSha256": m["readerSha256"], "inputSha256": C.INPUTS})
         self.assertTrue((self.payload / C.REGISTRY).read_bytes().startswith((C.ADDON / C.REGISTRY).read_bytes()))
@@ -103,6 +103,14 @@ class Tests(unittest.TestCase):
         self.assertIn(C.sha(self.raw).encode(), self.held[C.ENTRY])
         for name in ("install.sh", C.ENTRY):
             subprocess.run(["bash", "-n"], input=self.held[name], check=True)
+
+    def test_rejects_modified_historical_qa_inputs(self):
+        helpers = C.release_inputs()
+        helpers[R.NAMES[0]] += "\n"
+        changed = json.dumps(helpers, sort_keys=True, separators=(",", ":")).encode()
+        with patch.object(C.gzip, "decompress", return_value=changed):
+            with self.assertRaisesRegex(ValueError, "frozen_helper_inputs"):
+                C.release_inputs()
 
     def test_pair_selection_binds_both_release_pins(self):
         pair = N.outputs(self.host, self.selected)
@@ -269,8 +277,8 @@ class Tests(unittest.TestCase):
     def test_independent_exact_running_source_read_only_and_no_adoption(self):
         f = self.f
         f.write(f.controller / "device_scripts.py", (self.payload / C.TARGET).read_bytes())
-        for name in R.NAMES:
-            f.write(f.controller / name, (prior.ROOT / "qa" / name).read_bytes())
+        for name, text in C.release_inputs().items():
+            f.write(f.controller / name, text.encode())
         f.write(f.controller / "maintenance_tail.py",
                 (self.payload / "controller-update/maintenance/maintenance_tail.py").read_bytes())
         with self.assertRaisesRegex(RuntimeError, "missing_independent_lock"):

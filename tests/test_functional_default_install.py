@@ -48,6 +48,10 @@ def selected_successor():
    raise ValueError('successor_dispatch_entry_mismatch')
  return {'install.sh':checked_host_entry(pair['install.sh']), 'install-controller.sh':pair['install-controller.sh']}
 
+DS_URL='https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/rootfs-graphics-cpu-vulkan-ds/xenoid-cpu-vulkan-ds-install.sh'
+YUV_URL='https://raw.githubusercontent.com/xdvpncom-source/xenoid-arm64-manager/main/addons/rootfs-graphics/mesa-yuv/defaults/entry.sh'
+YUV=D.parent/'mesa-yuv/defaults'
+
 def checked_host_entry(v4):
  # Rebuild the selected entry from the exact v4 bytes and the separate CPU descriptor.
  folder=D.parent/'cpu-pair'
@@ -72,11 +76,27 @@ def checked_host_entry(v4):
  entry=(ds/'entry.sh').read_bytes()
  root,expected=builder.build(v2,previous,builder.unpack(entry))
  if expected!=entry:raise ValueError('ds_entry_pin')
- return root
+ # The DS gate is frozen. Verify the current YUV wrapper independently,
+ # then reproduce the exact changes to the dispatcher and QA manifest pin.
+ if (YUV/'entry.sh').is_file():
+  yuv=load('_mesa_yuv_dispatch',YUV/'build.py').build()
+  if yuv!=(YUV/'entry.sh').read_bytes():raise ValueError('yuv_entry_pin')
+  root=root.replace(b'CPU Vulkan DS for new devices',b'prebuilt Mesa YUV for new devices')
+  root=root.replace(b'Vulkan DS: --status-ds-default',
+                    b'Mesa YUV: --status-yuv-default, --stage-yuv-default, --select-yuv-default, --recover-yuv-default, --rollback-yuv-default.\n'
+                    b'Vulkan DS: --status-ds-default')
+  root=root.replace(DS_URL.encode(),YUV_URL.encode()).replace(b'--max-filesize 524288',b'--max-filesize 1048576')
+  root=root.replace(b'cpu-vulkan-ds/entry.sh',b'mesa-yuv/defaults/entry.sh')
+  root=root.replace(b'xenoid-cpu-vulkan-ds-install.sh',b'xenoid-mesa-yuv-install.sh')
+  root=root.replace(I.sha(entry).encode(),I.sha(yuv).encode())
+ return root.replace(b'qa_manifest_sha256=63456918a9bacef14bf7ad255023271280bbd19f64343609043259af6df3f40d',
+                     b'qa_manifest_sha256='+I.sha((ROOT/'qa/manifest.sha256').read_bytes()).encode())
 
 def entry_url(successor,controller=False):
+ if successor and not controller and (YUV/'entry.sh').is_file():
+  return YUV_URL
  if successor and not controller and (D.parent/'cpu-vulkan-ds/entry.sh').is_file():
-  return 'https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/rootfs-graphics-cpu-vulkan-ds/xenoid-cpu-vulkan-ds-install.sh'
+  return DS_URL
  if successor and not controller and (D.parent/'cpu-vulkan-v2/entry.sh').is_file():
   return 'https://github.com/xdvpncom-source/xenoid-arm64-manager/releases/download/rootfs-graphics-cpu-vulkan-v2/xenoid-cpu-vulkan-v2-install.sh'
  if successor and not controller and (D.parent/'cpu-pair/cpu-pair-release.json').is_file():
