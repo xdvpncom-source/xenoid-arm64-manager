@@ -42,6 +42,38 @@ def check_event(db, row, detail):
             ("output", "QA attempt failed: app deadline reached after 300s")], "not_retry_exit")
 
 
+def consent_blocked(db, row, message, detail):
+    """Require the exact preflight failure from this pinned run, before app work."""
+    run, state, iteration, _ = row
+    if not message or state not in ("running", "failed"):
+        return False
+    if state == "running":
+        if iteration < 3 or detail:
+            return False
+        first, last = iteration - 2, iteration
+    else:
+        # A location failure can mask an earlier failed preflight.
+        if iteration < 2 or detail != LOCATION:
+            return False
+        first = last = iteration - 1
+    rows = db.execute("""SELECT iteration,level,message FROM events WHERE run_id=?
+        AND iteration BETWEEN ? AND ? ORDER BY seq DESC LIMIT 48""", (run, first, last)).fetchall()
+    for i in range(first, last + 1):
+        events = [(level, text) for n, level, text in rows if n == i]
+        if i != iteration:
+            if not events or events.pop(0) != ("error", f"Iteration {i} failed (retry requested); next attempt in 0s"):
+                return False
+        if events[:2] != [("output", "Retry requested after 15s. This attempt is not successful"),
+                          ("output", message)]:
+            return False
+    if state == "running":
+        fresh = db.execute("""SELECT (julianday('now') - julianday(time)) * 86400, message
+            FROM events WHERE run_id=? ORDER BY seq DESC LIMIT 1""", (run,)).fetchone()
+        if not fresh or fresh[0] is None or not 0 <= fresh[0] < 12 or fresh[1] != events[0][1]:
+            return False
+    return True
+
+
 def check_readers(manager, owned):
     # No signal or deletion is authorized here. Even an unknown or half-started
     # shell referencing a reader workspace must block a replacement.
@@ -123,6 +155,14 @@ def inspect_one(target, repair):
                 and config["expected_container_id"] == target["container_id"] and config["repeat_count"] == 0
                 and all(config[k] is True for k in ("verify_apk", "identity_reservations", "shared_app"))
                 and hashlib.sha256(config["source"].encode()).hexdigest() == target["source_sha"], "assignment_changed")
+        if row[1] == "failed":
+            check_event(db, row, target["detail"])
+        if consent_blocked(db, row, target.get("legacy_consent"), target["detail"]):
+            require(db.execute("SELECT id,state,iteration,config FROM runs WHERE current=1").fetchall() == [row],
+                    "run_changed")
+            return "consent_required"
+        if target.get("consent_only"):
+            return "deferred consent_changed"
         if row[1] == "running":
             worker = identity._recovery_worker(folder)
             # Let the normal stop path take operation.lock during the slow

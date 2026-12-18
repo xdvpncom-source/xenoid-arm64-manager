@@ -519,6 +519,10 @@ def is_blocking_ad(window, package):
     return False
 
 
+class VPNConsentRequired(RuntimeError):
+    """The operator must authorize the assigned app before another run."""
+
+
 class Cycle:
     def __init__(self, device, package):
         self.device, self.package = device, package
@@ -541,6 +545,7 @@ class Cycle:
         self.last_navigation_result = None
         self.last_navigation_reported_reason = None
         self.last_permission_error = None
+        self.permission_missing = False
         self.last_crash_error = None
         self.last_crash_probe_error = None
         self.last_crash_fallback = float("-inf")
@@ -1470,7 +1475,7 @@ class Cycle:
         if package == VPN_PACKAGE:
             # A system dialog alone cannot prove which app requested consent.
             if vpn:
-                raise RuntimeError("Android VPN consent required; no system input sent")
+                raise VPNConsentRequired("Android VPN consent required; no system input sent")
             return False
         if is_notification(window):
             selected = choose_unique([(100, control) for control in controls(window)
@@ -1923,6 +1928,7 @@ class Cycle:
         raise self.ad_failure("No unique Connect control was found; set CONNECT_SELECTORS or CONNECT_POSITION")
 
     def vpn_allowed(self):
+        self.permission_missing = False
         try:
             output = self.device.adb(["shell", "appops", "get", "--user", self.user,
                                       self.package, "ACTIVATE_VPN"])
@@ -1934,6 +1940,10 @@ class Cycle:
             return False
         self.last_permission_error = None
         modes = re.findall(r"^\s*ACTIVATE_VPN\s*:\s*([a-z_]+)(?=\s|;|$)", output, re.I | re.M)
+        self.permission_missing = (
+            len(modes) == 1 and modes[0].lower() in {"deny", "ignore", "default", "errored"}
+            or re.fullmatch(r"No operations\.(?:\s+Default mode: (?:deny|ignore|default|errored))?",
+                            output.strip(), re.I) is not None)
         return len(modes) == 1 and modes[0].lower() == "allow"
 
     def vpn_return_focus(self, window):
@@ -2070,7 +2080,7 @@ class Cycle:
         if deadline is not None and time.monotonic() >= deadline:
             return False
         if view and view.get("package") == VPN_PACKAGE:
-            raise RuntimeError("Android VPN consent required; no system input sent")
+            raise VPNConsentRequired("Android VPN consent required; no system input sent")
         return (self.route_view(view, focus)
                 and not self.vpn_status_labels(view) & DISCONNECTED_WORDS)
 
@@ -2137,7 +2147,7 @@ class Cycle:
                     time.sleep(min(POLL_SECONDS, max(0, deadline - time.monotonic())) if deadline is not None else POLL_SECONDS)
                     continue
                 if not read_only and window.get("package") == VPN_PACKAGE:
-                    raise RuntimeError("Android VPN consent required; no system input sent")
+                    raise VPNConsentRequired("Android VPN consent required; no system input sent")
                 last_loading = is_loading(window, self.package)
                 if last_loading and not loading_logged:
                     self.log("Waiting for app server list loading to finish")
@@ -2224,9 +2234,9 @@ class Cycle:
         # Check the verified test APK before opening or clearing it. The
         # normal post-Connect check still requires a fresh UI and grant.
         if not self.vpn_allowed():
-            if self.last_permission_error:
+            if not self.permission_missing:
                 raise RuntimeError("VPN preflight unavailable before launch")
-            raise RuntimeError("VPN preflight needs an existing Android grant before launch")
+            raise VPNConsentRequired("VPN preflight needs an existing Android grant before launch")
         self.log("Existing VPN grant verified before launch")
         self.ad_skip_pending = False
         self.post_dwell_resume = self.recent_ad_focus = None
@@ -2239,7 +2249,7 @@ class Cycle:
         self.last_ad_controls_digest = None
         self.last_ad_controls_at = float("-inf")
         failure = None
-        expired = False
+        skip_cleanup = False
         self.vpn_route_observed = False
         try:
             if COLD_START_APP:
@@ -2266,16 +2276,17 @@ class Cycle:
             self.log(f"Ad handling completed; keeping app in foreground for {AFTER_AD_WAIT_SECONDS}s")
             self.wait(AFTER_AD_WAIT_SECONDS, dialogs=True, vpn=True, ads=True)
             connected = self.finish_vpn_check(route_seen)
-        except AttemptExpired:
+        except (AttemptExpired, VPNConsentRequired):
+            # Leave consent to Android without closing or clearing the app.
             # Do not start a new RPC after the deadline. The next fresh
             # process verifies the assigned package and closes it on launch.
-            expired = True
+            skip_cleanup = True
             raise
         except Exception as error:
             failure = error
             self.log("Cycle failed: " + type(error).__name__ + ": " + str(error))
         finally:
-            if not expired:
+            if not skip_cleanup:
                 try:
                     self.cleanup()
                 except Exception as error:
@@ -2588,6 +2599,11 @@ def run_attempt(device):
         cycle.package = package
         configure_resources(device)
         cycle.run()
+    except VPNConsentRequired as error:
+        # A fresh worker cannot supply Android consent. Only exit 75 asks
+        # the supervisor to retry an unsuccessful attempt automatically.
+        device.log(f"QA blocked: {error}. Authorize the app in Android, then start a new run.")
+        raise SystemExit(78) from None
     except Exception as error:
         device.log("QA attempt failed: " + type(error).__name__ + ": " + str(error))
         if not CONTINUE_AFTER_CYCLE_ERROR:

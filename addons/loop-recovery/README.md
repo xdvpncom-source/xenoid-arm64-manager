@@ -1,6 +1,8 @@
 # Recovery for repeating Android QA runs
 
-The companion runs on the controller as its existing service account. It checks the current shared assignment once a minute, after the previous check has exited. It admits only the reviewed workflow from `examples/current-vpn-cycle.py` and the installed panel and SDK hashes in the source. It uses the panel's authenticated, pinned connection and never starts unassigned devices.
+The companion runs on the controller as its existing service account. It checks the current shared assignment once a minute, after the previous check has exited. It admits only the reviewed workflow from `examples/current-vpn-cycle.py`, its pinned predecessor and the installed panel and SDK hashes in the source. It uses the panel's authenticated, pinned connection and never starts unassigned devices.
+
+The current example ends a run with exit 78 if Android has not confirmed VPN authorization before launch. The predecessor retried every 15 seconds. For that revision the companion requests a normal panel stop only after three consecutive missing-grant failures in the same assignment, with the most recent attempt still in its retry pause. An interrupted location check directly following a missing-grant retry keeps its original error with a consent notice and is excluded from automatic requeue. Check Android authorization for the assigned app and user before explicitly starting a new run. The companion never changes permissions.
 
 * A failed location read is eligible only before app work. Two independent complete reads must match under native ownership. Both must validate the live daemon, runtime epoch, stored profile and radio file.
 * A failed UI reader cleanup is eligible only directly after the 300-second timeout. The old service and process group must be empty and both scans must find no reader in the owned PID namespace. Recovery never removes an unverified directory or signals an orphan.

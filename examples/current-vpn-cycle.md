@@ -23,6 +23,7 @@ does not establish connectivity.
 | --- | --- | --- |
 | Online | `QA cycle completed successfully` | Continue with the next iteration after any selected maintenance. |
 | App completed without a VPN | `outcome=offline vpn=unavailable cleanup=confirmed` | Skip native maintenance and start another app attempt. |
+| Android authorization required | `QA blocked` at VPN preflight and exit 78 | The run ends before launch. Check Android consent for the assigned app and user before starting a new run. |
 | Failed | A failed attempt or deadline event with retry exit 75 | Keep the failure visible and restart the attempt. |
 
 The SDK must identify the assigned package's connected default VPN route

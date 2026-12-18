@@ -368,7 +368,9 @@ request verifies the runtime and helper process again.
 The editable workflow requires an existing Android VPN grant for the assigned
 test app. It checks `ACTIVATE_VPN` for that package and Android user before
 launch and again after Connect. A missing grant prevents the launch and
-requires normal Android authorization. The workflow never accepts a system
+ends the assignment with exit 78. Use normal Android authorization before
+starting a new run. A failed transport read still uses the retry path.
+The workflow never accepts a system
 VPN dialog. A transient reader timeout or missing XML can
 trigger one logged, read-only stock inspection. It requires matched focus,
 geometry and a complete active application root. The workflow distinguishes

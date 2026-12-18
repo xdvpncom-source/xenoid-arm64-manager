@@ -160,6 +160,42 @@ class CoveredInterstitialTests(TestCase):
 
 
 class FullWorkflowTests(TestCase):
+    def test_missing_consent_ends_run_without_retry_or_app_work(self):
+        from test_vpn_cycle import Clock, FakeDevice
+        for reply in ("No operations.", "ACTIVATE_VPN: default", "ACTIVATE_VPN: deny",
+                      "ACTIVATE_VPN: ignore", "No operations.\nDefault mode: ignore"):
+            with self.subTest(reply=reply):
+                device = FakeDevice(Clock())
+                original = device.adb
+                def adb(args):
+                    return reply if args[-1] == "ACTIVATE_VPN" else original(args)
+                with patch.object(device, "adb", side_effect=adb), patch.object(m, "configure_resources"), \
+                        patch.object(m.time, "sleep") as pause, self.assertRaises(SystemExit) as exit_code:
+                    m.run_attempt(device)
+                self.assertEqual(exit_code.exception.code, 78)
+                pause.assert_not_called()
+                self.assertTrue(any(e[0] == "log" and "QA blocked" in e[2] for e in device.trace))
+                self.assertFalse(any(e[0] in {"open", "clear", "tap", "close"} for e in device.trace))
+
+    def test_unreadable_preflight_is_still_retryable(self):
+        from test_vpn_cycle import Clock, FakeDevice
+        for reply in ("", "unexpected", "ACTIVATE_VPN: allow\nACTIVATE_VPN: deny",
+                      RuntimeError("unavailable"), RuntimeError("")):
+            with self.subTest(reply=reply):
+                device = FakeDevice(Clock())
+                original = device.adb
+                def adb(args):
+                    if args[-1] != "ACTIVATE_VPN":
+                        return original(args)
+                    if isinstance(reply, Exception):
+                        raise reply
+                    return reply
+                with patch.object(device, "adb", side_effect=adb), patch.object(m, "configure_resources"), \
+                        patch.object(m.time, "sleep"), self.assertRaises(SystemExit) as exit_code:
+                    m.run_attempt(device)
+                self.assertEqual(exit_code.exception.code, 75)
+                self.assertFalse(any(e[0] in {"open", "clear", "tap", "close"} for e in device.trace))
+
     def test_no_launch_or_cleanup_when_existing_grant_is_missing(self):
         from test_vpn_cycle import Clock, FakeDevice
         device = FakeDevice(Clock())

@@ -11,7 +11,10 @@ import sys
 ROOT = Path(__file__).resolve().parent
 PANEL = Path("/opt/xenoid-fleet-panel/current")
 STATE = Path("/var/lib/xenoid-fleet-control")
-WORKFLOW = "e061ca0dd00806f88f87afa86363c2469d1f871003b98eac03eb697ffd7b3a0e"
+LEGACY_WORKFLOW = "e061ca0dd00806f88f87afa86363c2469d1f871003b98eac03eb697ffd7b3a0e"
+WORKFLOW = "77009c66d29d0c250b95a0804ec2c2063e3bad479cab8fd5050e18d26452d2aa"
+CONSENT = "QA attempt failed: RuntimeError: VPN preflight needs an existing Android grant before launch"
+NOTICE = "VPN consent required. Check Android authorization for the assigned app before starting a new run."
 SCRIPT_API = "b73cff2ab3ac6b8020a33f4e3035cba7f674bc2fd21b726c6848be321ae354db"
 ERRORS = ("identity_location_epoch_unverified", "ui_reader_cleanup_unconfirmed")
 SAME = ("script_id", "version", "assigned_apk", "assigned_apk_size", "execution_options", "shared_app",
@@ -42,7 +45,8 @@ def assignment(db, panel, row):
     revision = panel._shared(db)
     if not (revision and revision["enabled"] and revision["version"] == row["version"]
             and revision["script_id"] == row["script_id"]
-            and hashlib.sha256(panel.storage.vault.decrypt(revision["source"])).hexdigest() == WORKFLOW):
+            and hashlib.sha256(panel.storage.vault.decrypt(revision["source"])).hexdigest()
+            in (WORKFLOW, LEGACY_WORKFLOW)):
         return None
     h = db.execute("SELECT devices,host_key_fingerprint FROM hosts WHERE installed=1 AND id=?",
                    (row["host_id"],)).fetchone()
@@ -58,7 +62,14 @@ def assignment(db, panel, row):
     return revision, d
 
 
+def consent_hint(recent, iteration):
+    missed = {i for i, message in recent if message == CONSENT}
+    return iteration >= 3 and all(i in missed for i in range(iteration - 2, iteration + 1))
+
+
 def needs_check(recent, iteration, age):
+    if consent_hint(recent, iteration):
+        return True
     if age >= 300 or sum(i == iteration and IMAGE in m for i, m in recent[:12]) >= 2:
         return True
     # This is a cheap hint only. The device independently checks all three
@@ -117,11 +128,33 @@ def requeue(db, panel, prior):
          and after[0]["desired"] == "run" and after[0]["phase"] == "new", "options_changed")
 
 
+def hold_for_consent(db, panel, prior, log_event):
+    """Keep the original failure, or stop only the proven retrying assignment."""
+    db.execute("BEGIN IMMEDIATE")
+    rows = db.execute("""SELECT * FROM device_script_runs
+        WHERE host_id=? AND device_id=? AND is_current=1""", (prior["host_id"], prior["device_id"])).fetchall()
+    need(len(rows) == 1 and dict(rows[0]) == prior and eligible(prior), "assignment_changed")
+    revision = assignment(db, panel, prior)
+    need(revision and hashlib.sha256(panel.storage.vault.decrypt(revision[0]["source"])).hexdigest()
+         == LEGACY_WORKFLOW, "binding_changed")
+    if prior["state"] == "running" and prior["phase"] == "tracking":
+        panel._request_stop(db, rows[0])
+        detail = NOTICE
+    else:
+        need(prior["state"] == "failed" and prior["phase"] == "done" and prior["detail"] == ERRORS[0],
+             "failure_changed")
+        # Leave the terminal state and its original error visible. The exact
+        # error allowlist also keeps a held run out of future recovery passes.
+        detail = prior["detail"] + " | " + NOTICE
+    db.execute("UPDATE device_script_runs SET detail=? WHERE run_id=?", (detail, prior["run_id"]))
+    log_event(db, rows[0], "warning", NOTICE, prior["iteration"])
+
+
 def inspect(remote, panel, row):
     store = panel.storage
     target = {k: row[k] for k in ("device_id", "run_id", "iteration", "version", "script_id",
                                   "state", "resource_tag", "instance_id")}
-    target.update(source_sha=WORKFLOW, container_id=row["identity_container_id"],
+    target.update(container_id=row["identity_container_id"],
                   detail=row["detail"] if row["state"] == "failed" else "")
     source = "\n".join((ROOT / name).read_text() for name in ("play.py", "sleep_token.py", "host.py")) + """
 try:
@@ -138,8 +171,15 @@ except Exception as exc:
         with store.connection() as db:
             fresh = db.execute("SELECT * FROM device_script_runs WHERE run_id=?", (row["run_id"],)).fetchone()
             need(fresh and eligible(fresh) and same_assignment(row, fresh)
-                 and all(fresh[k] == row[k] for k in ("iteration", "state", "phase", "detail"))
-                 and assignment(db, panel, fresh), "stale_assignment")
+                 and all(fresh[k] == row[k] for k in ("iteration", "state", "phase", "detail")), "stale_assignment")
+            revision = assignment(db, panel, fresh)
+            need(revision, "stale_assignment")
+            target["source_sha"] = hashlib.sha256(store.vault.decrypt(revision[0]["source"])).hexdigest()
+            target["legacy_consent"] = CONSENT if target["source_sha"] == LEGACY_WORKFLOW else None
+            if row["state"] == "running":
+                recent = db.execute("""SELECT iteration,message FROM device_script_events
+                        WHERE run_id=? ORDER BY id DESC LIMIT 96""", (row["run_id"],)).fetchall()
+                target["consent_only"] = consent_hint(recent, row["iteration"])
             pinned = db.execute("SELECT host_key_fingerprint FROM hosts WHERE id=?", (row["host_id"],)).fetchone()
             need(pinned and pinned[0] == host["host_key_fingerprint"], "stale_host")
     current()
@@ -182,7 +222,14 @@ def main(preview=False, terminal_only=False):
     def check(row):
         try:
             result = inspect(remote, panel, row)
-            if result == "eligible":
+            if result == "consent_required":
+                if preview:
+                    result = "preview consent_required"
+                else:
+                    with panel.storage.connection() as db:
+                        hold_for_consent(db, panel, row, ds.event)
+                    result = "held consent_required"
+            elif result == "eligible":
                 with panel.storage.connection() as db:
                     requeue(db, panel, row)
                     if preview:
