@@ -7,6 +7,31 @@ import host
 
 
 class Checks(unittest.TestCase):
+    def test_only_recent_consecutive_foreground_evidence_triggers_sleep_probe(self):
+        events = [(7, c.UNREADABLE), (6, c.FOREGROUND + "unknown")]
+        self.assertTrue(c.needs_check(events, 7, 45))
+        for batch in (events[:1], events[1:], [(7, c.UNREADABLE + "x"), events[1]],
+                      [(7, c.UNREADABLE), (5, c.FOREGROUND + "unknown")]):
+            self.assertFalse(c.needs_check(batch, 7, 45))
+        self.assertFalse(c.needs_check(events, 8, 45))
+        self.assertFalse(c.needs_check([(2, c.UNREADABLE), (1, c.FOREGROUND + "unknown")], 2, 45))
+
+    def test_image_and_staleness_triggers_keep_their_original_limits(self):
+        self.assertTrue(c.needs_check([], 3, 300))
+        self.assertTrue(c.needs_check([(3, c.IMAGE)] * 2, 3, 100))
+        self.assertFalse(c.needs_check([(2, c.IMAGE)] * 2, 3, 100))
+        self.assertFalse(c.needs_check([(3, "ok")] * 12 + [(3, c.IMAGE)] * 2, 3, 100))
+
+    def test_dispatch_does_not_run_both_recovery_operations(self):
+        for pending in ([], [("open",)]):
+            with patch.object(host, "_pending", return_value=pending, create=True), \
+                    patch.object(host, "recover", create=True) as play, \
+                    patch.object(host, "recover_sleep", create=True) as sleep:
+                args = (1, self.db, 3, 4, self.row, 6, 7)
+                host.guarded_recover(*args)
+                (play if pending else sleep).assert_called_once_with(*args)
+                (sleep if pending else play).assert_not_called()
+
     def setUp(self):
         self.db = sqlite3.connect(":memory:")
         self.addCleanup(self.db.close)

@@ -13,12 +13,15 @@ b73cff2ab3ac6b8020a33f4e3035cba7f674bc2fd21b726c6848be321ae354db  device_scripts
 e88c59ad3555aaadb28c061e2eb8d486c3ba3a4d5a108a3a4842eb5dba07354e  qa_ui_reader.py
 SUMS
 )
-if systemctl is-active --quiet xenoid-qa-recovery.service; then
+case "$(systemctl show -p ActiveState --value xenoid-qa-recovery.service)" in
+    inactive|failed) ;;
+    *)
     echo 'Wait for the current recovery check to finish.' >&2
     exit 1
-fi
+    ;;
+esac
 install -d -o root -g root -m 0755 "$target"
-for file in play.py host.py controller.py; do
+for file in play.py sleep_token.py host.py controller.py; do
     install -o root -g root -m 0644 "$file" "$target/$file.new"
     mv -fT "$target/$file.new" "$target/$file"
 done

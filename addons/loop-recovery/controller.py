@@ -18,6 +18,8 @@ SAME = ("script_id", "version", "assigned_apk", "assigned_apk_size", "execution_
         "instance_id", "resource_tag", "startup_container_id", "interval", "timeout", "initial_delay",
         "repeat_count", "host_id", "device_id")
 IMAGE = "regeneration_preparation_image_change_required"
+UNREADABLE = "Waiting for readable Android UI: Android UI inspection failed: stock_dump_no_xml"
+FOREGROUND = "QA attempt failed: RuntimeError: App did not return to an unobstructed foreground window | foreground="
 
 
 def need(condition, reason):
@@ -56,6 +58,15 @@ def assignment(db, panel, row):
     return revision, d
 
 
+def needs_check(recent, iteration, age):
+    if age >= 300 or sum(i == iteration and IMAGE in m for i, m in recent[:12]) >= 2:
+        return True
+    # This is a cheap hint only. The device independently checks all three
+    # attempts, Android policy, the foreground and the native operation locks.
+    return (iteration >= 3 and any(i == iteration and m == UNREADABLE for i, m in recent)
+            and any(i == iteration - 1 and m.startswith(FOREGROUND) for i, m in recent))
+
+
 def candidates(db, panel, *, terminal_only=False):
     for row in db.execute("""SELECT * FROM device_script_runs WHERE is_current=1 AND desired='run'
             AND repeat_count=0 AND shared_app=1 AND state IN ('running','failed') ORDER BY updated_at"""):
@@ -76,9 +87,9 @@ def candidates(db, panel, *, terminal_only=False):
                 continue
             else:
                 recent = db.execute("""SELECT iteration,message FROM device_script_events
-                           WHERE run_id=? ORDER BY id DESC LIMIT 12""", (row["run_id"],)).fetchall()
+                           WHERE run_id=? ORDER BY id DESC LIMIT 96""", (row["run_id"],)).fetchall()
                 age = datetime.now(timezone.utc) - datetime.fromisoformat(row["updated_at"])
-                if age.total_seconds() < 300 and sum(i == row["iteration"] and IMAGE in m for i, m in recent) < 2:
+                if not needs_check(recent, row["iteration"], age.total_seconds()):
                     continue
             if assignment(db, panel, row):
                 yield dict(row)
@@ -112,9 +123,9 @@ def inspect(remote, panel, row):
                                   "state", "resource_tag", "instance_id")}
     target.update(source_sha=WORKFLOW, container_id=row["identity_container_id"],
                   detail=row["detail"] if row["state"] == "failed" else "")
-    source = (ROOT / "play.py").read_text() + "\n" + (ROOT / "host.py").read_text() + """
+    source = "\n".join((ROOT / name).read_text() for name in ("play.py", "sleep_token.py", "host.py")) + """
 try:
-    print(inspect_one(TARGET, recover))
+    print(inspect_one(TARGET, guarded_recover))
 except (Blocked, _Rejected) as exc:
     print('blocked', str(exc))
 except Exception as exc:
@@ -136,7 +147,7 @@ except Exception as exc:
     try:
         current()
         job = "TARGET=" + repr(target) + "\n" + source
-        result = ssh.root(["python3", "-B", "-"], stdin=job.encode(), timeout=470, capture=512)
+        result = ssh.root(["python3", "-B", "-"], stdin=job.encode(), timeout=680, capture=512)
         need(result.code == 0, "host_check_failed")
         answer = result.stdout.decode().strip()
         need(re.fullmatch(r"[a-zA-Z_]{1,32}( [a-zA-Z_]{1,64})?", answer), "bad_reply")

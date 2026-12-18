@@ -91,6 +91,11 @@ def prove_idle(h, identity, db, folder, d, row, config, detail):
     return "eligible"
 
 
+def guarded_recover(h, db, folder, d, row, config, admission):
+    handler = recover if _pending(db) else recover_sleep
+    return handler(h, db, folder, d, row, config, admission)
+
+
 def inspect_one(target, repair):
     for name, expected in PINS.items():
         path = SCRIPTS / name
