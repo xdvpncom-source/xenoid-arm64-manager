@@ -11,6 +11,10 @@ It extends automatic sizing to 124 devices on the verified forward family.
 The panel applies it after prebuilt verification on new hosts. Populated
 hosts require an explicit, per-host upgrade.
 
+The [APK recovery add-on](addons/apk-recovery/README.md) handles missing
+prior builds and checks the installed file after an installer timeout.
+Install it once on the supported central controller.
+
 The [QA recovery companion](addons/loop-recovery/README.md) runs on an
 existing controller. It rechecks interrupted location reads and reader
 shutdowns before queuing the same assignment. A verified Play Store ANR
