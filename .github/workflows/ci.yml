@@ -20,6 +20,10 @@ jobs:
       - run: cd addons/host-log-retention && sha256sum --check SHA256SUMS
       - run: python -m unittest discover -s addons/proxy-bootstrap-route -v
       - run: cd addons/proxy-bootstrap-route && sha256sum --check SHA256SUMS
+      - run: python -m unittest discover -s addons/proxy-capacity/concurrency -v
+      - run: python -m unittest discover -s addons/proxy-capacity/status -v
+      - run: python -IB addons/proxy-capacity/native/test_update.py
+      - run: python -OIB addons/proxy-capacity/native/test_update.py
       - run: bash -n install.sh install-qa-addon.sh install-toolchain.sh deploy/xenoid-qa-zram native/xenoid-hwcomposer/build.sh addons/host-log-retention/install.sh addons/proxy-bootstrap-route/install.sh
       - run: sha256sum --check qa/manifest.sha256
       - run: python tests/verify_release.py
