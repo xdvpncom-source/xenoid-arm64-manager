@@ -11,6 +11,16 @@ It extends automatic sizing to 124 devices on the verified forward family.
 The panel applies it after prebuilt verification on new hosts. Populated
 hosts require an explicit, per-host upgrade.
 
+The [public bootstrap-list routing add-on](addons/proxy-bootstrap-route/README.md)
+adds an exact `raw.githubusercontent.com` exception through native routing and
+reconciles explicitly selected devices. Its output includes the native upstream
+verification state.
+
+The [host log retention add-on](addons/host-log-retention/README.md) restores
+scheduled rotation on hosts where the AC-power condition skips it, limits journal
+storage and retains compressed system logs. Applying its retention policy removes
+older journal records.
+
 The [APK recovery add-on](addons/apk-recovery/README.md) handles missing
 prior builds and checks the installed file after an installer timeout.
 Install it once on the supported central controller.
