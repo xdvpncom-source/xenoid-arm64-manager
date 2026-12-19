@@ -106,3 +106,42 @@ class Checks(unittest.TestCase):
                        (*fail[:6], *fail[7:]))
         with patch.object(c, "assignment", return_value=True):
             self.assertEqual(list(c.candidates(db, Mock(), terminal_only=True)), [])
+
+    def test_post_timeout_candidates_share_retry_limit_with_existing_failures(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.row_factory = sqlite3.Row
+        db.execute("""CREATE TABLE device_script_runs(is_current,desired,repeat_count,shared_app,state,phase,
+            updated_at,assigned_apk,startup_container_id,identity_container_id,host_id,device_id,detail)""")
+        for i, err in enumerate((host.READBACK, host.REQUEST_CLEANUP), start=1):
+            db.execute("""INSERT INTO device_script_runs VALUES
+                (1,'run',0,1,'failed','done',datetime('now'),'bound',?,?,1,?,?)""",
+                       ("a"*64, "a"*64, i, err))
+
+        def admitted():
+            with patch.object(c, "assignment", return_value=True):
+                return [r["device_id"] for r in c.candidates(db, Mock(), terminal_only=True)]
+
+        self.assertCountEqual(admitted(), [1, 2])
+        for err, expected in ((host.LOCATION, [1, 2]), (host.READER, [2])):
+            db.execute("""INSERT INTO device_script_runs VALUES
+                (0,'run',0,1,'failed','done',datetime('now'),'bound',?,?,1,1,?)""",
+                       ("a"*64, "a"*64, err))
+            self.assertCountEqual(admitted(), expected)
+        db.execute("UPDATE device_script_runs SET updated_at=datetime('now','-61 minutes') WHERE is_current=0")
+        self.assertCountEqual(admitted(), [1, 2])
+        db.execute("UPDATE device_script_runs SET desired='stop' WHERE device_id=1")
+        self.assertEqual(admitted(), [2])
+
+    def test_license_failure_is_never_an_automatic_recovery_candidate(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.row_factory = sqlite3.Row
+        db.execute("""CREATE TABLE device_script_runs(is_current,desired,repeat_count,shared_app,state,phase,
+            updated_at,assigned_apk,startup_container_id,identity_container_id,host_id,device_id,detail)""")
+        db.execute("""INSERT INTO device_script_runs VALUES
+            (1,'run',0,1,'failed','done',datetime('now'),'bound',?,?,1,1,?)""",
+                   ("a"*64, "a"*64, "Iteration 1 exited with status 78 (see script output)"))
+        with patch.object(c, "assignment", return_value=True) as inspect_assignment:
+            self.assertEqual(list(c.candidates(db, Mock(), terminal_only=True)), [])
+        inspect_assignment.assert_not_called()

@@ -6,13 +6,7 @@ base=/opt/xenoid-fleet-panel
 target=$base/loop-recovery
 [[ $EUID == 0 && ! -L "$target" && -x "$base/current/venv/bin/python" ]]
 sha256sum --check --status SHA256SUMS
-(
-    cd "$base/current"
-    sha256sum --check --status <<'SUMS'
-b73cff2ab3ac6b8020a33f4e3035cba7f674bc2fd21b726c6848be321ae354db  device_scripts.py
-e88c59ad3555aaadb28c061e2eb8d486c3ba3a4d5a108a3a4842eb5dba07354e  qa_ui_reader.py
-SUMS
-)
+"$base/current/venv/bin/python" -IB compatibility.py "$base/current"
 case "$(systemctl show -p ActiveState --value xenoid-qa-recovery.service)" in
     inactive|failed) ;;
     *)
@@ -21,7 +15,7 @@ case "$(systemctl show -p ActiveState --value xenoid-qa-recovery.service)" in
     ;;
 esac
 install -d -o root -g root -m 0755 "$target"
-for file in play.py sleep_token.py host.py controller.py; do
+for file in play.py sleep_token.py host.py compatibility.py controller.py; do
     install -o root -g root -m 0644 "$file" "$target/$file.new"
     mv -fT "$target/$file.new" "$target/$file"
 done

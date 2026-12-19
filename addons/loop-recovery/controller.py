@@ -8,6 +8,8 @@ from pathlib import Path
 import re
 import sys
 
+import compatibility
+
 ROOT = Path(__file__).resolve().parent
 PANEL = Path("/opt/xenoid-fleet-panel/current")
 STATE = Path("/var/lib/xenoid-fleet-control")
@@ -15,8 +17,9 @@ LEGACY_WORKFLOW = "e061ca0dd00806f88f87afa86363c2469d1f871003b98eac03eb697ffd7b3
 WORKFLOW = "77009c66d29d0c250b95a0804ec2c2063e3bad479cab8fd5050e18d26452d2aa"
 CONSENT = "QA attempt failed: RuntimeError: VPN preflight needs an existing Android grant before launch"
 NOTICE = "VPN consent required. Check Android authorization for the assigned app before starting a new run."
-SCRIPT_API = "b73cff2ab3ac6b8020a33f4e3035cba7f674bc2fd21b726c6848be321ae354db"
-ERRORS = ("identity_location_epoch_unverified", "ui_reader_cleanup_unconfirmed")
+SCRIPT_API = compatibility.BASE_API
+ERRORS = ("identity_location_epoch_unverified", "ui_reader_cleanup_unconfirmed",
+          "identity_readback_failed", "Device request cleanup did not finish before shutdown")
 SAME = ("script_id", "version", "assigned_apk", "assigned_apk_size", "execution_options", "shared_app",
         "instance_id", "resource_tag", "startup_container_id", "interval", "timeout", "initial_delay",
         "repeat_count", "host_id", "device_id")
@@ -46,7 +49,7 @@ def assignment(db, panel, row):
     if not (revision and revision["enabled"] and revision["version"] == row["version"]
             and revision["script_id"] == row["script_id"]
             and hashlib.sha256(panel.storage.vault.decrypt(revision["source"])).hexdigest()
-            in (WORKFLOW, LEGACY_WORKFLOW)):
+            in compatibility.WORKFLOWS):
         return None
     h = db.execute("SELECT devices,host_key_fingerprint FROM hosts WHERE installed=1 AND id=?",
                    (row["host_id"],)).fetchone()
@@ -78,6 +81,16 @@ def needs_check(recent, iteration, age):
             and any(i == iteration - 1 and m.startswith(FOREGROUND) for i, m in recent))
 
 
+def within_retry_limit(db, row):
+    """Share one rolling limit across all admitted terminal failures."""
+    placeholders = ",".join("?" for _ in ERRORS)
+    count = db.execute(f"""SELECT count(*) FROM device_script_runs
+        WHERE host_id=? AND device_id=? AND state='failed' AND detail IN ({placeholders})
+        AND julianday(updated_at)>julianday('now','-1 hour')""",
+                       (row["host_id"], row["device_id"], *ERRORS)).fetchone()[0]
+    return count <= 2
+
+
 def candidates(db, panel, *, terminal_only=False):
     for row in db.execute("""SELECT * FROM device_script_runs WHERE is_current=1 AND desired='run'
             AND repeat_count=0 AND shared_app=1 AND state IN ('running','failed') ORDER BY updated_at"""):
@@ -87,12 +100,7 @@ def candidates(db, panel, *, terminal_only=False):
             if row["state"] == "failed":
                 if row["phase"] != "done" or row["detail"] not in ERRORS:
                     continue
-                # At most two new assignments per device in a rolling hour.
-                count = db.execute("""SELECT count(*) FROM device_script_runs
-                    WHERE host_id=? AND device_id=? AND state='failed' AND detail IN (?,?)
-                    AND julianday(updated_at)>julianday('now','-1 hour')""",
-                                   (row["host_id"], row["device_id"], *ERRORS)).fetchone()[0]
-                if count > 2:
+                if not within_retry_limit(db, row):
                     continue
             elif terminal_only or row["phase"] != "tracking":
                 continue
@@ -119,6 +127,7 @@ def requeue(db, panel, prior):
          "assignment_changed")
     need(not db.execute("SELECT 1 FROM device_script_runs WHERE host_id=? AND device_id=? AND phase<>'done'",
                         pair).fetchone(), "other_run")
+    need(within_retry_limit(db, prior), "retry_limit")
     current = assignment(db, panel, prior)
     need(current, "binding_changed")
     revision, device = current
@@ -198,7 +207,7 @@ except Exception as exc:
 
 def main(preview=False, terminal_only=False):
     need(os.geteuid() == STATE.stat().st_uid != 0, "run_as_panel_user")
-    need(hashlib.sha256((PANEL / "device_scripts.py").read_bytes()).hexdigest() == SCRIPT_API, "panel_changed")
+    compatibility.validate_panel(PANEL)
     sys.path.insert(0, str(PANEL))
     import device_scripts as ds
     import storage

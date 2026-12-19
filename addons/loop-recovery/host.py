@@ -14,10 +14,15 @@ import time
 SCRIPTS = Path("/opt/xenoid-fleet/panel-scripts")
 LOCATION = "identity_location_epoch_unverified"
 READER = "ui_reader_cleanup_unconfirmed"
+READBACK = "identity_readback_failed"
+REQUEST_CLEANUP = "Device request cleanup did not finish before shutdown"
+APP_DEADLINE = ("output", "QA attempt failed: app deadline reached after 300s")
+READER_WAIT = ("warning", "Waiting for native ownership before UI reader cleanup")
 PINS = {
-    "script_host.py": "73a1446e4eebd591de9d5103ffc62428a0715248322367e104cb69a97690a356",
-    "qa_ui_reader.py": "e88c59ad3555aaadb28c061e2eb8d486c3ba3a4d5a108a3a4842eb5dba07354e",
-    "identity_reservations.py": "23df019e4699d8687401858bf38f4629794637bcc84fb46697f1f6c8d71e7bf3",
+    "script_host.py": ("73a1446e4eebd591de9d5103ffc62428a0715248322367e104cb69a97690a356",
+                       "e6e3980c8d91179b0c10fcb3caf6f9629d531e1d7100b81c7eced5f6b7ddad6f"),
+    "qa_ui_reader.py": ("e88c59ad3555aaadb28c061e2eb8d486c3ba3a4d5a108a3a4842eb5dba07354e",),
+    "identity_reservations.py": ("23df019e4699d8687401858bf38f4629794637bcc84fb46697f1f6c8d71e7bf3",),
 }
 
 
@@ -35,11 +40,20 @@ def check_event(db, row, detail):
     events = db.execute("SELECT level,message FROM events WHERE run_id=? AND iteration=? ORDER BY seq DESC LIMIT 3",
                         (run, iteration)).fetchall()
     require(state == "failed" and events and events[0] == ("error", detail), "different_failure")
-    if detail == LOCATION:
+    if detail in (LOCATION, READBACK):
         require(events[1:] == [("info", f"Iteration {iteration} started")], "app_work_possible")
+        if detail == READBACK:
+            # Only the pre-app failure immediately following a timed-out attempt.
+            # The worker may log ownership waits while draining the UI reader.
+            require(iteration >= 2, "not_retry_exit")
+            prior = db.execute("""SELECT level,message FROM events WHERE run_id=? AND iteration=?
+                               ORDER BY seq DESC LIMIT 16""", (run, iteration - 1)).fetchall()
+            retry = ("error", f"Iteration {iteration - 1} failed (retry requested); next attempt in 0s")
+            require(prior and prior[0] == retry, "not_retry_exit")
+            first = next((event for event in prior[1:] if event != READER_WAIT), None)
+            require(first == APP_DEADLINE, "not_retry_exit")
     else:
-        require(detail == READER and events[1:2] == [
-            ("output", "QA attempt failed: app deadline reached after 300s")], "not_retry_exit")
+        require(detail in (READER, REQUEST_CLEANUP) and events[1:2] == [APP_DEADLINE], "not_retry_exit")
 
 
 def consent_blocked(db, row, message, detail):
@@ -110,7 +124,7 @@ def prove_idle(h, identity, db, folder, d, row, config, detail):
                 active, req = identity.active_request(root, row[0])
                 ack = identity._recovery_ack((root / active["path"]).with_suffix(".ack.json"), req)
                 require(ack and ack["decision"] == "finalized", "reservation_pending")
-            if detail == READER:
+            if detail in (READER, REQUEST_CLEANUP, READBACK):
                 check_readers(manager, owned)
             # Authenticated live read with exact stored digest, epoch, radio
             # payload and process proofs. Do not copy or synthesize an observation.
@@ -132,7 +146,7 @@ def inspect_one(target, repair):
     for name, expected in PINS.items():
         path = SCRIPTS / name
         require(not path.is_symlink() and path.stat().st_uid == 0 and not path.stat().st_mode & 0o022
-                and hashlib.sha256(path.read_bytes()).hexdigest() == expected, "helper_changed")
+                and hashlib.sha256(path.read_bytes()).hexdigest() in expected, "helper_changed")
     sys.path.insert(0, str(SCRIPTS))
     import script_host as h
     import identity_reservations as identity
