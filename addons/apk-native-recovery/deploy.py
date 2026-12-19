@@ -27,6 +27,8 @@ HEALTH_URL = 'http://127.0.0.1:8789/'
 ROUTING_SOURCE = STAGE / 'routing.py'
 PREVIOUS_MANIFEST_SHA = '1be3e41479e63087ed3ca90bc6b5731633a09586ad042777929bb8f326e5d0a4'
 PREVIOUS_JOBS_SHA = '0ba346e6682b1a92764a16c64f50bd7bf35fdd872472b639c97581f6ccdcf596'
+PREVIOUS_V2_MANIFEST_SHA = '4459aea1964c452dafb1a476cef4a563c92720f6b3eb41cc518ae095481468df'
+PREVIOUS_V2_JOBS_SHA = '44383bf6e83da0d6bf02b09afacb49e13ffcc2895fd1affa751e63ca919cf102'
 
 
 def need(condition, reason):
@@ -161,18 +163,18 @@ def check_cache(panel, paths):
              and not any(cache.glob(stem + '.*.pyc')), 'unexpected_cached_code')
 
 
-def previous_manifest(panel, history, pins):
-    """Recognize the one reviewed v1 deployment without changing its manifest."""
-    path = history / 'manifest.json'
+def reviewed_manifest(panel, history, pins, filename, manifest_sha, jobs_sha, version):
+    """Verify a deployment selected by a finite, reviewed source fingerprint."""
+    path = history / filename
     if not os.path.lexists(path):
         return None
-    raw = read(path, PREVIOUS_MANIFEST_SHA, 0o600)
+    raw = read(path, manifest_sha, 0o600)
     prior = json.loads(raw)
-    need(type(prior) is dict and prior.get('version') == 1 and prior.get('baseline') == pins,
+    need(type(prior) is dict and prior.get('version') == version and prior.get('baseline') == pins,
          'unsupported_previous_manifest')
     targets = prior.get('target')
     need(type(targets) is dict and len(targets) == 3
-         and targets.get('jobs.py') == PREVIOUS_JOBS_SHA, 'unsupported_previous_targets')
+         and targets.get('jobs.py') == jobs_sha, 'unsupported_previous_targets')
     prefixes = set()
     for name, digest in targets.items():
         if name == 'jobs.py':
@@ -188,6 +190,22 @@ def previous_manifest(panel, history, pins):
     for dependency, digest in dependency_paths(panel, prior['dependencies']).items():
         read(dependency, digest, 0o644)
     return prior
+
+
+def previous_manifest(panel, history, pins):
+    """Recognize the reviewed v1 deployment and preserve its original manifest."""
+    return reviewed_manifest(panel, history, pins, 'manifest.json',
+                             PREVIOUS_MANIFEST_SHA, PREVIOUS_JOBS_SHA, 1)
+
+
+def previous_manifests(panel, history, pins):
+    candidates = (
+        previous_manifest(panel, history, pins),
+        reviewed_manifest(panel, history, pins,
+                          'manifest-' + PREVIOUS_V2_MANIFEST_SHA + '.json',
+                          PREVIOUS_V2_MANIFEST_SHA, PREVIOUS_V2_JOBS_SHA, 2),
+    )
+    return tuple(candidate for candidate in candidates if candidate is not None)
 
 
 def switch(panel, action):
@@ -234,9 +252,9 @@ def switch(panel, action):
     manifest_path = history / ('manifest-' + sha(manifest) + '.json')
     if os.path.lexists(manifest_path):
         need(read(manifest_path, mode=0o600) == manifest, 'history_changed')
-    prior = previous_manifest(panel, history, pins)
+    priors = previous_manifests(panel, history, pins)
     current = original == {name: updated[name] for name in pins}
-    known_previous = prior is not None and sha(original['jobs.py']) == PREVIOUS_JOBS_SHA
+    known_previous = any(sha(original['jobs.py']) == prior['target']['jobs.py'] for prior in priors)
     installed = any(original[name] != bases[name] for name in pins)
     if installed:
         need(has_history and (known_previous or current and os.path.lexists(manifest_path)),
@@ -263,12 +281,11 @@ def switch(panel, action):
             read(history / (digest + '.before'), digest, 0o600)
         if action == 'apply' or current:
             need(read(manifest_path, mode=0o600) == manifest, 'history_changed')
-        if prior is not None:
-            need(previous_manifest(panel, history, pins) == prior, 'history_changed')
+        need(previous_manifests(panel, history, pins) == priors, 'history_changed')
 
     verify_dependencies()
     checked_names = [*updated, *(path.name for path in dependencies)]
-    if prior is not None:
+    for prior in priors:
         checked_names.extend(prior['target'])
     check_cache(panel, checked_names)
     health(panel)
@@ -335,7 +352,7 @@ def switch(panel, action):
     actual = target_existing if changed else original
     return dict(ok=True, current=actual == {name: updated[name] for name in pins},
                 changed=changed, healthy=True, busy=occupied,
-                previous=sha(actual['jobs.py']) == PREVIOUS_JOBS_SHA and prior is not None,
+                previous=any(sha(actual['jobs.py']) == prior['target']['jobs.py'] for prior in priors),
                 files={name: sha(raw) for name, raw in actual.items()}, manifest=sha(manifest))
 
 

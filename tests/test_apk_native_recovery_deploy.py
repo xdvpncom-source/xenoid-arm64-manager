@@ -278,6 +278,88 @@ class ControllerDeploy(unittest.TestCase):
         self.assertEqual((self.history / 'manifest.json').read_bytes(), prior)
         self.control.assert_not_called()
 
+    def install_known_v2_fixture(self, keep_v1=True):
+        _, v1, _ = self.install_legacy_fixture()
+        previous_jobs = b'reviewed_v2_jobs=1\n'
+        modules = {}
+        for prefix, raw in (('native_recovery', b'reviewed_v2_native=1\n'),
+                            ('install_mode', b'reviewed_v2_route=1\n')):
+            name = 'panel_apk_' + prefix + '_' + deploy.sha(raw) + '.py'
+            modules[name] = raw
+            (self.panel / name).write_bytes(raw)
+        prior = json.dumps({'version': 2, 'baseline': self.pins,
+                            'dependencies': self.dependency_pins,
+                            'target': {'jobs.py': deploy.sha(previous_jobs), **{
+                                name: deploy.sha(raw) for name, raw in modules.items()}}},
+                           sort_keys=True, separators=(',', ':')).encode() + b'\n'
+        manifest_path = self.history / ('manifest-' + deploy.sha(prior) + '.json')
+        manifest_path.write_bytes(prior)
+        manifest_path.chmod(0o600)
+        (self.panel / 'jobs.py').write_bytes(previous_jobs)
+        constants = patch.multiple(deploy, PREVIOUS_V2_MANIFEST_SHA=deploy.sha(prior),
+                                   PREVIOUS_V2_JOBS_SHA=deploy.sha(previous_jobs))
+        constants.start()
+        self.addCleanup(constants.stop)
+        if not keep_v1:
+            (self.history / 'manifest.json').unlink()
+        return previous_jobs, manifest_path, prior, v1, modules
+
+    def test_known_v2_upgrade_preserves_both_prior_manifests(self):
+        previous_jobs, prior_path, prior, v1, _ = self.install_known_v2_fixture()
+        self.assertTrue(deploy.deploy('check')['previous'])
+        applied = deploy.deploy('apply')
+        self.assertTrue(applied['changed'] and applied['current'])
+        self.assertFalse(applied['previous'])
+        self.assertEqual((self.panel / 'jobs.py').read_bytes(), self.new['jobs.py'])
+        self.assertEqual(prior_path.read_bytes(), prior)
+        self.assertEqual((self.history / 'manifest.json').read_bytes(), v1)
+        self.assertEqual(len(list(self.history.glob('manifest-*.json'))), 2)
+        self.assertFalse(deploy.deploy('apply')['changed'])
+        self.assertTrue(deploy.deploy('rollback')['changed'])
+        self.assert_original()
+        self.assertNotEqual((self.panel / 'jobs.py').read_bytes(), previous_jobs)
+        self.assertEqual(prior_path.read_bytes(), prior)
+
+    def test_known_v2_upgrade_also_accepts_absent_v1_history(self):
+        _, prior_path, prior, _, _ = self.install_known_v2_fixture(keep_v1=False)
+        self.assertTrue(deploy.deploy('check')['previous'])
+        self.assertTrue(deploy.deploy('apply')['current'])
+        self.assertEqual(prior_path.read_bytes(), prior)
+        self.assertFalse((self.history / 'manifest.json').exists())
+
+    def test_failed_upgrade_restores_observed_known_v2_jobs(self):
+        previous_jobs, prior_path, prior, v1, _ = self.install_known_v2_fixture()
+        self.health.side_effect = [None, RuntimeError('failed_upgrade_health'), None]
+        with self.assertRaisesRegex(RuntimeError, 'failed_upgrade_health'):
+            deploy.deploy('apply')
+        self.assertEqual((self.panel / 'jobs.py').read_bytes(), previous_jobs)
+        self.assertEqual(prior_path.read_bytes(), prior)
+        self.assertEqual((self.history / 'manifest.json').read_bytes(), v1)
+        self.assertEqual(self.control.call_args_list, [call('stop'), call('start')] * 2)
+        self.health.side_effect = None
+        self.assertTrue(deploy.deploy('check')['previous'])
+
+    def test_tampered_known_v2_manifest_or_module_blocks_upgrade(self):
+        previous_jobs, prior_path, prior, _, modules = self.install_known_v2_fixture()
+        for path in [prior_path, *(self.panel / name for name in modules)]:
+            original = path.read_bytes()
+            with self.subTest(path=path):
+                path.write_bytes(original + b'# tampered\n')
+                with self.assertRaises(RuntimeError):
+                    deploy.deploy('apply')
+                self.assertEqual((self.panel / 'jobs.py').read_bytes(), previous_jobs)
+                path.write_bytes(original)
+        self.assertEqual(prior_path.read_bytes(), prior)
+        self.control.assert_not_called()
+
+    def test_arbitrary_unpinned_v2_manifest_is_not_an_upgrade_candidate(self):
+        _, prior_path, prior, _, _ = self.install_known_v2_fixture(keep_v1=False)
+        with patch.object(deploy, 'PREVIOUS_V2_MANIFEST_SHA', 'f' * 64):
+            with self.assertRaisesRegex(RuntimeError, 'missing_history'):
+                deploy.deploy('apply')
+        self.assertEqual(prior_path.read_bytes(), prior)
+        self.control.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()

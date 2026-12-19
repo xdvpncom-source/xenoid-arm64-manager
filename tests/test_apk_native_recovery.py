@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shlex
 from types import SimpleNamespace
 import sys
 import unittest
@@ -60,6 +61,35 @@ def request(pid=None):
             'sha256': SHA, 'runtime_pid': pid}
 
 
+class StreamingSSH:
+    """Model remote.exec output retention while still sending log chunks."""
+    def __init__(self, payload, code=1):
+        self.payload = payload
+        self.code = code
+        self.root = Mock(side_effect=self._root)
+
+    def _root(self, _command, *, timeout, capture=None, log=None):
+        if log is not None:
+            log(self.payload)
+        retained = b'' if capture is None else self.payload[:capture]
+        return SimpleNamespace(code=self.code, stdout=retained)
+
+
+def streaming_fleet(ssh, arguments, log, timeout=180, launcher='xenoid-fleet', description=None):
+    """The production Jobs._fleet sequence, including its capture=None contract."""
+    log.check()
+    log.write('$ ' + (description or shlex.join([launcher, *arguments])) + '\n', force=True)
+    stream = log.ring()
+    try:
+        result = ssh.root([launcher, *arguments], timeout=timeout, capture=None, log=stream)
+    finally:
+        stream(b'')
+    log.check()
+    if result.code:
+        raise RemoteError(f'xenoid-fleet exited with status {result.code}')
+    return result
+
+
 class NativeController(unittest.TestCase):
     def setUp(self):
         self.jobs, self.ssh, self.log = Mock(), Mock(), Mock()
@@ -108,15 +138,16 @@ class NativeController(unittest.TestCase):
         payload = {'ok': False, 'error': 'rootd_command_timeout', 'errorCode': 'rootd_command_timeout'}
         if operation == 'install':
             payload['source'] = self.target
-        self.ssh.root.return_value = SimpleNamespace(code=1, stdout=json.dumps(payload).encode())
+        streaming = StreamingSSH(json.dumps(payload).encode())
+        self.ssh.root.side_effect = streaming.root
         def native(connection, argv, *args, **kwargs):
             if argv[-2] != operation or complete:
                 self.native(connection, argv, *args, **kwargs)
             else:
                 self.events.append((argv[-2], argv[-1]))
             if argv[-2] == operation:
-                connection.root(['native installer'], timeout=180)
-                raise RemoteError('native timeout')
+                streaming_fleet(connection, argv, self.log, timeout=180,
+                                launcher='/usr/local/bin/xenoid-fleet')
         self.jobs._fleet.side_effect = native
 
     def assert_native_calls(self, operations=('uninstall', 'install')):
@@ -247,7 +278,7 @@ class NativeController(unittest.TestCase):
                 self.probe.reset_mock()
                 self.jobs._fleet.reset_mock()
                 self.timeout(operation)
-                with self.assertRaisesRegex(RemoteError, 'native timeout'):
+                with self.assertRaisesRegex(RemoteError, 'xenoid-fleet exited'):
                     self.call()
                 self.assert_native_calls(('uninstall',) if operation == 'uninstall' else ('uninstall', 'install'))
                 self.assertEqual(self.probe.call_count, reads)
@@ -331,6 +362,44 @@ class NativeController(unittest.TestCase):
 
 
 class NativeDeadlines(unittest.TestCase):
+    def test_real_streaming_job_preserves_log_and_captures_timeout_json(self):
+        for operation, source in (('install', '/tmp/upload.apk'), ('uninstall', None)):
+            payload = {'ok': False, 'errorCode': 'rootd_command_timeout',
+                       'error': 'rootd_command_timeout'}
+            if source is not None:
+                payload['source'] = source
+            data = json.dumps(payload).encode()
+            ssh = StreamingSSH(data)
+            attempt = ctl.NativeAttempt(ssh, '/tmp/upload.apk', operation)
+            log = Mock()
+            with self.subTest(operation=operation), self.assertRaisesRegex(RemoteError, 'status 1'):
+                streaming_fleet(attempt, ['run', '5', '--', 'app', operation, source or PACKAGE],
+                                log, timeout=180, launcher='/usr/local/bin/xenoid-fleet')
+            self.assertTrue(attempt.timed_out)
+            ssh.root.assert_called_once()
+            self.assertEqual(ssh.root.call_args.kwargs['capture'], 65536)
+            self.assertEqual(ssh.root.call_args.kwargs['timeout'], 180)
+            self.assertIs(ssh.root.call_args.kwargs['log'], log.ring.return_value)
+            self.assertEqual(log.ring.return_value.call_args_list[-1].args, (b'',))
+            self.assertIn(data, [c.args[0] for c in log.ring.return_value.call_args_list])
+
+    def test_streaming_capture_does_not_reclassify_other_native_errors(self):
+        for payload in ({'ok': False, 'error': 'unrelated', 'errorCode': 'unrelated'},
+                        {'ok': False, 'source': '/tmp/other.apk',
+                         'error': 'rootd_command_timeout', 'errorCode': 'rootd_command_timeout'}):
+            ssh = StreamingSSH(json.dumps(payload).encode())
+            attempt = ctl.NativeAttempt(ssh, '/tmp/upload.apk', 'install')
+            with self.subTest(payload=payload), self.assertRaises(RemoteError):
+                streaming_fleet(attempt, ['run', '5', '--', 'app', 'install', '/tmp/upload.apk'], Mock())
+            self.assertFalse(attempt.timed_out)
+            self.assertEqual(ssh.root.call_args.kwargs['capture'], 65536)
+
+    def test_explicit_capture_limit_is_preserved(self):
+        ssh = StreamingSSH(b'{}')
+        attempt = ctl.NativeAttempt(ssh, '/tmp/upload.apk', 'install')
+        attempt.root(['installer'], timeout=180, capture=2048)
+        self.assertEqual(ssh.root.call_args.kwargs['capture'], 2048)
+
     def test_structured_install_timeout_requires_exact_upload(self):
         for source, expected in (('/tmp/upload.apk', True), ('/tmp/another.apk', False)):
             ssh = Mock()

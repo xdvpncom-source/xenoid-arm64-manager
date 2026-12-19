@@ -29,6 +29,10 @@ class NativeAttempt(InstallAttempt):
         self.operation = operation
 
     def root(self, *args, **kwargs):
+        # The normal job runner streams with capture=None. Keep a bounded copy
+        # too so structured native failures remain available to InstallAttempt.
+        if kwargs.get('capture') is None:
+            kwargs['capture'] = 65536
         try:
             result = super().root(*args, **kwargs)
         except Cancelled:
