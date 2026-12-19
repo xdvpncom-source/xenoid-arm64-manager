@@ -18,6 +18,10 @@ Install it once on the supported central controller.
 The [APK installation mode add-on](addons/apk-install-mode/README.md) adds a
 per-deployment panel checkbox to use the native installer without recovery.
 
+The [native APK recovery add-on](addons/apk-native-recovery/README.md) replaces
+the fallback installation path with native installation and verified readback
+of late results. Uncertain native commands are never replayed automatically.
+
 The [QA recovery companion](addons/loop-recovery/README.md) runs on an
 existing controller. It rechecks interrupted location reads and reader
 shutdowns before queuing the same assignment. A verified Play Store ANR

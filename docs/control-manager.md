@@ -76,6 +76,12 @@ loops. An expired native request can still complete on Android later.
 The optional [APK recovery add-on](../addons/apk-recovery/README.md)
 checks for a late install after a root-helper timeout. It can also install
 a missing app on an idle device with a stable, recognized maintenance journal.
+
+Install the [native APK recovery add-on](../addons/apk-native-recovery/README.md)
+after installation mode to replace that fallback. It uses the original native
+installer for every write, rechecks pending retirement and recognizes late
+native commits with read-only artifact checks. Ambiguous timeouts remain
+unconfirmed and are never replayed automatically.
 Read its deployment and rollback instructions before updating the controller.
 
 ## Chrome baseline
