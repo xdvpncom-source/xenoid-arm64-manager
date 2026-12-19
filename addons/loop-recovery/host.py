@@ -16,6 +16,8 @@ LOCATION = "identity_location_epoch_unverified"
 READER = "ui_reader_cleanup_unconfirmed"
 READBACK = "identity_readback_failed"
 REQUEST_CLEANUP = "Device request cleanup did not finish before shutdown"
+ORPHAN_WORKFLOW = "b74af34aabae15ce56a9223788972b2db7258db28d0fbdae058a52e5de731c2a"
+ORPHAN_SOURCE_SHA = "6b16ad3d0ee0a44a1dc6dc25caa16cff87f5cdbc35e027765d708a324df22e66"
 APP_DEADLINE = ("output", "QA attempt failed: app deadline reached after 300s")
 READER_WAIT = ("warning", "Waiting for native ownership before UI reader cleanup")
 PINS = {
@@ -103,13 +105,28 @@ def check_readers(manager, owned):
                         for arg in process["cmdline"]), "reader_live")
 
 
-def prove_idle(h, identity, db, folder, d, row, config, detail):
+def cleanup_orphan(h, identity, db, folder, d, row, config, detail, manager, verify, enabled):
+    # Pending receipts/journals are rejected by verify before loading this
+    # optional helper. Original pre-owner/native GEN handoffs never enter it.
+    if not enabled or detail != LOCATION or hashlib.sha256(config['source'].encode()).hexdigest() != ORPHAN_WORKFLOW:
+        return None
+    verify()
+    require(hashlib.sha256(ORPHAN_SOURCE.encode()).hexdigest() == ORPHAN_SOURCE_SHA, 'orphan_helper_changed')
+    module = {'__name__': '_terminal_orphan_app'}
+    exec(compile(ORPHAN_SOURCE, '<terminal-orphan-app>', 'exec'), module)
+    try:
+        return module['cleanup'](h, identity, db, folder, d, row, config, manager, verify)
+    except module['RetainedIdentityRefused'] as error:
+        raise Blocked(str(error)) from None
+
+
+def prove_idle(h, identity, db, folder, d, row, config, detail, *, cleanup_enabled=False):
     from qa_resource_runtime import pending_profile
     check_event(db, row, detail)
     identity._terminal_worker(folder)
     manager = h.trusted_device(d, config)
     with manager.instance_operation_lock(timeout_seconds=8):
-        def witness():
+        def ownership():
             require(db.execute("SELECT id,state,iteration,config FROM runs WHERE current=1").fetchall() == [row],
                     "run_changed")
             require(not db.execute("SELECT 1 FROM regeneration_receipts WHERE json_extract(document, '$.status') IS NOT 'committed'").fetchone(),
@@ -127,9 +144,18 @@ def prove_idle(h, identity, db, folder, d, row, config, detail):
                 require(ack and ack["decision"] == "finalized", "reservation_pending")
             if detail in (READER, REQUEST_CLEANUP, READBACK):
                 check_readers(manager, owned)
+            return bound
+
+        expected = cleanup_orphan(h, identity, db, folder, d, row, config, detail,
+                                  manager, ownership, cleanup_enabled)
+
+        def witness():
+            bound = ownership()
             # Authenticated live read with exact stored digest, epoch, radio
             # payload and process proofs. Do not copy or synthesize an observation.
-            return bound, identity.observe(manager)
+            observed = identity.observe(manager)
+            require(expected is None or observed == expected, 'orphan_live_identity_changed')
+            return bound, observed
 
         first = witness()
         time.sleep(1)
@@ -191,4 +217,5 @@ def inspect_one(target, repair):
                 yield
 
             return repair(h, db, folder, d, row, config, admission)
-        return prove_idle(h, identity, db, folder, d, row, config, target["detail"])
+        return prove_idle(h, identity, db, folder, d, row, config, target["detail"],
+                          cleanup_enabled=target.get('cleanup_orphan_app') is True)

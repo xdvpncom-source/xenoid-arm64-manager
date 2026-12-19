@@ -15,7 +15,7 @@ case "$(systemctl show -p ActiveState --value xenoid-qa-recovery.service)" in
     ;;
 esac
 install -d -o root -g root -m 0755 "$target"
-for file in play.py sleep_token.py host.py compatibility.py controller.py; do
+for file in play.py sleep_token.py host.py orphan_app.py compatibility.py controller.py; do
     install -o root -g root -m 0644 "$file" "$target/$file.new"
     mv -fT "$target/$file.new" "$target/$file"
 done

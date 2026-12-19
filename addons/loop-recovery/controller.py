@@ -159,13 +159,15 @@ def hold_for_consent(db, panel, prior, log_event):
     log_event(db, rows[0], "warning", NOTICE, prior["iteration"])
 
 
-def inspect(remote, panel, row):
+def inspect(remote, panel, row, *, cleanup_orphan_app=False):
     store = panel.storage
     target = {k: row[k] for k in ("device_id", "run_id", "iteration", "version", "script_id",
                                   "state", "resource_tag", "instance_id")}
     target.update(container_id=row["identity_container_id"],
-                  detail=row["detail"] if row["state"] == "failed" else "")
+                  detail=row["detail"] if row["state"] == "failed" else "",
+                  cleanup_orphan_app=cleanup_orphan_app is True)
     source = "\n".join((ROOT / name).read_text() for name in ("play.py", "sleep_token.py", "host.py")) + """
+ORPHAN_SOURCE = __ORPHAN_SOURCE__
 try:
     print(inspect_one(TARGET, guarded_recover))
 except (Blocked, _Rejected) as exc:
@@ -173,6 +175,7 @@ except (Blocked, _Rejected) as exc:
 except Exception as exc:
     print('failed', type(exc).__name__)
 """
+    source = source.replace('__ORPHAN_SOURCE__', repr((ROOT / 'orphan_app.py').read_text()), 1)
     host = store.get_host(row["host_id"], private=True)
     need(host and host["host_key_fingerprint"], "no_host_pin")
     # Rows may have waited in the pool. Recheck intent after connecting too.
@@ -230,7 +233,7 @@ def main(preview=False, terminal_only=False):
 
     def check(row):
         try:
-            result = inspect(remote, panel, row)
+            result = inspect(remote, panel, row, cleanup_orphan_app=not preview)
             if result == "consent_required":
                 if preview:
                     result = "preview consent_required"
