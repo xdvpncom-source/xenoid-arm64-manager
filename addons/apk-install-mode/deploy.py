@@ -1,0 +1,280 @@
+"""Check, apply or restore the APK installation-mode option on the controller.
+
+Run the staged copy with the controller Python -IB after verifying SHA256SUMS.
+Only the panel and control services restart. Android workers remain running.
+"""
+import argparse
+from contextlib import closing
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import stat
+import subprocess
+import tempfile
+import time
+import urllib.request
+
+
+STAGE = Path(__file__).resolve().parent
+CURRENT = Path('/opt/xenoid-fleet-panel/current')
+DATABASE = Path('/var/lib/xenoid-fleet-control/fleet.sqlite3')
+SERVICES = ('xenoid-fleet-control.service', 'xenoid-fleet-panel.service')
+HEALTH_URL = 'http://127.0.0.1:8789/'
+RECOVERY_MODULE = 'panel_apk_recovery_9c949cb5840449541ba37eefc668b22ffdd6b0bddef5479c1bf752f5ce732c82.py'
+RECOVERY_SHA = '9c949cb5840449541ba37eefc668b22ffdd6b0bddef5479c1bf752f5ce732c82'
+
+
+def need(condition, reason):
+    if not condition:
+        raise RuntimeError(reason)
+
+
+def sha(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+
+def trusted(path, directory=False, mode=None):
+    st = path.lstat()
+    kind = stat.S_ISDIR(st.st_mode) if directory else stat.S_ISREG(st.st_mode) and st.st_nlink == 1
+    need(kind and st.st_uid == os.geteuid() and not st.st_mode & 0o022
+         and path.resolve(strict=True) == path, 'untrusted_path')
+    need(mode is None or stat.S_IMODE(st.st_mode) == mode, 'unexpected_permissions')
+    return st
+
+
+def read(path, pin=None, mode=None):
+    before = trusted(path, mode=mode)
+    need(before.st_size <= 8 * 1024**2, 'oversize_source')
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), 'rb') as stream:
+        need(os.path.samestat(before, os.fstat(stream.fileno())), 'file_changed')
+        raw = stream.read(before.st_size + 1)
+    after = trusted(path, mode=mode)
+    need(os.path.samestat(before, after) and before.st_ctime_ns == after.st_ctime_ns
+         and len(raw) == before.st_size, 'file_changed')
+    need(pin is None or sha(raw) == pin, 'digest_mismatch')
+    return raw
+
+
+def publish(path, raw, expected=None, mode=0o644):
+    """Create immutable artifacts or atomically replace a byte-verified file."""
+    if expected is not None or not os.path.lexists(path):
+        trusted(path.parent, directory=True)
+        fd, temporary = tempfile.mkstemp(dir=path.parent, prefix='.apk-install-mode-')
+        try:
+            with os.fdopen(fd, 'wb') as stream:
+                stream.write(raw)
+                stream.flush()
+                os.fchmod(fd, mode)
+                os.fsync(stream.fileno())
+            if expected is None:
+                os.link(temporary, path)
+            else:
+                need(read(path, mode=mode) == expected, 'controller_changed')
+                os.replace(temporary, path)
+                temporary = None
+        finally:
+            if temporary is not None:
+                os.unlink(temporary)
+        fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    need(read(path, mode=mode) == raw, 'stored_content_mismatch')
+
+
+def busy():
+    """External loop workers do not prevent a controller-only deployment."""
+    with closing(sqlite3.connect(DATABASE.as_uri() + '?mode=ro', uri=True, timeout=5)) as db:
+        return bool(db.execute(
+            "SELECT EXISTS(SELECT 1 FROM jobs WHERE status IN ('queued', 'running'))"
+        ).fetchone()[0])
+
+
+def control(action):
+    need(action in ('start', 'stop'), 'invalid_service_action')
+    services = SERVICES if action == 'start' else tuple(reversed(SERVICES))
+    for service in services:
+        subprocess.run(['/usr/bin/systemctl', action, service], check=True, timeout=120)
+
+
+def health(panel):
+    deadline = time.monotonic() + 30
+    while True:
+        try:
+            subprocess.run(['/usr/sbin/runuser', '-u', 'xenoid-fleetctl', '--',
+                            str(panel / 'venv/bin/python'), '-B', '-c',
+                            'from control_wire import request; request("apk.list", {})'],
+                           cwd=panel, check=True, timeout=8, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL)
+            with urllib.request.urlopen(HEALTH_URL, timeout=4) as response:
+                body = response.read(2 * 1024**2)
+                need(response.status == 200 and b'<html' in body.lower()
+                     and b'<form' in body.lower(), 'panel_not_healthy')
+            return
+        except (OSError, RuntimeError, subprocess.SubprocessError):
+            need(time.monotonic() < deadline, 'panel_not_healthy')
+            time.sleep(1)
+
+
+def load_patch():
+    trusted(STAGE, directory=True)
+    source = read(STAGE / 'patch.py')
+    namespace = {'__name__': 'apk_install_mode_patch', '__file__': str(STAGE / 'patch.py')}
+    exec(compile(source, namespace['__file__'], 'exec'), namespace)
+    pins = namespace['PINNED']
+    need(isinstance(pins, dict) and len(pins) == 5, 'invalid_pins')
+    for name, digest in pins.items():
+        need(name in ('app.py', 'controller.py', 'jobs.py', 'static/index.html')
+             or re.fullmatch(r'static/live-app-[a-f0-9]{16}\.js', name), 'invalid_pin_name')
+        need(re.fullmatch(r'[a-f0-9]{64}', digest), 'invalid_pin_digest')
+    return namespace, source
+
+
+def check_cache(panel, paths):
+    cache = panel / '__pycache__'
+    if os.path.lexists(cache):
+        trusted(cache, directory=True)
+    for name in paths:
+        if not name.endswith('.py'):
+            continue
+        stem = Path(name).stem
+        need(not os.path.lexists(panel / (stem + '.pyc'))
+             and not any(cache.glob(stem + '.*.pyc')), 'unexpected_cached_code')
+
+
+def switch(panel, action):
+    trusted(panel / 'static', directory=True)
+    patch, patch_source = load_patch()
+    pins = patch['PINNED']
+    history = panel / '.apk-install-mode-history'
+    manifest_path = history / 'manifest.json'
+    has_history = os.path.lexists(history)
+    if has_history:
+        trusted(history, directory=True, mode=0o700)
+    original = {name: read(panel / name, mode=0o644) for name in pins}
+    bases = {name: read(history / (digest + '.before'), digest, 0o600)
+             if os.path.lexists(history / (digest + '.before')) else original[name]
+             for name, digest in pins.items()}
+    need(all(sha(bases[name]) == digest for name, digest in pins.items()), 'unsupported_panel')
+    routing_source = read(STAGE / 'routing.py')
+    rendered = patch['render'](bases, routing_source)
+    need(isinstance(rendered, dict) and all(type(raw) is bytes for raw in rendered.values()),
+         'invalid_render')
+    for name, raw in rendered.items():
+        need(name in pins or re.fullmatch(r'panel_apk_install_mode_[a-f0-9]{64}\.py', name)
+             or re.fullmatch(r'static/live-app-[a-f0-9]{16}\.js', name), 'invalid_output_name')
+        if name.endswith('.py'):
+            compile(raw, name, 'exec')
+    updated = {**bases, **rendered}
+    replacements = {name: updated[name] for name in pins if updated[name] != bases[name]}
+    immutable = {name: raw for name, raw in rendered.items() if name not in pins}
+    need(set(replacements) == {'app.py', 'controller.py', 'jobs.py', 'static/index.html'}
+         and len(immutable) == 2, 'unexpected_patch_scope')
+    for name, raw in immutable.items():
+        expected = ('panel_apk_install_mode_' + sha(raw) + '.py' if name.endswith('.py')
+                    else 'static/live-app-' + sha(raw)[:16] + '.js')
+        need(name == expected, 'invalid_artifact_digest')
+    manifest = json.dumps(dict(version=1, baseline=pins,
+                              target={name: sha(raw) for name, raw in updated.items()},
+                              routing=sha(routing_source), patch=sha(patch_source)),
+                          sort_keys=True, separators=(',', ':')).encode() + b'\n'
+    if os.path.lexists(manifest_path):
+        need(read(manifest_path, mode=0o600) == manifest, 'history_changed')
+    installed = any(original[name] != bases[name] for name in pins)
+    if installed:
+        need(has_history and os.path.lexists(manifest_path), 'missing_history')
+        for digest in pins.values():
+            read(history / (digest + '.before'), digest, 0o600)
+    for name in pins:
+        need(original[name] in (bases[name], updated[name]), 'controller_changed')
+    for name, raw in immutable.items():
+        if installed or os.path.lexists(panel / name):
+            read(panel / name, sha(raw), 0o644)
+    read(panel / RECOVERY_MODULE, RECOVERY_SHA, 0o644)
+    check_cache(panel, [*updated, RECOVERY_MODULE])
+    health(panel)
+    occupied = busy()
+    target = bases if action == 'rollback' else updated
+    target_existing = {name: target[name] for name in pins}
+    changed = action != 'check' and original != target_existing
+    if changed:
+        need(not occupied, 'controller_busy')
+        if action == 'apply':
+            history.mkdir(mode=0o700, exist_ok=True)
+            trusted(history, directory=True, mode=0o700)
+            for name, digest in pins.items():
+                publish(history / (digest + '.before'), bases[name], mode=0o600)
+            publish(manifest_path, manifest, mode=0o600)
+            for name, raw in immutable.items():
+                publish(panel / name, raw)
+        need(CURRENT.resolve(strict=True) == panel and not busy(), 'controller_changed_or_busy')
+
+        def contents():
+            return {name: read(panel / name, mode=0o644) for name in pins}
+
+        stop_attempted = False
+        starting = False
+        try:
+            stop_attempted = True
+            control('stop')
+            need(not busy(), 'controller_busy')
+            need(CURRENT.resolve(strict=True) == panel and contents() == original, 'controller_changed')
+            read(panel / RECOVERY_MODULE, RECOVERY_SHA, 0o644)
+            check_cache(panel, [*updated, RECOVERY_MODULE])
+            for name in replacements:
+                if original[name] != target_existing[name]:
+                    publish(panel / name, target_existing[name], expected=original[name])
+            need(contents() == target_existing, 'panel_readback')
+            starting = True
+            control('start')
+            health(panel)
+            need(CURRENT.resolve(strict=True) == panel and contents() == target_existing,
+                 'controller_changed')
+            read(panel / RECOVERY_MODULE, RECOVERY_SHA, 0o644)
+        except BaseException:
+            if starting:
+                need(not busy(), 'recovery_busy')
+                control('stop')
+                if busy():
+                    control('start')
+                    health(panel)
+                    raise RuntimeError('recovery_busy')
+            if stop_attempted:
+                found = contents()
+                need(all(found[name] in (original[name], target_existing[name]) for name in pins),
+                     'controller_changed')
+                for name in reversed(tuple(replacements)):
+                    if found[name] != original[name]:
+                        publish(panel / name, original[name], expected=found[name])
+                control('start')
+                health(panel)
+            raise
+    actual = target_existing if changed else original
+    return dict(ok=True, current=actual == {name: updated[name] for name in pins},
+                changed=changed, healthy=True, busy=occupied,
+                files={name: sha(raw) for name, raw in actual.items()}, manifest=sha(manifest))
+
+
+def deploy(action):
+    need(action in ('check', 'apply', 'rollback'), 'bad_action')
+    panel = CURRENT.resolve(strict=True)
+    before = trusted(panel, directory=True)
+    fd = os.open(panel, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        need(os.path.samestat(before, os.fstat(fd)), 'controller_changed')
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return switch(panel, action)
+    finally:
+        os.close(fd)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument('action', choices=['check', 'apply', 'rollback'])
+    need(os.geteuid() == 0, 'root_required')
+    print(json.dumps(deploy(parser.parse_args().action)))

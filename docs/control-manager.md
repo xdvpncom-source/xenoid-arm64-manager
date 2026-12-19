@@ -66,6 +66,13 @@ The library accepts a single APK file up to 250 MiB per upload. Refresh the devi
 
 The controller uploads and verifies one temporary copy per host in parallel, then runs `/usr/local/bin/xenoid-fleet run ID -- app install PATH` for each selected device. The owning native installer uses `pm install -r -i com.android.vending` inside Android. The `-r` behavior retains an existing package's app data; the installer name is metadata and does not establish a Google Play download, license or certification. Installation jobs report the outcome for each device. Selected devices that are stopped are recorded as failures so they can be started and retried.
 
+The optional [APK installation mode add-on](../addons/apk-install-mode/README.md)
+adds **فقط نصب اصلی، بدون بازیابی** to the APK library. Checking it disables
+recovery for that request and reports native installer failures directly. The
+unchecked default preserves existing behavior. It supports explicit targets
+and percentage selections without changing the native installer or device
+loops. An expired native request can still complete on Android later.
+
 The optional [APK recovery add-on](../addons/apk-recovery/README.md)
 checks for a late install after a root-helper timeout. It can also install
 a missing app on an idle device with a stable, recognized maintenance journal.

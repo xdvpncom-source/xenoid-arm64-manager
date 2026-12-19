@@ -15,6 +15,9 @@ The [APK recovery add-on](addons/apk-recovery/README.md) handles missing
 prior builds and checks the installed file after an installer timeout.
 Install it once on the supported central controller.
 
+The [APK installation mode add-on](addons/apk-install-mode/README.md) adds a
+per-deployment panel checkbox to use the native installer without recovery.
+
 The [QA recovery companion](addons/loop-recovery/README.md) runs on an
 existing controller. It rechecks interrupted location reads and reader
 shutdowns before queuing the same assignment. A verified Play Store ANR
