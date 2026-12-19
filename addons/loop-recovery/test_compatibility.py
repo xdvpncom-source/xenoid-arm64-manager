@@ -42,6 +42,24 @@ class AssignmentCompatibility(unittest.TestCase):
             with self.subTest(digest=digest):
                 self.assertEqual(self.assignment(digest), (self.revision, self.device))
 
+    def test_adaptive_source_pin_admits_only_reviewed_bytes_and_matching_revision(self):
+        self.assertEqual(compat.ADAPTIVE_WORKFLOW,
+                         "eec2926c9dfce102d16e82968e44b3247101fda6b1b1315ff0b4c4f7ddb20cb5")
+        source = (Path(__file__).resolve().parents[2] / "examples" / "adaptive-vpn-cycle.py").read_bytes()
+        self.assertEqual(hashlib.sha256(source).hexdigest(), compat.ADAPTIVE_WORKFLOW)
+        self.row["version"] = self.revision["version"] = 52
+        self.panel.storage.vault.decrypt.return_value = source
+        self.assertEqual(c.assignment(self.db, self.panel, self.row),
+                         (self.revision, self.device))
+        self.panel._eligible_runtime.reset_mock()
+        self.row["version"] = 51
+        self.assertIsNone(c.assignment(self.db, self.panel, self.row))
+        self.panel._eligible_runtime.assert_not_called()
+        self.row["version"] = 52
+        self.panel.storage.vault.decrypt.return_value = source + b"\n"
+        self.assertIsNone(c.assignment(self.db, self.panel, self.row))
+        self.panel._eligible_runtime.assert_not_called()
+
     def test_unknown_workflow_is_not_admitted(self):
         self.assertIsNone(self.assignment("0" * 64))
         self.panel._eligible_runtime.assert_not_called()
