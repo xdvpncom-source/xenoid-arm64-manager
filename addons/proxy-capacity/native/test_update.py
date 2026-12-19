@@ -43,8 +43,8 @@ class EngineTests(unittest.TestCase):
                            assert_reader=lambda pin: pin == U['REPORT']['readerSha256'])
 
     def test_check_does_not_make_an_intent(self):
-        for name in ('functional-default', 'functional-successor-default'):
-            (self.h.home / name).mkdir(mode=0o700)
+        (self.h.home / 'functional-default').mkdir(mode=0o700)
+        before = {p: self.h.stamp(p.lstat()) for p in self.h.home.rglob('*')}
         pin = U['REPORT']['readerSha256']
         with self.assertRaisesRegex(RuntimeError, 'controller_reader_pin'):
             U['dispatch'](self.h, 'install', '0' * 64, False)
@@ -52,6 +52,8 @@ class EngineTests(unittest.TestCase):
         self.assertTrue(result['readOnly'])
         self.assertFalse(result['engineActive'])
         self.assertFalse(self.h.operation.exists())
+        self.assertFalse(os.path.lexists(self.h.home / 'functional-successor-default'))
+        self.assertEqual(before, {p: self.h.stamp(p.lstat()) for p in self.h.home.rglob('*')})
         self.h.promote(**self.guards)
         result = U['dispatch'](self.h, 'check', pin, False)
         self.assertTrue(result['engineActive'])
@@ -111,6 +113,98 @@ class EngineTests(unittest.TestCase):
         os.replace(other, path)
         with self.assertRaisesRegex(RuntimeError, 'unowned_target'):
             h.abort(**self.guards)
+
+
+class ReaderHistoryTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.h = U['Update'].__new__(U['Update'])
+        self.h.home = Path(temp.name).resolve()
+        self.h.uid = os.geteuid()
+        self.h.r = U['module']('reader')
+        self.h.t = U['module']('source')
+        self.h.stamp = U['stamp']
+        self.required = self.h.home / 'functional-default'
+        self.optional = self.h.home / 'functional-successor-default'
+        self.required.mkdir(mode=0o700)
+
+    def check(self):
+        return U['readers_complete'](self.h)
+
+    def receipts(self, folder, *, complete=True, digest=None):
+        plan = b'{"reader":"retained-plan"}\n'
+        self.h.save(folder / 'reader-plan.json', plan)
+        if complete:
+            self.h.save(folder / 'complete.json', {
+                'readerPlanSha256': digest if digest is not None else U['sha'](plan)})
+
+    def test_absent_optional_is_read_only_but_required_stays_required(self):
+        before = {p: self.h.stamp(p.lstat()) for p in self.h.home.rglob('*')}
+        self.check()
+        self.assertEqual(before, {p: self.h.stamp(p.lstat()) for p in self.h.home.rglob('*')})
+        self.assertFalse(os.path.lexists(self.optional))
+        self.required.rmdir()
+        with self.assertRaises(FileNotFoundError):
+            self.check()
+        self.assertFalse(self.required.exists())
+
+    def test_completed_existing_histories_are_verified_without_writes(self):
+        self.optional.mkdir(mode=0o700)
+        for folder in (self.required, self.optional):
+            self.receipts(folder)
+        before = {p: self.h.stamp(p.lstat()) for p in self.h.home.rglob('*')}
+        self.check()
+        self.assertEqual(before, {p: self.h.stamp(p.lstat()) for p in self.h.home.rglob('*')})
+
+    def test_existing_optional_symlinks_are_not_absence(self):
+        for target in (self.required, self.h.home / 'missing'):
+            with self.subTest(dangling=not target.exists()):
+                self.optional.symlink_to(target, target_is_directory=True)
+                try:
+                    with self.assertRaises((RuntimeError, FileNotFoundError)):
+                        self.check()
+                finally:
+                    self.optional.unlink()
+
+    def test_existing_optional_owner_and_mode_are_checked(self):
+        self.optional.mkdir(mode=0o700)
+        self.optional.chmod(0o777)
+        with self.assertRaisesRegex(RuntimeError, 'untrusted_directory'):
+            self.check()
+        self.optional.chmod(0o700)
+        original = Path.lstat
+
+        def different_owner(path, *args, **kwargs):
+            result = original(path, *args, **kwargs)
+            if path == self.optional:
+                fields = list(result)
+                fields[4] = self.h.uid + 1
+                return os.stat_result(fields)
+            return result
+
+        with patch.object(Path, 'lstat', different_owner), \
+                self.assertRaisesRegex(RuntimeError, 'untrusted_directory'):
+            self.check()
+
+    def test_partial_or_mismatched_optional_receipts_are_rejected(self):
+        self.optional.mkdir(mode=0o700)
+        self.receipts(self.optional, complete=False)
+        with self.assertRaises(FileNotFoundError):
+            self.check()
+        self.h.save(self.optional / 'complete.json', {'readerPlanSha256': '0' * 64})
+        with self.assertRaisesRegex(RuntimeError, 'reader_recovery'):
+            self.check()
+        (self.optional / 'reader-plan.json').unlink()
+        with self.assertRaises(FileNotFoundError):
+            self.check()
+
+    def test_unsafe_optional_receipt_mode_is_rejected(self):
+        self.optional.mkdir(mode=0o700)
+        self.receipts(self.optional)
+        (self.optional / 'complete.json').chmod(0o644)
+        with self.assertRaisesRegex(RuntimeError, 'receipt_mode'):
+            self.check()
 
 
 class BatchTests(unittest.TestCase):

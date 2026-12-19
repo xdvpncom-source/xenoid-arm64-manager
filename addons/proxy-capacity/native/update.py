@@ -250,6 +250,10 @@ def empty_registry(p, update):
 def readers_complete(update):
     for name in ('functional-default', 'functional-successor-default'):
         folder = update.home / name
+        # A v4 source commit need not have used the optional reader transition.
+        # lexists keeps dangling links on the original validation path.
+        if name == 'functional-successor-default' and not os.path.lexists(folder):
+            continue
         update.directory(folder)
         plan, done = folder / 'reader-plan.json', folder / 'complete.json'
         if os.path.lexists(plan) or os.path.lexists(done):
