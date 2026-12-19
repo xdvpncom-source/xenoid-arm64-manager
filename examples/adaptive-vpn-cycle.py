@@ -2257,7 +2257,7 @@ class Cycle:
 
         def guard():
             if time.monotonic() >= deadline:
-                raise AttemptExpired()
+                expire_attempt(None, None)
 
         def clear_focus(window):
             if not self.ad_screen_clear(window):
@@ -2959,6 +2959,9 @@ class AttemptExpired(BaseException):
 
 
 def expire_attempt(signum, frame):
+    # The monotonic guard may win just before SIGALRM. Cancel the competing
+    # alarm before unwinding so it cannot interrupt the retry exit/logging.
+    signal.setitimer(signal.ITIMER_REAL, 0)
     raise AttemptExpired()
 
 
@@ -3040,6 +3043,7 @@ def main():
         signal.setitimer(signal.ITIMER_REAL, ATTEMPT_TIMEOUT_SECONDS)
         run_attempt(device)
     except AttemptExpired:
+        signal.setitimer(signal.ITIMER_REAL, 0)
         device.log(f"QA attempt failed: app deadline reached after {ATTEMPT_TIMEOUT_SECONDS}s")
         raise SystemExit(RETRY_EXIT_CODE)
     finally:

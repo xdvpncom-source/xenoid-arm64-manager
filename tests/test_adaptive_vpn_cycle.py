@@ -472,6 +472,84 @@ class AdaptiveContracts(unittest.TestCase):
         cycle.cleanup.assert_not_called()
         cycle.regenerate_after_success.assert_not_called()
 
+    def test_manual_expiry_winning_before_alarm_cannot_interrupt_slow_deadline_log(self):
+        device = Mock()
+        pending_at_log, completed_logs = [], []
+        previous = signal.getsignal(signal.SIGALRM)
+
+        def expire_before_alarm(_device):
+            signal.setitimer(signal.ITIMER_REAL, 0.04)
+            raise self.m.AttemptExpired()
+
+        def slow_log(message):
+            pending_at_log.append(signal.getitimer(signal.ITIMER_REAL))
+            # With the old main(), the competing real signal interrupts this
+            # handler and escapes its already-entered AttemptExpired except.
+            wall_time.sleep(0.10)
+            completed_logs.append(message)
+
+        device.log.side_effect = slow_log
+        try:
+            with patch.object(self.m, "time", wall_time), \
+                    patch.object(self.m, "Device", return_value=device), \
+                    patch.object(self.m, "run_attempt", side_effect=expire_before_alarm):
+                with self.assertRaises(SystemExit) as error:
+                    self.m.main()
+            self.assertEqual(error.exception.code, 75)
+            self.assertEqual(signal.getsignal(signal.SIGALRM), previous)
+            self.assertEqual(signal.getitimer(signal.ITIMER_REAL), (0.0, 0.0))
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, previous)
+        self.assertEqual(pending_at_log, [(0.0, 0.0)])
+        self.assertEqual(len(completed_logs), 1)
+        self.assertEqual([call[0] for call in device.method_calls], ["log"])
+
+    def test_manual_readiness_guard_disarms_real_timer_before_raising(self):
+        cycle, device = self.awaiting()
+        cycle._attempt_deadline = -1
+        received, at_raise = [], None
+        previous = signal.signal(signal.SIGALRM, lambda signum, frame: received.append(signum))
+        try:
+            signal.setitimer(signal.ITIMER_REAL, 1)
+            try:
+                cycle.await_connected_ready()
+            except self.m.AttemptExpired:
+                at_raise = signal.getitimer(signal.ITIMER_REAL)
+            else:
+                self.fail("expired monotonic guard did not raise")
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, previous)
+        self.assertEqual(at_raise, (0.0, 0.0))
+        self.assertEqual(received, [])
+        self.assertEqual(device.trace, [])
+        cycle.regenerate_after_success.assert_not_called()
+
+    def test_real_signal_handler_disarms_repeating_timer_before_raising(self):
+        delivered, at_raise = [], None
+
+        def handler(signum, frame):
+            delivered.append(signum)
+            self.m.expire_attempt(signum, frame)
+
+        previous = signal.signal(signal.SIGALRM, handler)
+        try:
+            # A one-shot timer is zeroed by the kernel on delivery. A repeating
+            # timer distinguishes the handler's own cancellation from that.
+            signal.setitimer(signal.ITIMER_REAL, 0.02, 0.02)
+            try:
+                wall_time.sleep(0.15)
+            except self.m.AttemptExpired:
+                at_raise = signal.getitimer(signal.ITIMER_REAL)
+            else:
+                self.fail("real SIGALRM did not raise AttemptExpired")
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, previous)
+        self.assertEqual(delivered, [signal.SIGALRM])
+        self.assertEqual(at_raise, (0.0, 0.0))
+
 
 if __name__ == "__main__":
     unittest.main()

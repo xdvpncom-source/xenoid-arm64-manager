@@ -44,21 +44,28 @@ class AssignmentCompatibility(unittest.TestCase):
 
     def test_adaptive_source_pin_admits_only_reviewed_bytes_and_matching_revision(self):
         self.assertEqual(compat.ADAPTIVE_WORKFLOW,
-                         "eec2926c9dfce102d16e82968e44b3247101fda6b1b1315ff0b4c4f7ddb20cb5")
+                         "b74af34aabae15ce56a9223788972b2db7258db28d0fbdae058a52e5de731c2a")
         source = (Path(__file__).resolve().parents[2] / "examples" / "adaptive-vpn-cycle.py").read_bytes()
         self.assertEqual(hashlib.sha256(source).hexdigest(), compat.ADAPTIVE_WORKFLOW)
-        self.row["version"] = self.revision["version"] = 52
+        self.row["version"] = self.revision["version"] = 53
         self.panel.storage.vault.decrypt.return_value = source
         self.assertEqual(c.assignment(self.db, self.panel, self.row),
                          (self.revision, self.device))
         self.panel._eligible_runtime.reset_mock()
-        self.row["version"] = 51
+        self.row["version"] = 52
         self.assertIsNone(c.assignment(self.db, self.panel, self.row))
         self.panel._eligible_runtime.assert_not_called()
-        self.row["version"] = 52
+        self.row["version"] = 53
         self.panel.storage.vault.decrypt.return_value = source + b"\n"
         self.assertIsNone(c.assignment(self.db, self.panel, self.row))
         self.panel._eligible_runtime.assert_not_called()
+
+    def test_preceding_adaptive_revision_stays_accepted_during_rollout(self):
+        self.assertEqual(compat.PREVIOUS_ADAPTIVE_WORKFLOW,
+                         "eec2926c9dfce102d16e82968e44b3247101fda6b1b1315ff0b4c4f7ddb20cb5")
+        self.row["version"] = self.revision["version"] = 52
+        self.assertEqual(self.assignment(compat.PREVIOUS_ADAPTIVE_WORKFLOW),
+                         (self.revision, self.device))
 
     def test_unknown_workflow_is_not_admitted(self):
         self.assertIsNone(self.assignment("0" * 64))
