@@ -91,7 +91,7 @@ class ControllerDeploy(unittest.TestCase):
         self.assertTrue(applied['current'] and applied['changed'])
         for name, raw in self.new.items():
             self.assertEqual((self.panel / name).read_bytes(), raw)
-        manifest = json.loads((self.history / 'manifest.json').read_text())
+        manifest = json.loads(next(self.history.glob('manifest-*.json')).read_text())
         self.assertEqual(manifest['baseline'], self.pins)
         for name, raw in self.base.items():
             backup = self.history / (deploy.sha(raw) + '.before')
@@ -161,7 +161,7 @@ class ControllerDeploy(unittest.TestCase):
     def test_source_history_and_dependency_drift_are_rejected(self):
         deploy.deploy('apply')
         self.control.reset_mock()
-        changed = [self.panel / 'jobs.py', self.history / 'manifest.json',
+        changed = [self.panel / 'jobs.py', next(self.history.glob('manifest-*.json')),
                    self.history / (self.pins['jobs.py'] + '.before')]
         changed.extend(self.panel / name for name in self.dependencies)
         changed.extend(self.panel / name for name in self.new if name not in self.base)
@@ -195,6 +195,87 @@ class ControllerDeploy(unittest.TestCase):
         (cache / 'jobs.cpython-311.pyc').write_bytes(b'old')
         with self.assertRaisesRegex(RuntimeError, 'unexpected_cached_code'):
             deploy.deploy('apply')
+        self.control.assert_not_called()
+
+    def install_legacy_fixture(self):
+        legacy = b'legacy_jobs=1\n'
+        modules = {}
+        for prefix, raw in (('native_recovery', b'legacy_native=1\n'),
+                            ('install_mode', b'legacy_route=1\n')):
+            name = 'panel_apk_' + prefix + '_' + deploy.sha(raw) + '.py'
+            modules[name] = raw
+            (self.panel / name).write_bytes(raw)
+        self.history.mkdir(mode=0o700)
+        for name, digest in self.pins.items():
+            backup = self.history / (digest + '.before')
+            backup.write_bytes(self.base[name])
+            backup.chmod(0o600)
+        prior = json.dumps({'version': 1, 'baseline': self.pins,
+                            'dependencies': self.dependency_pins,
+                            'target': {'jobs.py': deploy.sha(legacy), **{
+                                name: deploy.sha(raw) for name, raw in modules.items()}}},
+                           sort_keys=True, separators=(',', ':')).encode() + b'\n'
+        manifest_path = self.history / 'manifest.json'
+        manifest_path.write_bytes(prior)
+        manifest_path.chmod(0o600)
+        (self.panel / 'jobs.py').write_bytes(legacy)
+        constants = patch.multiple(deploy, PREVIOUS_MANIFEST_SHA=deploy.sha(prior),
+                                   PREVIOUS_JOBS_SHA=deploy.sha(legacy))
+        constants.start()
+        self.addCleanup(constants.stop)
+        return legacy, prior, modules
+
+    def test_pinned_legacy_upgrade_preserves_prior_manifest_and_rolls_back_to_baseline(self):
+        legacy, prior, _ = self.install_legacy_fixture()
+        checked = deploy.deploy('check')
+        self.assertTrue(checked['previous'])
+        self.assertFalse(checked['current'] or checked['changed'])
+        self.assertEqual(list(self.history.glob('manifest-*.json')), [])
+        applied = deploy.deploy('apply')
+        self.assertTrue(applied['changed'] and applied['current'])
+        self.assertFalse(applied['previous'])
+        self.assertEqual((self.panel / 'jobs.py').read_bytes(), self.new['jobs.py'])
+        self.assertEqual((self.history / 'manifest.json').read_bytes(), prior)
+        version2 = next(self.history.glob('manifest-*.json'))
+        self.assertEqual(json.loads(version2.read_bytes())['version'], 2)
+        self.assertEqual(version2.name, 'manifest-' + deploy.sha(version2.read_bytes()) + '.json')
+        self.assertFalse(deploy.deploy('apply')['changed'])
+        self.assertTrue(deploy.deploy('rollback')['changed'])
+        self.assert_original()
+        self.assertNotEqual((self.panel / 'jobs.py').read_bytes(), legacy)
+        self.assertEqual((self.history / 'manifest.json').read_bytes(), prior)
+
+    def test_failed_upgrade_restores_observed_legacy_jobs(self):
+        legacy, prior, _ = self.install_legacy_fixture()
+        publish = deploy.publish
+        failed = []
+        def fail_after_replace(path, raw, **kwargs):
+            publish(path, raw, **kwargs)
+            if path == self.panel / 'jobs.py' and raw == self.new['jobs.py'] and not failed:
+                failed.append(True)
+                raise OSError('injected_upgrade_failure')
+        with patch.object(deploy, 'publish', side_effect=fail_after_replace):
+            with self.assertRaisesRegex(OSError, 'injected_upgrade_failure'):
+                deploy.deploy('apply')
+        self.assertEqual((self.panel / 'jobs.py').read_bytes(), legacy)
+        self.assertEqual((self.history / 'manifest.json').read_bytes(), prior)
+        self.assertEqual(self.control.call_args_list, [call('stop'), call('start')])
+        self.assertTrue(deploy.deploy('check')['previous'])
+
+    def test_legacy_manifest_artifact_and_dependency_tampering_blocks_upgrade(self):
+        legacy, prior, modules = self.install_legacy_fixture()
+        paths = [self.history / 'manifest.json']
+        paths.extend(self.panel / name for name in modules)
+        paths.extend(self.panel / name for name in self.dependencies)
+        for path in paths:
+            original = path.read_bytes()
+            with self.subTest(path=path):
+                path.write_bytes(original + b'# tampered\n')
+                with self.assertRaises(RuntimeError):
+                    deploy.deploy('apply')
+                self.assertEqual((self.panel / 'jobs.py').read_bytes(), legacy)
+                path.write_bytes(original)
+        self.assertEqual((self.history / 'manifest.json').read_bytes(), prior)
         self.control.assert_not_called()
 
 

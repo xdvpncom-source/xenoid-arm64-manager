@@ -80,7 +80,11 @@ a missing app on an idle device with a stable, recognized maintenance journal.
 Install the [native APK recovery add-on](../addons/apk-native-recovery/README.md)
 after installation mode to replace that fallback. It uses the original native
 installer for every write, rechecks pending retirement and recognizes late
-native commits with read-only artifact checks. Ambiguous timeouts remain
+native commits with read-only artifact checks. It removes an existing app with
+the same incoming package ID through the native uninstaller, confirms absence,
+then performs and verifies a fresh native install. The removed app's data and
+permissions are deleted. This applies with either recovery checkbox setting.
+System packages and active install sessions prevent removal. Ambiguous timeouts remain
 unconfirmed and are never replayed automatically.
 Read its deployment and rollback instructions before updating the controller.
 

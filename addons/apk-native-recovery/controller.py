@@ -1,4 +1,4 @@
-"""Use native installation and read-only recovery of uncertain native results."""
+"""Perform fresh native APK installation with bounded read-only confirmation."""
 import json
 import re
 import time
@@ -9,6 +9,9 @@ from __APK_RECOVERY_MODULE__ import manifest_name, InstallAttempt, PENDING, FLEE
 
 
 DELAYS = (1, 2, 4, 8)
+CONFIRM_DELAYS = (0, 1, 2, 4, 8)
+RECOVERY_DELAYS = (0, 1, 2, 4, 8, 15, 30)
+NATIVE_TIMEOUT = 180
 PACKAGE = re.compile(r'[a-zA-Z_][a-zA-Z_0-9]*(?:\.[a-zA-Z_][a-zA-Z_0-9]*)+')
 UUID = re.compile(r'[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}')
 SHA = re.compile(r'[0-9a-f]{64}')
@@ -17,6 +20,35 @@ TAG = re.compile(r'[0-9a-f]{12}')
 
 class DeviceChanged(RemoteError):
     """A probe observed a different owner or runtime, rather than a failed read."""
+
+
+class NativeAttempt(InstallAttempt):
+    """Recognize a bound native command's structured or transport deadline."""
+    def __init__(self, ssh, target, operation):
+        super().__init__(ssh, target)
+        self.operation = operation
+
+    def root(self, *args, **kwargs):
+        try:
+            result = super().root(*args, **kwargs)
+        except Cancelled:
+            raise
+        except RemoteError as error:
+            if (kwargs.get('timeout') == NATIVE_TIMEOUT
+                    and str(error) == f'SSH exceeded its {NATIVE_TIMEOUT:g}-second deadline. '
+                    'Remote completion was not confirmed.'):
+                self.timed_out = True
+            raise
+        if self.operation == 'uninstall' and result.code == 1:
+            try:
+                payload = json.loads(result.stdout)
+            except (ValueError, UnicodeError):
+                return result
+            self.timed_out = (type(payload) is dict and payload.get('ok') is False
+                              and 'source' not in payload
+                              and payload.get('errorCode') == 'rootd_command_timeout'
+                              and payload.get('error') == 'rootd_command_timeout')
+        return result
 
 
 def binding_for(storage, host_id, device_id, identity, previous):
@@ -31,7 +63,7 @@ def binding_for(storage, host_id, device_id, identity, previous):
 
 def probe(ssh, request):
     result = ssh.root(['python3', '-B', '-c', PROBE_SOURCE],
-                      stdin=json.dumps(request).encode(), timeout=120, capture=16384)
+                      stdin=json.dumps(request).encode(), timeout=60, capture=16384)
     try:
         response = json.loads(result.stdout)
     except (ValueError, UnicodeError) as error:
@@ -42,10 +74,11 @@ def probe(ssh, request):
             raise DeviceChanged('Native APK runtime changed')
         raise RemoteError('Native APK state is unconfirmed')
     if (set(response) != {'ok', 'device_id', 'binding', 'package', 'sha256', 'result',
-                         'path', 'actual_sha256', 'update_time', 'runtime_pid'}
+                         'path', 'actual_sha256', 'update_time', 'runtime_pid', 'busy', 'system'}
             or type(response['device_id']) is not int
             or any(response[k] != request[k] for k in ('device_id', 'binding', 'package', 'sha256'))
             or type(response['runtime_pid']) is not int or response['runtime_pid'] <= 0
+            or type(response['busy']) is not bool or type(response['system']) is not bool
             or request['runtime_pid'] is not None and response['runtime_pid'] != request['runtime_pid']
             or response['update_time'] is not None and (type(response['update_time']) is not str
                                                        or len(response['update_time']) > 100)):
@@ -56,8 +89,9 @@ def probe(ssh, request):
             raise RemoteError('Invalid absent APK response')
     elif state in ('installed', 'mismatch'):
         package = request['package']
-        if (type(path) is not str or not path.startswith('/data/app/')
-                or ('/' + package + '-') not in path or not path.endswith('/base.apk')
+        if (type(path) is not str or not path.startswith('/')
+                or not response['system'] and (not path.startswith('/data/app/')
+                    or ('/' + package + '-') not in path or not path.endswith('/base.apk'))
                 or '..' in path or any(character.isspace() for character in path)
                 or type(actual) is not str or not SHA.fullmatch(actual)
                 or (state == 'installed') != (actual == request['sha256'])):
@@ -67,17 +101,19 @@ def probe(ssh, request):
     return response
 
 
-def retire(jobs, ssh, host_id, device_id, identity, previous, old_apk, new_apk, log):
+def retire(jobs, ssh, host_id, device_id, identity, previous, old_apk, new_apk, log,
+           allow_recovery=True):
     if old_apk is None:
         return None
     for index in range(len(DELAYS) + 1):
         log.check()
+        binding_for(jobs.storage, host_id, device_id, identity, previous)
         try:
             return replace_step(ssh, device_id, identity, old_apk, new_apk)
         except Cancelled:
             raise
         except RemoteError as error:
-            if str(error) != PENDING or index == len(DELAYS):
+            if not allow_recovery or str(error) != PENDING or index == len(DELAYS):
                 raise
             binding_for(jobs.storage, host_id, device_id, identity, previous)
             log.write(f'phone-{device_id}: waiting for native APK retirement ({index + 1}/{len(DELAYS)})\n',
@@ -87,60 +123,95 @@ def retire(jobs, ssh, host_id, device_id, identity, previous, old_apk, new_apk, 
 
 def install(jobs, ssh, host_id, device_id, identity, previous, old_apk, new_apk,
             parameters, target, log):
+    allow_recovery = parameters.get('allow_recovery', True)
+    if type(allow_recovery) is not bool:
+        raise RemoteError('allow_recovery must be a boolean')
     log.check()
     binding = binding_for(jobs.storage, host_id, device_id, identity, previous)
-    proof = retire(jobs, ssh, host_id, device_id, identity, previous, old_apk, new_apk, log)
-    if binding_for(jobs.storage, host_id, device_id, identity, previous) != binding:
-        raise RemoteError('APK device changed during native retirement')
-    baseline, request = None, None
-    try:
-        package = manifest_name(parameters['source'], new_apk['sha256'])
-        if type(package) is not str or not PACKAGE.fullmatch(package):
-            raise RemoteError('Invalid APK manifest package')
-        request = {'device_id': device_id, 'binding': binding, 'package': package,
-                   'sha256': new_apk['sha256'], 'runtime_pid': None}
-        log.check()
-        baseline = probe(ssh, request)
-    except Cancelled:
-        raise
-    except DeviceChanged:
-        raise
-    except (RemoteError, OSError):
-        log.write(f'phone-{device_id}: initial APK readback unavailable; using native installer\n', force=True)
+    package = manifest_name(parameters['source'], new_apk['sha256'])
+    if type(package) is not str or not PACKAGE.fullmatch(package):
+        raise RemoteError('Invalid APK manifest package')
+    request = {'device_id': device_id, 'binding': binding, 'package': package,
+               'sha256': new_apk['sha256'], 'runtime_pid': None}
 
-    log.check()
-    if binding_for(jobs.storage, host_id, device_id, identity, previous) != binding:
-        raise RemoteError('APK device changed before native installation')
-    attempt = InstallAttempt(ssh, target)
-    try:
-        jobs._fleet(attempt, ['run', str(device_id), '--', 'app', 'install', target], log,
-                    launcher=FLEET)
-        return proof, False
-    except Cancelled:
-        raise
-    except RemoteError as failure:
-        if not attempt.timed_out:
-            raise
-        if baseline is None:
-            raise RemoteError('Native APK timeout remains unconfirmed without initial readback') from failure
-        request = {**request, 'runtime_pid': baseline['runtime_pid']}
-        for delay in DELAYS:
+    def read():
+        log.check()
+        if binding_for(jobs.storage, host_id, device_id, identity, previous) != binding:
+            raise DeviceChanged('APK device changed during fresh installation')
+        observed = probe(ssh, request)
+        if binding_for(jobs.storage, host_id, device_id, identity, previous) != binding:
+            raise DeviceChanged('APK binding changed during installation readback')
+        if observed['system']:
+            raise RemoteError('Fresh installation cannot remove a system package')
+        return observed
+
+    def ready(observed):
+        if observed['busy']:
+            raise RemoteError('Android has an active or unrecognized install session')
+
+    def confirm(state, delays, operation):
+        for delay in delays:
             log.check()
-            time.sleep(delay)
+            if delay:
+                time.sleep(delay)
             log.check()
-            if binding_for(jobs.storage, host_id, device_id, identity, previous) != request['binding']:
-                raise RemoteError('APK device changed after native timeout') from failure
             try:
-                observed = probe(ssh, request)
-            except Cancelled:
-                raise
-            except DeviceChanged:
+                observed = read()
+            except (Cancelled, DeviceChanged):
                 raise
             except (RemoteError, OSError):
                 continue
-            if (observed['result'] == 'installed'
-                    and (baseline['result'] == 'absent' or observed['path'] != baseline['path'])):
-                log.write(f'phone-{device_id}: native APK late completion verified by changed installation and SHA-256\n',
-                          force=True)
-                return proof, False
-        raise RemoteError('Native APK timeout remains unconfirmed; automatic replay was not attempted') from failure
+            if observed['result'] == state and not observed['busy']:
+                return observed
+        raise RemoteError(f'Native APK {operation} remains unconfirmed; automatic replay was not attempted')
+
+    initial = read()
+    ready(initial)
+    request['runtime_pid'] = initial['runtime_pid']
+    proof = retire(jobs, ssh, host_id, device_id, identity, previous, old_apk, new_apk, log,
+                   allow_recovery=allow_recovery)
+    current = read()
+    ready(current)
+
+    def execute(operation, argument):
+        log.check()
+        if binding_for(jobs.storage, host_id, device_id, identity, previous) != binding:
+            raise DeviceChanged('APK device changed before native command')
+        attempt = NativeAttempt(ssh, target, operation)
+        try:
+            jobs._fleet(attempt, ['run', str(device_id), '--', 'app', operation, argument], log,
+                        launcher=FLEET, timeout=NATIVE_TIMEOUT)
+            return None
+        except Cancelled:
+            raise
+        except RemoteError as error:
+            if not allow_recovery or not attempt.timed_out:
+                raise
+            log.write(f'phone-{device_id}: native {operation} timed out; checking completion without replay\n',
+                      force=True)
+            return error
+
+    if current['result'] != 'absent':
+        log.write(f'phone-{device_id}: removing the selected APK package before fresh native installation\n',
+                  force=True)
+        uncertain = execute('uninstall', package)
+        try:
+            current = confirm('absent', RECOVERY_DELAYS if uncertain else CONFIRM_DELAYS, 'removal')
+        except RemoteError as error:
+            if uncertain:
+                raise error from uncertain
+            raise
+    ready(current)
+    # Absence is established before submission, so an exact later readback
+    # cannot be mistaken for an already-installed copy of the selected APK.
+    uncertain = execute('install', target)
+    try:
+        confirm('installed', RECOVERY_DELAYS if allow_recovery else (0,), 'installation')
+    except RemoteError as error:
+        if uncertain:
+            raise error from uncertain
+        raise
+    if uncertain:
+        log.write(f'phone-{device_id}: native APK late completion verified by fresh installation and SHA-256\n',
+                  force=True)
+    return proof, False

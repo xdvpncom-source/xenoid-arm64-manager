@@ -56,6 +56,30 @@ class Probe:
         require(result.returncode == 0, 'android_read_failed')
         return result.stdout.decode('utf-8').strip()
 
+    def active(self):
+        listing = self.android('dumpsys', 'package', 'installs')
+        _, start, tail = listing.partition('Active install sessions:')
+        active, finish, _ = tail.partition('Finalized install sessions:')
+        require(start and finish, 'unknown_installer_state')
+        if not active.strip():
+            return False
+        parts = re.split(r'(?m)^[ \t]*Active Session [0-9]+:[ \t]*$', active)
+        if len(parts) < 2 or parts[0].strip():
+            return True
+        return any(re.findall(r'\bmDestroyed=(\w+)', item) != ['true']
+                   or set(re.findall(r'\bisStaged=(\w+)', item)) != {'false'}
+                   for item in parts[1:])
+
+    def system(self, package):
+        listing = self.android('pm', 'list', 'packages', '-s', '-u', '--user', '0')
+        names = set()
+        for line in listing.splitlines():
+            require(line.startswith('package:') and LIST_PACKAGE.fullmatch(line[8:])
+                    and line[8:] not in names, 'invalid_system_listing')
+            names.add(line[8:])
+        require('android' in names, 'incomplete_system_listing')
+        return package in names
+
     def inspect(self):
         self.guard()
         require(self.android('getprop', 'sys.boot_completed') == '1'
@@ -72,13 +96,16 @@ class Probe:
             packages[package] = path
         require(packages.get('android', '').startswith('/'), 'incomplete_package_listing')
         package = self.request['package']
+        system = self.system(package)
+        busy = self.active()
         path, actual, update = None, None, None
         if package not in packages:
             result = 'absent'
         else:
             path = packages[package]
-            require(path.startswith('/data/app/') and ('/' + package + '-') in path
-                    and path.endswith('/base.apk') and '..' not in path
+            require(path.startswith('/') and (system or path.startswith('/data/app/')
+                    and ('/' + package + '-') in path and path.endswith('/base.apk'))
+                    and '..' not in path
                     and not any(character.isspace() for character in path)
                     and self.android('pm', 'path', '--user', '0', package) == 'package:' + path,
                     'ambiguous_package')
@@ -90,10 +117,11 @@ class Probe:
             details = self.android('dumpsys', 'package', package)
             updates = re.findall(r'(?m)^\s*lastUpdateTime=([^\r\n]{1,100})$', details)
             update = updates[0] if len(updates) == 1 else None
+        busy = self.active() or busy
         self.guard()
         return {key: self.request[key] for key in ('device_id', 'binding', 'package', 'sha256')} | {
             'ok': True, 'result': result, 'path': path, 'actual_sha256': actual,
-            'update_time': update, 'runtime_pid': self.pid}
+            'update_time': update, 'runtime_pid': self.pid, 'busy': busy, 'system': system}
 
 
 def run(request):

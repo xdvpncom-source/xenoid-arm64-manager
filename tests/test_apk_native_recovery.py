@@ -47,11 +47,12 @@ PATH = '/data/app/~~opaque/org.example.qa-first/base.apk'
 NEW_PATH = '/data/app/~~opaque/org.example.qa-second/base.apk'
 
 
-def response(state='installed', path=PATH, pid=123):
+def response(state='installed', path=PATH, pid=123, busy=False, system=False):
     return {'ok': True, 'device_id': 5, 'binding': dict(IDENTITY), 'package': PACKAGE,
             'sha256': SHA, 'result': state, 'path': None if state == 'absent' else path,
             'actual_sha256': None if state == 'absent' else ('c' * 64 if state == 'mismatch' else SHA),
-            'update_time': None if state == 'absent' else '2026-12-19 01:00:00', 'runtime_pid': pid}
+            'update_time': None if state == 'absent' else '2026-12-19 01:00:00', 'runtime_pid': pid,
+            'busy': busy, 'system': system}
 
 
 def request(pid=None):
@@ -66,53 +67,135 @@ class NativeController(unittest.TestCase):
         self.identity = dict(IDENTITY)
         self.old = {'sha256': 'c' * 64}
         self.new = {'sha256': SHA}
+        self.parameters = {}
         self.proof = {'ok': True, 'previous_package': PACKAGE, 'user': 0}
         self.jobs.storage.installed_apk_binding.return_value = self.previous
-        self.retire = self.replace('replace_step', return_value=self.proof)
+        self.events = []
+        self.state = response()
+        self.retire = self.replace('replace_step', side_effect=self.preparation)
         self.manifest = self.replace('manifest_name', return_value=PACKAGE)
-        self.probe = self.replace('probe', return_value=response())
+        self.probe = self.replace('probe', side_effect=self.observe)
         sleeping = patch.object(ctl.time, 'sleep')
         self.sleep = sleeping.start()
         self.addCleanup(sleeping.stop)
         self.target = '/tmp/xenoid-fleet-apk.0123456789/package.apk'
+        self.jobs._fleet.side_effect = self.native
 
     def replace(self, name, **kwargs):
         p = patch.object(ctl, name, **kwargs)
         self.addCleanup(p.stop)
         return p.start()
 
+    def preparation(self, *_args):
+        self.events.append(('retire',))
+        return self.proof
+
+    def observe(self, _ssh, _request):
+        self.events.append(('read', self.state['result']))
+        return copy.deepcopy(self.state)
+
+    def native(self, _connection, argv, *_args, **kwargs):
+        self.assertEqual(kwargs, {'launcher': '/usr/local/bin/xenoid-fleet', 'timeout': 180})
+        self.events.append((argv[-2], argv[-1]))
+        self.state = response('absent') if argv[-2] == 'uninstall' else response(path=NEW_PATH)
+
     def call(self):
         return ctl.install(self.jobs, self.ssh, 41, 5, self.identity, self.previous,
-                           self.old, self.new, {'source': '/tmp/original.apk'}, self.target, self.log)
+                           self.old, self.new, {'source': '/tmp/original.apk', **self.parameters},
+                           self.target, self.log)
 
-    def timeout(self):
-        result = SimpleNamespace(code=1, stdout=json.dumps({
-            'ok': False, 'source': self.target, 'error': 'rootd_command_timeout',
-            'errorCode': 'rootd_command_timeout'}).encode())
-        self.ssh.root.return_value = result
-        def fail(connection, *_args, **_kwargs):
-            connection.root(['native installer'])
-            raise RemoteError('native timeout')
-        self.jobs._fleet.side_effect = fail
+    def timeout(self, operation='install', complete=True):
+        payload = {'ok': False, 'error': 'rootd_command_timeout', 'errorCode': 'rootd_command_timeout'}
+        if operation == 'install':
+            payload['source'] = self.target
+        self.ssh.root.return_value = SimpleNamespace(code=1, stdout=json.dumps(payload).encode())
+        def native(connection, argv, *args, **kwargs):
+            if argv[-2] != operation or complete:
+                self.native(connection, argv, *args, **kwargs)
+            else:
+                self.events.append((argv[-2], argv[-1]))
+            if argv[-2] == operation:
+                connection.root(['native installer'], timeout=180)
+                raise RemoteError('native timeout')
+        self.jobs._fleet.side_effect = native
 
-    def assert_one_native_call(self):
-        self.jobs._fleet.assert_called_once()
-        self.assertEqual(self.jobs._fleet.call_args.args[1],
-                         ['run', '5', '--', 'app', 'install', self.target])
-        self.assertEqual(self.jobs._fleet.call_args.kwargs['launcher'], '/usr/local/bin/xenoid-fleet')
+    def assert_native_calls(self, operations=('uninstall', 'install')):
+        calls = self.jobs._fleet.call_args_list
+        self.assertEqual([call.args[1][-2] for call in calls], list(operations))
+        for call in calls:
+            op, argument = call.args[1][-2:]
+            self.assertEqual(call.args[1], ['run', '5', '--', 'app', op, argument])
+            self.assertEqual(argument, PACKAGE if op == 'uninstall' else self.target)
+            self.assertEqual(call.kwargs, {'launcher': '/usr/local/bin/xenoid-fleet', 'timeout': 180})
 
-    def test_native_success_uses_one_install_and_no_post_readback(self):
+    def test_existing_same_bytes_are_removed_then_installed_fresh_in_both_modes(self):
+        for allow in (True, False):
+            with self.subTest(allow=allow):
+                self.state = response()
+                self.events.clear()
+                self.jobs._fleet.reset_mock()
+                self.parameters = {'allow_recovery': allow}
+                self.assertEqual(self.call(), (self.proof, False))
+                self.assert_native_calls()
+                self.assertEqual(self.events, [
+                    ('read', 'installed'), ('retire',), ('read', 'installed'),
+                    ('uninstall', PACKAGE), ('read', 'absent'),
+                    ('install', self.target), ('read', 'installed')])
+
+    def test_absent_package_skips_uninstall_and_uses_one_native_install(self):
+        self.state = response('absent')
         self.assertEqual(self.call(), (self.proof, False))
-        self.assert_one_native_call()
-        self.probe.assert_called_once()
+        self.assert_native_calls(('install',))
+        self.assertEqual(self.events[-2:], [('install', self.target), ('read', 'installed')])
 
-    def test_pending_retirement_retries_preparation_then_one_native_install(self):
+    def test_incoming_manifest_package_is_used_even_if_prior_label_differs(self):
+        self.previous['name'] = 'another-file-name.apk'
+        self.proof['previous_package'] = 'org.other.previous'
+        self.assertEqual(self.call(), (self.proof, False))
+        self.assert_native_calls()
+
+    def test_existing_different_bytes_are_replaced_through_same_fresh_sequence(self):
+        self.state = response('mismatch')
+        self.assertEqual(self.call(), (self.proof, False))
+        self.assert_native_calls()
+        self.assertEqual(self.events[-4:], [('uninstall', PACKAGE), ('read', 'absent'),
+                                            ('install', self.target), ('read', 'installed')])
+
+    def test_unknown_busy_system_or_manifest_failure_prevents_all_mutations(self):
+        for state in (response(busy=True), response(system=True)):
+            with self.subTest(state=state):
+                self.state = state
+                with self.assertRaises(RemoteError):
+                    self.call()
+        self.probe.side_effect = RemoteError('read unavailable')
+        with self.assertRaisesRegex(RemoteError, 'read unavailable'):
+            self.call()
+        self.probe.side_effect = self.observe
+        for invalid in (None, '', 'not a package', 'org.example.qa;rm'):
+            self.manifest.return_value = invalid
+            with self.subTest(invalid=invalid), self.assertRaises(RemoteError):
+                self.call()
+        self.manifest.side_effect = RemoteError('APK changed')
+        with self.assertRaises(RemoteError):
+            self.call()
+        self.retire.assert_not_called()
+        self.jobs._fleet.assert_not_called()
+
+    def test_pending_retirement_retries_preparation_then_native_fresh_sequence(self):
         self.retire.side_effect = [RemoteError(ctl.PENDING), RemoteError(ctl.PENDING), self.proof]
         self.assertEqual(self.call(), (self.proof, False))
         self.assertEqual(self.retire.call_count, 3)
-        self.assert_one_native_call()
+        self.assert_native_calls()
         self.sleep.assert_any_call(1)
         self.sleep.assert_any_call(2)
+
+    def test_native_only_pending_retirement_stops_after_first_error(self):
+        self.parameters = {'allow_recovery': False}
+        self.retire.side_effect = RemoteError(ctl.PENDING)
+        with self.assertRaisesRegex(RemoteError, 'superseded_apk_regeneration_pending'):
+            self.call()
+        self.retire.assert_called_once()
+        self.jobs._fleet.assert_not_called()
 
     def test_retirement_exhaustion_never_starts_install(self):
         self.retire.side_effect = RemoteError(ctl.PENDING)
@@ -120,79 +203,71 @@ class NativeController(unittest.TestCase):
             self.call()
         self.assertEqual(self.retire.call_count, len(ctl.DELAYS) + 1)
         self.jobs._fleet.assert_not_called()
-        self.probe.assert_not_called()
 
-    def test_changed_binding_during_retirement_never_starts_install(self):
-        self.retire.side_effect = RemoteError(ctl.PENDING)
-        self.jobs.storage.installed_apk_binding.return_value = None
-        with self.assertRaisesRegex(RemoteError, 'binding changed'):
-            self.call()
-        self.jobs._fleet.assert_not_called()
-
-    def test_native_timeout_late_completion_requires_new_path(self):
+    def test_install_timeout_confirms_late_exact_fresh_completion_without_replay(self):
         self.timeout()
-        self.probe.side_effect = [response(), response(path=NEW_PATH)]
         self.assertEqual(self.call(), (self.proof, False))
-        self.assert_one_native_call()
+        self.assert_native_calls()
         self.ssh.root.assert_called_once()
         self.assertEqual(self.probe.call_args.args[1]['runtime_pid'], 123)
 
-    def test_same_existing_artifact_does_not_confirm_timeout(self):
-        self.timeout()
-        with self.assertRaisesRegex(RemoteError, 'timeout remains unconfirmed'):
-            self.call()
-        self.assert_one_native_call()
-        self.assertEqual(self.probe.call_count, 1 + len(ctl.DELAYS))
+    def test_uninstall_timeout_confirms_absence_then_installs_once(self):
+        self.timeout('uninstall')
+        self.assertEqual(self.call(), (self.proof, False))
+        self.assert_native_calls()
         self.ssh.root.assert_called_once()
 
-    def test_absent_baseline_can_confirm_new_exact_install(self):
-        self.timeout()
-        self.probe.side_effect = [response('absent'), response()]
-        self.assertEqual(self.call(), (self.proof, False))
-        self.assert_one_native_call()
-
-    def test_mismatch_and_absent_after_timeout_do_not_confirm(self):
-        for after in (response('absent'), response('mismatch', NEW_PATH)):
-            with self.subTest(after=after['result']):
-                self.jobs._fleet.reset_mock()
-                self.timeout()
-                self.probe.side_effect = [response()] + [after] * len(ctl.DELAYS)
-                with self.assertRaisesRegex(RemoteError, 'timeout remains unconfirmed'):
-                    self.call()
-                self.assert_one_native_call()
-
-    def test_unavailable_baseline_still_native_but_never_confirms_timeout(self):
-        self.timeout()
-        self.probe.side_effect = RemoteError('initial readback unavailable')
-        with self.assertRaisesRegex(RemoteError, 'without initial readback'):
+    def test_uncertain_uninstall_never_replays_or_starts_install(self):
+        self.timeout('uninstall', complete=False)
+        with self.assertRaisesRegex(RemoteError, 'removal remains unconfirmed'):
             self.call()
-        self.assert_one_native_call()
-        self.probe.assert_called_once()
+        self.assert_native_calls(('uninstall',))
+        self.ssh.root.assert_called_once()
 
-    def test_other_native_error_propagates_without_readback_retry(self):
+    def test_uncertain_install_never_replays(self):
+        self.timeout('install', complete=False)
+        with self.assertRaisesRegex(RemoteError, 'installation remains unconfirmed'):
+            self.call()
+        self.assert_native_calls()
+        self.ssh.root.assert_called_once()
+
+    def test_successful_uninstall_reply_still_requires_absence_before_install(self):
+        def no_change(_connection, argv, *_args, **_kwargs):
+            self.events.append((argv[-2], argv[-1]))
+        self.jobs._fleet.side_effect = no_change
+        with self.assertRaisesRegex(RemoteError, 'removal remains unconfirmed'):
+            self.call()
+        self.assert_native_calls(('uninstall',))
+
+    def test_native_only_errors_return_without_late_readback_or_replay(self):
+        self.parameters = {'allow_recovery': False}
+        for operation, reads in (('uninstall', 2), ('install', 3)):
+            with self.subTest(operation=operation):
+                self.state = response()
+                self.probe.reset_mock()
+                self.jobs._fleet.reset_mock()
+                self.timeout(operation)
+                with self.assertRaisesRegex(RemoteError, 'native timeout'):
+                    self.call()
+                self.assert_native_calls(('uninstall',) if operation == 'uninstall' else ('uninstall', 'install'))
+                self.assertEqual(self.probe.call_count, reads)
+
+    def test_other_native_errors_propagate_without_readback_retry(self):
         self.jobs._fleet.side_effect = RemoteError('rootd rejected')
         with self.assertRaisesRegex(RemoteError, 'rootd rejected'):
             self.call()
-        self.assert_one_native_call()
-        self.probe.assert_called_once()
+        self.assert_native_calls(('uninstall',))
+        self.assertEqual(self.probe.call_count, 2)
 
     def test_cancellation_always_propagates(self):
         for operation in (self.retire, self.probe, self.jobs._fleet):
             with self.subTest(operation=operation):
-                self.retire.reset_mock(side_effect=True)
-                self.probe.reset_mock(side_effect=True)
-                self.jobs._fleet.reset_mock(side_effect=True)
+                self.retire.side_effect = self.preparation
+                self.probe.side_effect = self.observe
+                self.jobs._fleet.side_effect = self.native
                 operation.side_effect = Cancelled('cancelled')
                 with self.assertRaises(Cancelled):
                     self.call()
-
-    def test_binding_changes_after_timeout_never_acknowledge(self):
-        self.timeout()
-        self.jobs.storage.installed_apk_binding.side_effect = [self.previous] * 3 + [None]
-        with self.assertRaisesRegex(RemoteError, 'binding changed'):
-            self.call()
-        self.assert_one_native_call()
-        self.probe.assert_called_once()
 
     def test_known_bad_binding_and_identity_prevent_retirement_and_native(self):
         self.jobs.storage.installed_apk_binding.return_value = None
@@ -206,52 +281,87 @@ class NativeController(unittest.TestCase):
         self.jobs._fleet.assert_not_called()
         self.probe.assert_not_called()
 
-    def test_binding_change_during_baseline_prevents_native(self):
+    def test_binding_change_during_baseline_prevents_retirement_and_native(self):
         def baseline(*_args):
             self.jobs.storage.installed_apk_binding.return_value = None
             return response()
         self.probe.side_effect = baseline
         with self.assertRaisesRegex(RemoteError, 'binding changed'):
             self.call()
+        self.retire.assert_not_called()
         self.jobs._fleet.assert_not_called()
 
-    def test_unavailable_baseline_does_not_block_known_native_success(self):
-        self.probe.side_effect = RemoteError('read unavailable')
-        self.assertEqual(self.call(), (self.proof, False))
-        self.assert_one_native_call()
-
-    def test_confirmed_runtime_change_prevents_native_or_late_acknowledgement(self):
+    def test_runtime_changes_before_or_after_removal_prevent_install(self):
         self.probe.side_effect = ctl.DeviceChanged('runtime_changed')
         with self.assertRaises(ctl.DeviceChanged):
             self.call()
         self.jobs._fleet.assert_not_called()
-        self.timeout()
-        self.probe.side_effect = [response(), ctl.DeviceChanged('runtime_changed')]
+        self.probe.side_effect = [response(), response(), ctl.DeviceChanged('runtime_changed')]
         with self.assertRaises(ctl.DeviceChanged):
             self.call()
-        self.assert_one_native_call()
+        self.assert_native_calls(('uninstall',))
 
-    def test_default_and_true_router_use_native_recovery_but_false_stays_native_only(self):
-        router_source = (ROOT / 'addons/apk-install-mode/routing.py').read_bytes()
-        fake = SimpleNamespace(install=Mock(return_value=('native-recovery', False)))
+    def test_malformed_flag_prevents_any_remote_action(self):
+        for value in (0, 1, None, 'false', [], {}):
+            self.parameters = {'allow_recovery': value}
+            with self.subTest(value=value), self.assertRaisesRegex(RemoteError, 'boolean'):
+                self.call()
+        self.manifest.assert_not_called()
+        self.retire.assert_not_called()
+        self.probe.assert_not_called()
+        self.jobs._fleet.assert_not_called()
+
+    def test_default_and_both_router_modes_forward_to_same_fresh_handler(self):
+        source = (STAGE / 'routing.py').read_bytes()
+        fake = SimpleNamespace(install=Mock(return_value=('fresh', False)))
         with patch.dict(sys.modules, {
                 '__APK_RECOVERY_MODULE__': fake,
-                'remote': SimpleNamespace(RemoteError=RemoteError),
-                'apk_replacement': SimpleNamespace(replace_step=Mock(return_value=self.proof))}):
+                'remote': SimpleNamespace(RemoteError=RemoteError)}):
             route = {}
-            exec(compile(router_source, 'routing.py', 'exec'), route)
+            exec(compile(source, 'routing.py', 'exec'), route)
         args = (self.jobs, self.ssh, 41, 5, dict(IDENTITY), self.previous, self.old, self.new)
-        for parameters in ({}, {'allow_recovery': True}):
-            self.assertEqual(route['install'](*args, parameters, self.target, self.log),
-                             ('native-recovery', False))
+        for parameters in ({}, {'allow_recovery': True}, {'allow_recovery': False}):
+            self.assertEqual(route['install'](*args, parameters, self.target, self.log), ('fresh', False))
+            self.assertEqual(fake.install.call_args.args[8], parameters)
         for bad in (0, 1, None, 'false'):
             with self.assertRaises(RemoteError):
                 route['install'](*args, {'allow_recovery': bad}, self.target, self.log)
-        self.assertEqual(fake.install.call_count, 2)
-        self.assertEqual(route['install'](*args, {'allow_recovery': False}, self.target, self.log),
-                         (self.proof, False))
-        self.assert_one_native_call()
-        self.assertEqual(fake.install.call_count, 2)
+        self.assertEqual(fake.install.call_count, 3)
+        self.jobs._fleet.assert_not_called()
+
+
+class NativeDeadlines(unittest.TestCase):
+    def test_structured_install_timeout_requires_exact_upload(self):
+        for source, expected in (('/tmp/upload.apk', True), ('/tmp/another.apk', False)):
+            ssh = Mock()
+            ssh.root.return_value = SimpleNamespace(code=1, stdout=json.dumps({
+                'ok': False, 'source': source, 'errorCode': 'rootd_command_timeout',
+                'error': 'rootd_command_timeout'}).encode())
+            attempt = ctl.NativeAttempt(ssh, '/tmp/upload.apk', 'install')
+            attempt.root(['installer'], timeout=180)
+            self.assertEqual(attempt.timed_out, expected)
+
+    def test_uninstall_timeout_rejects_unexpected_source_or_error(self):
+        for addition, expected in (({}, True), ({'source': '/tmp/upload.apk'}, False),
+                                   ({'error': 'other'}, False)):
+            ssh = Mock()
+            ssh.root.return_value = SimpleNamespace(code=1, stdout=json.dumps({
+                'ok': False, 'errorCode': 'rootd_command_timeout', 'error': 'rootd_command_timeout',
+                **addition}).encode())
+            attempt = ctl.NativeAttempt(ssh, '/tmp/upload.apk', 'uninstall')
+            attempt.root(['uninstall'], timeout=180)
+            self.assertEqual(attempt.timed_out, expected)
+
+    def test_transport_timeout_must_match_exact_command_deadline(self):
+        deadline = 'SSH exceeded its 180-second deadline. Remote completion was not confirmed.'
+        for timeout, message, expected in ((180, deadline, True), (179, deadline, False),
+                                           (180, 'unrelated SSH problem', False)):
+            ssh = Mock()
+            ssh.root.side_effect = RemoteError(message)
+            attempt = ctl.NativeAttempt(ssh, '/tmp/upload.apk', 'install')
+            with self.assertRaises(RemoteError):
+                attempt.root(['installer'], timeout=timeout)
+            self.assertEqual(attempt.timed_out, expected)
 
 
 class ProbeResponse(unittest.TestCase):
@@ -271,7 +381,8 @@ class ProbeResponse(unittest.TestCase):
                 ('binding', {**IDENTITY, 'container_id': 'd' * 64}), ('package', 'org.other.qa'),
                 ('sha256', 'd' * 64), ('actual_sha256', 'c' * 64),
                 ('path', '/data/app/org.example.qa-x/../base.apk'), ('path', '/data/app/other/base.apk'),
-                ('path', '/data/app/ org.example.qa-x/base.apk'), ('result', 'unknown')):
+                ('path', '/data/app/ org.example.qa-x/base.apk'), ('result', 'unknown'),
+                ('busy', 0), ('busy', 'false'), ('system', 1), ('system', None)):
             with self.subTest(key=key, bad=bad):
                 obj = response()
                 obj[key] = bad
@@ -318,6 +429,8 @@ class ReadOnlyGuestProbe(unittest.TestCase):
             ('pm', 'path', '--user', '0', PACKAGE): 'package:' + PATH,
             ('sha256sum', PATH): SHA + '  ' + PATH,
             ('dumpsys', 'package', PACKAGE): '    lastUpdateTime=2026-12-19 01:00:00\n',
+            ('pm', 'list', 'packages', '-s', '-u', '--user', '0'): 'package:android',
+            ('dumpsys', 'package', 'installs'): 'Active install sessions:\n\nFinalized install sessions:\n',
         }
         self.calls = []
         def read_only(command, **_kwargs):
@@ -340,7 +453,8 @@ class ReadOnlyGuestProbe(unittest.TestCase):
         self.answer[('pm', 'list', 'packages', '-f', '-u', '--user', '0')] = \
             'package:/system/framework/framework-res.apk=android'
         self.assertEqual(probe.Probe(self.manager, request()).inspect(), response('absent'))
-        self.assertFalse(any(c[0] in ('sha256sum', 'dumpsys') for c in self.calls))
+        self.assertFalse(any(c[0] == 'sha256sum' or c == ('dumpsys', 'package', PACKAGE)
+                             for c in self.calls))
         self.answer[('pm', 'list', 'packages', '-f', '-u', '--user', '0')] = ''
         with self.assertRaisesRegex(RuntimeError, 'incomplete_package_listing'):
             probe.Probe(self.manager, request()).inspect()
@@ -375,11 +489,40 @@ class ReadOnlyGuestProbe(unittest.TestCase):
                 probe.validate(x)
         self.assertEqual(self.calls, [])
 
+    def test_active_sessions_and_system_packages_are_reported(self):
+        self.answer[('pm', 'list', 'packages', '-s', '-u', '--user', '0')] += '\npackage:' + PACKAGE
+        self.answer[('dumpsys', 'package', 'installs')] = (
+            'Active install sessions:\n  Active Session 8:\n'
+            '    mDestroyed=false isStaged=false\nFinalized install sessions:\n')
+        result = probe.Probe(self.manager, request()).inspect()
+        self.assertTrue(result['busy'] and result['system'])
+
+    def test_new_session_appearing_during_hash_read_is_still_busy(self):
+        with patch.object(probe.Probe, 'active', side_effect=[False, True]) as active:
+            self.assertTrue(probe.Probe(self.manager, request()).inspect()['busy'])
+        self.assertEqual(active.call_count, 2)
+
+    def test_unknown_install_sessions_cannot_report_idle(self):
+        self.answer[('dumpsys', 'package', 'installs')] = 'unrecognized package manager output'
+        with self.assertRaisesRegex(RuntimeError, 'unknown_installer_state'):
+            probe.Probe(self.manager, request()).inspect()
+
+    def test_destroyed_non_staged_session_is_idle_but_unrecognized_or_staged_is_busy(self):
+        session = ('Active install sessions:\n  Active Session 8:\n'
+                   '    mDestroyed=true isStaged=false\nFinalized install sessions:\n')
+        field = ('dumpsys', 'package', 'installs')
+        self.answer[field] = session
+        self.assertFalse(probe.Probe(self.manager, request()).inspect()['busy'])
+        self.answer[field] = session.replace('isStaged=false', 'isStaged=true')
+        self.assertTrue(probe.Probe(self.manager, request()).inspect()['busy'])
+        self.answer[field] = session.replace('mDestroyed=true', 'unrecognized=value')
+        self.assertTrue(probe.Probe(self.manager, request()).inspect()['busy'])
+
 
 class Rendering(unittest.TestCase):
     def sources(self):
         return ((STAGE / 'controller.py').read_bytes(), (STAGE / 'probe.py').read_bytes(),
-                (ROOT / 'addons/apk-install-mode/routing.py').read_bytes())
+                (STAGE / 'routing.py').read_bytes())
 
     def test_content_addressed_render_preserves_every_other_job_line(self):
         original = ('from ' + patcher.PREVIOUS_ROUTER + ' import install as install_apk_with_readback\n'

@@ -24,7 +24,9 @@ CURRENT = Path('/opt/xenoid-fleet-panel/current')
 DATABASE = Path('/var/lib/xenoid-fleet-control/fleet.sqlite3')
 SERVICES = ('xenoid-fleet-control.service',)
 HEALTH_URL = 'http://127.0.0.1:8789/'
-ROUTING_SOURCE = STAGE.parent / 'apk-install-mode/routing.py'
+ROUTING_SOURCE = STAGE / 'routing.py'
+PREVIOUS_MANIFEST_SHA = '1be3e41479e63087ed3ca90bc6b5731633a09586ad042777929bb8f326e5d0a4'
+PREVIOUS_JOBS_SHA = '0ba346e6682b1a92764a16c64f50bd7bf35fdd872472b639c97581f6ccdcf596'
 
 
 def need(condition, reason):
@@ -159,12 +161,40 @@ def check_cache(panel, paths):
              and not any(cache.glob(stem + '.*.pyc')), 'unexpected_cached_code')
 
 
+def previous_manifest(panel, history, pins):
+    """Recognize the one reviewed v1 deployment without changing its manifest."""
+    path = history / 'manifest.json'
+    if not os.path.lexists(path):
+        return None
+    raw = read(path, PREVIOUS_MANIFEST_SHA, 0o600)
+    prior = json.loads(raw)
+    need(type(prior) is dict and prior.get('version') == 1 and prior.get('baseline') == pins,
+         'unsupported_previous_manifest')
+    targets = prior.get('target')
+    need(type(targets) is dict and len(targets) == 3
+         and targets.get('jobs.py') == PREVIOUS_JOBS_SHA, 'unsupported_previous_targets')
+    prefixes = set()
+    for name, digest in targets.items():
+        if name == 'jobs.py':
+            continue
+        match = re.fullmatch(r'(panel_apk_(?:native_recovery|install_mode)_)([a-f0-9]{64})\.py', name)
+        need(match and match[2] == digest, 'unsupported_previous_artifact')
+        prefixes.add(match[1])
+        read(panel / name, digest, 0o644)
+    need(prefixes == {'panel_apk_native_recovery_', 'panel_apk_install_mode_'},
+         'unsupported_previous_scope')
+    need(type(prior.get('dependencies')) is dict and prior['dependencies'],
+         'unsupported_previous_dependencies')
+    for dependency, digest in dependency_paths(panel, prior['dependencies']).items():
+        read(dependency, digest, 0o644)
+    return prior
+
+
 def switch(panel, action):
     patch, patch_source = load_patch()
     pins = patch['PINNED']
     dependencies = dependency_paths(panel, patch['DEPENDENCIES'])
     history = panel / '.apk-native-recovery-history'
-    manifest_path = history / 'manifest.json'
     has_history = os.path.lexists(history)
     if has_history:
         trusted(history, directory=True, mode=0o700)
@@ -195,35 +225,51 @@ def switch(panel, action):
         prefixes.add(match[1])
     need(prefixes == {'panel_apk_native_recovery_', 'panel_apk_install_mode_'},
          'unexpected_module_scope')
-    manifest = json.dumps(dict(version=1, baseline=pins,
+    manifest = json.dumps(dict(version=2, baseline=pins,
                               dependencies=patch['DEPENDENCIES'],
                               target={name: sha(raw) for name, raw in updated.items()},
                               controller=sha(controller_source), probe=sha(probe_source),
                               routing=sha(routing_source), patch=sha(patch_source)),
                           sort_keys=True, separators=(',', ':')).encode() + b'\n'
+    manifest_path = history / ('manifest-' + sha(manifest) + '.json')
     if os.path.lexists(manifest_path):
         need(read(manifest_path, mode=0o600) == manifest, 'history_changed')
+    prior = previous_manifest(panel, history, pins)
+    current = original == {name: updated[name] for name in pins}
+    known_previous = prior is not None and sha(original['jobs.py']) == PREVIOUS_JOBS_SHA
     installed = any(original[name] != bases[name] for name in pins)
     if installed:
-        need(has_history and os.path.lexists(manifest_path), 'missing_history')
+        need(has_history and (known_previous or current and os.path.lexists(manifest_path)),
+             'missing_history')
         for digest in pins.values():
             read(history / (digest + '.before'), digest, 0o600)
     for name in pins:
-        need(original[name] in (bases[name], updated[name]), 'controller_changed')
+        need(original[name] in (bases[name], updated[name]) or known_previous, 'controller_changed')
     for name, raw in immutable.items():
-        if installed or os.path.lexists(panel / name):
+        if current or os.path.lexists(panel / name):
             read(panel / name, sha(raw), 0o644)
 
     def verify_dependencies():
         for path, digest in dependencies.items():
             read(path, digest, 0o644)
 
-    def verify_artifacts():
+    def verify_artifacts(required=False):
         for name, raw in immutable.items():
-            read(panel / name, sha(raw), 0o644)
+            if required or os.path.lexists(panel / name):
+                read(panel / name, sha(raw), 0o644)
+
+    def verify_history():
+        for digest in pins.values():
+            read(history / (digest + '.before'), digest, 0o600)
+        if action == 'apply' or current:
+            need(read(manifest_path, mode=0o600) == manifest, 'history_changed')
+        if prior is not None:
+            need(previous_manifest(panel, history, pins) == prior, 'history_changed')
 
     verify_dependencies()
     checked_names = [*updated, *(path.name for path in dependencies)]
+    if prior is not None:
+        checked_names.extend(prior['target'])
     check_cache(panel, checked_names)
     health(panel)
     occupied = busy()
@@ -253,7 +299,8 @@ def switch(panel, action):
             need(not busy(), 'controller_busy')
             need(CURRENT.resolve(strict=True) == panel and contents() == original, 'controller_changed')
             verify_dependencies()
-            verify_artifacts()
+            verify_history()
+            verify_artifacts(action == 'apply' or current)
             check_cache(panel, checked_names)
             for name in replacements:
                 if original[name] != target_existing[name]:
@@ -265,7 +312,8 @@ def switch(panel, action):
             need(CURRENT.resolve(strict=True) == panel and contents() == target_existing,
                  'controller_changed')
             verify_dependencies()
-            verify_artifacts()
+            verify_history()
+            verify_artifacts(action == 'apply' or current)
         except BaseException:
             if starting:
                 need(not busy(), 'recovery_busy')
@@ -287,6 +335,7 @@ def switch(panel, action):
     actual = target_existing if changed else original
     return dict(ok=True, current=actual == {name: updated[name] for name in pins},
                 changed=changed, healthy=True, busy=occupied,
+                previous=sha(actual['jobs.py']) == PREVIOUS_JOBS_SHA and prior is not None,
                 files={name: sha(raw) for name, raw in actual.items()}, manifest=sha(manifest))
 
 
