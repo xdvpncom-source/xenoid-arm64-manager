@@ -172,10 +172,14 @@ class PanelCompatibility(unittest.TestCase):
             compat.BASE_API: {},
             compat.START_API: {
                 "panel_start_readiness_" + compat.START_MODULE + ".py": compat.START_MODULE},
+            compat.NATIVE_OWNER_API: {
+                "panel_start_readiness_" + compat.START_MODULE + ".py": compat.START_MODULE},
         }
         self.assertEqual(self.original_api_variants, expected)
         self.assertEqual(compat.START_API,
                          "93546bba1c6eb513d543de0955f25640a27560df3937343b1417988990c9cac1")
+        self.assertEqual(compat.NATIVE_OWNER_API,
+                         "3ed606deb9ba95f01a1d3f470c21715fa5acafa2d61dbb322545bce010da111a")
         for api_pin, dependency in expected.items():
             with self.subTest(api=api_pin):
                 pins = [api_pin, self.original_reader, *dependency.values()]
@@ -193,6 +197,19 @@ class PanelCompatibility(unittest.TestCase):
                                          "dependencies": {"qa_ui_reader.py": self.original_reader, **dependency}})
                 self.assertEqual([entry.args[0].name for entry in read.call_args_list],
                                  ["device_scripts.py", "qa_ui_reader.py", *dependency])
+
+    def test_native_owner_api_does_not_admit_changed_start_module_or_nearby_api(self):
+        for controller, helper, reason in ((compat.NATIVE_OWNER_API, "0" * 64, "dependency_changed"),
+                                           ("0" * 64, compat.START_MODULE, "panel_changed")):
+            values = [controller, self.original_reader, helper]
+            hashes = [Mock(hexdigest=Mock(return_value=value)) for value in values]
+            with self.subTest(controller=controller, helper=helper), \
+                    patch.object(compat, "_read", return_value=b"fixture"), \
+                    patch.object(compat, "TRUSTED_PANEL_APIS", self.original_api_variants), \
+                    patch.object(compat, "READER", self.original_reader), \
+                    patch.object(compat.hashlib, "sha256", side_effect=hashes), \
+                    self.assertRaisesRegex(RuntimeError, reason):
+                self.validate()
 
 
 if __name__ == "__main__":

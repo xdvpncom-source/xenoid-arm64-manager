@@ -22,7 +22,8 @@ PINS = {
     "script_host.py": ("73a1446e4eebd591de9d5103ffc62428a0715248322367e104cb69a97690a356",
                        "e6e3980c8d91179b0c10fcb3caf6f9629d531e1d7100b81c7eced5f6b7ddad6f"),
     "qa_ui_reader.py": ("e88c59ad3555aaadb28c061e2eb8d486c3ba3a4d5a108a3a4842eb5dba07354e",),
-    "identity_reservations.py": ("23df019e4699d8687401858bf38f4629794637bcc84fb46697f1f6c8d71e7bf3",),
+    "identity_reservations.py": ("23df019e4699d8687401858bf38f4629794637bcc84fb46697f1f6c8d71e7bf3",
+                                 "dbb5349342a3a886bfe4528c565f1f210195815961f13b2d1a301bd8a95d3f8e"),
 }
 
 

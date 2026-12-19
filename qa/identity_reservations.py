@@ -1,6 +1,7 @@
 """Managed GEN reservation over existing privileged SSH sync; no network service."""
 import hashlib
 from contextlib import contextmanager
+from datetime import datetime
 import fcntl
 import json
 import os
@@ -22,6 +23,7 @@ OBSERVATION_SCHEMA = "dev.xenoid.native-identity-observation/v1"
 RECOVERY_SCHEMA = "dev.xenoid.native-identity-recovery/v1"
 TERMINAL_HANDOFF_SCHEMA = "dev.xenoid.native-identity-terminal-handoff/v1"
 PRE_REQUEST_HANDOFF_SCHEMA = "dev.xenoid.native-identity-pre-request-handoff/v1"
+PRE_OWNER_HANDOFF_SCHEMA = "dev.xenoid.native-identity-pre-owner-handoff/v1"
 SCRIPT_HOST = Path(__file__).with_name("script_host.py")
 NATIVE_STATE_HOME = Path.home() / ".xenoid"
 CGROUP_ROOT = Path("/sys/fs/cgroup")
@@ -557,8 +559,54 @@ def _terminal_native_lock(binding, request):
 
 
 
+def _empty_operation_sha256(path):
+    """Bind the existing, private directory without creating an owner or transaction."""
+    def stamp():
+        info = directory(path).lstat()
+        return (path.name, info.st_dev, info.st_ino, info.st_mode, info.st_uid, info.st_gid,
+                info.st_nlink, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+    before = stamp()
+    require(not any(path.iterdir()) and stamp() == before, "identity_pre_owner_directory_changed")
+    return digest(before)
+
+
+def _pre_owner_baseline(receipt, prior):
+    """Corroborate the optional pre-journal marker against the previous commit."""
+    if "google_reset_preparation" not in receipt:
+        return
+    marker = receipt["google_reset_preparation"]
+    restore = prior.get("google_baseline_restore")
+    result = prior.get("result")
+    reset = result.get("google_reset") if isinstance(result, dict) else None
+    error = "identity_pre_owner_baseline_changed"
+    require(isinstance(marker, dict) and set(marker) == {"completed", "before_native_journal"}
+            and all(value is True for value in marker.values())
+            and prior.get("post_google") is not None and isinstance(reset, dict)
+            and all(reset.get(key) is True for key in ("ok", "registration_enabled", "checkin_requested"))
+            and isinstance(restore, dict) and set(restore) == {"ok", "before_new_native_regeneration", "restored_at"}
+            and restore["ok"] is True and restore["before_new_native_regeneration"] is True, error)
+    restored, created = restore["restored_at"], receipt.get("created_at")
+    for stamp in (restored, created):
+        require(isinstance(stamp, str) and len(stamp) == 29 and stamp.endswith("+00:00"), error)
+        try:
+            require(datetime.fromisoformat(stamp).isoformat(timespec="milliseconds") == stamp, error)
+        except ValueError:
+            raise ReservationPending(error) from None
+    require(restored <= created, error)
+
+
+def _handoff_metadata(root, paths):
+    metadata = []
+    for path in paths:
+        info = path.lstat()
+        metadata.append((str(path.relative_to(root)), info.st_dev, info.st_ino, info.st_size,
+                         info.st_mtime_ns, info.st_ctime_ns))
+    return metadata
+
+
 def _pre_request_receipt(connection, root, binding, original_run, saved, receipt, config, active, request):
-    """Attest the one interval after owner creation and before first request.
+    """Attest an operation directory before its first request, with or without an owner.
 
     The global active pointer still names the preceding committed operation.
     This function observes both operations; it never advances either of them.
@@ -568,19 +616,34 @@ def _pre_request_receipt(connection, root, binding, original_run, saved, receipt
             and isinstance(operation, str) and re.fullmatch(r"[A-Za-z0-9_.:-]{1,200}", operation)
             and operation != request.get("operation_key"), "identity_pre_request_owner_changed")
     pending_path = directory(root / hashlib.sha256(operation.encode()).hexdigest())
-    require({path.name for path in pending_path.iterdir()} == {"owner.json"},
-            "identity_pre_request_already_started")
-    owner_path = pending_path / "owner.json"
-    owner = read(owner_path)
-    require(set(owner) == {"binding", "run_id", "operation_key", "native_transaction", "context"}
-            and owner.get("binding") == binding and owner.get("run_id") == original_run
-            and owner.get("operation_key") == operation
-            and isinstance(owner.get("native_transaction"), str)
-            and re.fullmatch(r"[0-9a-f]{32}", owner["native_transaction"])
-            and owner["native_transaction"] != request.get("native_transaction"),
-            "identity_pre_request_owner_changed")
+    entries = {path.name for path in pending_path.iterdir()}
+    if entries:
+        require(entries == {"owner.json"}, "identity_pre_request_already_started")
+        owner_path = pending_path / "owner.json"
+        owner = read(owner_path)
+        require(set(owner) == {"binding", "run_id", "operation_key", "native_transaction", "context"}
+                and owner.get("binding") == binding and owner.get("run_id") == original_run
+                and owner.get("operation_key") == operation
+                and isinstance(owner.get("native_transaction"), str)
+                and re.fullmatch(r"[0-9a-f]{32}", owner["native_transaction"])
+                and owner["native_transaction"] != request.get("native_transaction"),
+                "identity_pre_request_owner_changed")
+        context = owner["context"]
+        evidence = {"owner_sha256": digest(owner), "native_transaction": owner["native_transaction"]}
+    else:
+        # managed_identity_gate saves the context before NativeGate makes this
+        # directory. Only a later, normal worker may start the native transaction.
+        owner_path = pending_path
+        evidence = {"empty_directory_sha256": _empty_operation_sha256(pending_path)}
+        context = receipt.get("identity_reservation_context")
+        require(isinstance(context, dict) and set(context) == {"scenario_sha256", "profile_plan_sha256"}
+                and set(receipt) <= {"status", "binding", "before_digest", "identity_reservation_context",
+                                     "profile_plan", "timeout", "created_at", "post_cache", "post_google",
+                                     "post_preferences", "post_cache_command_timeout", "google_reset_preparation"}
+                and ("profile_plan" not in receipt or
+                     isinstance(receipt["profile_plan"], dict) and receipt["profile_plan"]),
+                "identity_pre_owner_receipt_changed")
     short_binding = {key: binding[key] for key in ("instance_id", "resource_tag", "container_id")}
-    context = owner["context"]
     require(isinstance(context, dict) and receipt.get("status") == "pending"
             and receipt.get("binding") == short_binding
             and not any(receipt.get(key) is not None for key in
@@ -590,7 +653,7 @@ def _pre_request_receipt(connection, root, binding, original_run, saved, receipt
             and context.get("profile_plan_sha256") == (digest(receipt["profile_plan"]) if receipt.get("profile_plan") else None),
             "identity_pre_request_receipt_changed")
     stale_path = root / active["path"]
-    stale_owner_path = stale_path.parent / "owner.json"
+    stale_owner_path = directory(stale_path.parent) / "owner.json"
     stale_owner = read(stale_owner_path)
     require(request.get("schema") == REQUEST_SCHEMA and request.get("phase") == "finalize"
             and request.get("run_id") == original_run and request.get("binding") == binding
@@ -614,6 +677,24 @@ def _pre_request_receipt(connection, root, binding, original_run, saved, receipt
     prior_row = dict(rows[0])
     prior = json.loads(prior_row["document"])
     stable = request["target"].get("stableDigest")
+    if not entries:
+        # With no persisted owner, require a single, unbroken operation history
+        # and bind the prior request to this same run's source independently.
+        require(request.get("context") == {
+                    "scenario_sha256": context["scenario_sha256"],
+                    "profile_plan_sha256": digest(prior["profile_plan"]) if prior.get("profile_plan") else None}
+                and prior.get("before_digest") == request["native_before"].get("stableDigest")
+                and set(stale_owner) == {"binding", "run_id", "operation_key", "native_transaction", "context"}
+                and isinstance(request.get("native_transaction"), str)
+                and re.fullmatch(r"[0-9a-f]{32}", request["native_transaction"]),
+                "identity_pre_request_previous_uncommitted")
+        tail = connection.execute("""SELECT iteration,operation_key FROM regeneration_receipts
+            WHERE run_id=? AND (iteration>=? OR operation_key=?) ORDER BY iteration""",
+            (original_run, prior_row["iteration"], operation)).fetchall()
+        require([tuple(item) for item in tail] == [(prior_row["iteration"], request["operation_key"]),
+                                                   (saved["iteration"], operation)],
+                "identity_pre_owner_history_changed")
+        _pre_owner_baseline(receipt, prior)
     require(type(prior_row["iteration"]) is int and 0 <= prior_row["iteration"] < saved["iteration"]
             and prior.get("status") == "committed" and prior.get("binding") == short_binding
             and prior.get("native_journal") == journal
@@ -648,15 +729,11 @@ def _pre_request_receipt(connection, root, binding, original_run, saved, receipt
             "identity_pre_request_previous_uncommitted")
     paths = (root / "active.json", owner_path, stale_path, stale_owner_path,
              final_ack_path, reserve_path, reserve_ack_path, prepared_path)
-    metadata = []
-    for path in paths:
-        info = path.lstat()
-        metadata.append((str(path.relative_to(root)), info.st_dev, info.st_ino, info.st_size,
-                         info.st_mtime_ns, info.st_ctime_ns))
-    return {"owner_sha256": digest(owner), "context_sha256": digest(context),
-            "before_digest": stable, "native_transaction": owner["native_transaction"],
+    if not entries:
+        paths += (stale_path.parent, root)
+    return {**evidence, "context_sha256": digest(context), "before_digest": stable,
             "active_operation_key": request["operation_key"], "active_iteration": prior_row["iteration"],
-            "active_receipt_sha256": digest(prior), "metadata": metadata}
+            "active_receipt_sha256": digest(prior), "metadata": _handoff_metadata(root, paths)}
 
 
 def _pre_request_terminal_handoff(connection, folder, database_identity, row, saved, receipt,
@@ -664,6 +741,8 @@ def _pre_request_terminal_handoff(connection, folder, database_identity, row, sa
     require(saved["run_id"] == row["id"] and saved["iteration"] == row["iteration"],
             "identity_pre_request_owner_changed")
     before = _pre_request_receipt(connection, root, binding, row["id"], saved, receipt, config, active, request)
+    pre_owner = "empty_directory_sha256" in before
+    revision = connection.execute("PRAGMA data_version").fetchone()[0] if pre_owner else None
     connection.execute("COMMIT")
     # No native target exists yet; every kind of native pending journal blocks.
     with _terminal_native_lock(binding, None):
@@ -680,12 +759,21 @@ def _pre_request_terminal_handoff(connection, folder, database_identity, row, sa
                 and _terminal_worker(folder, remaining) == worker
                 and _recovery_database(folder)[1] == database_identity,
                 "identity_pre_request_state_changed")
-        return signed({"schema": PRE_REQUEST_HANDOFF_SCHEMA, "original_run": row["id"],
+        if pre_owner:
+            path = root / hashlib.sha256(saved["operation_key"].encode()).hexdigest()
+            paths = [root / name for name, *_ in before["metadata"]]
+            require(_empty_operation_sha256(path) == before["empty_directory_sha256"]
+                    and _handoff_metadata(root, paths) == before["metadata"]
+                    and connection.execute("PRAGMA data_version").fetchone()[0] == revision,
+                    "identity_pre_owner_state_changed")
+        return signed({"schema": PRE_OWNER_HANDOFF_SCHEMA if pre_owner else PRE_REQUEST_HANDOFF_SCHEMA,
+            "original_run": row["id"],
             "original_iteration": row["iteration"], "original_state": row["state"],
             "original_config_sha256": digest(config), "operation_key": saved["operation_key"],
             "receipt_sha256": digest(receipt), "request_sha256": request["request_sha256"],
             "binding": binding, "worker": worker, "native_journal_sha256": None,
-            "pre_request": {key: value for key, value in before.items() if key != "metadata"}}, "proof_sha256")
+            ("pre_owner" if pre_owner else "pre_request"):
+                {key: value for key, value in before.items() if key != "metadata"}}, "proof_sha256")
 
 def terminal_handoff(folder, original_run, remaining=None):
     """Attest preserved terminal work; this never reserves, finalizes or ACKs.
