@@ -31,6 +31,7 @@ class HomeAndroid(support.Android):
         self.home_routes = None
         self.home_reads = 0
         self.after_home_pid = '2417'
+        self.default_home = m.LAUNCHER
 
     def inspect_window(self, **kwargs):
         return copy.deepcopy(self.launcher if self.home else super().inspect_window(**kwargs))
@@ -49,7 +50,7 @@ class HomeAndroid(support.Android):
             return f'mCurrentFocus=Window{{a22f u0 {m.LAUNCHER}}}'
         if args == ['shell', 'cmd', 'package', 'resolve-activity', '--brief', '--user', '0',
                     '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.HOME']:
-            return m.LAUNCHER
+            return self.default_home
         if args == ['shell', 'pidof', support.PACKAGE] and self.home:
             return self.after_home_pid
         if args == ['shell', 'dumpsys', 'connectivity'] and self.home and self.home_routes is not None:
@@ -170,6 +171,47 @@ class BackgroundTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'Background VPN preservation'):
             cycle.park_verified_connection(device.before, 20, '2417', ('unused',))
         self.assertEqual(device.home_calls, 0)
+
+    def test_foreign_or_ambiguous_default_launcher_blocks_home_before_input(self):
+        for resolved in ('org.foreign/.Home', 'org.foreign/.Home\n' + m.LAUNCHER, ''):
+            with self.subTest(resolved=resolved):
+                device = HomeAndroid(existing=True)
+                device.default_home = resolved
+                cycle = m.Cycle(device)
+                cycle.deadline = 100
+                record = cycle.check._read()
+                with self.assertRaisesRegex(RuntimeError, 'Background VPN preservation'):
+                    cycle.park_verified_connection(device.before, 100, '2417', record)
+                self.assertEqual(device.home_calls, 0)
+                self.assertFalse(getattr(cycle, 'background_home_requested', False))
+
+    def test_reads_cannot_send_home_after_consuming_original_deadline_or_reserve(self):
+        for stage in ('identity', 'window', 'route', 'focus'):
+            for elapsed in (21, 110):
+                with self.subTest(stage=stage, elapsed=elapsed):
+                    self.clock.now = 0
+                    device = HomeAndroid(existing=True)
+                    cycle = m.Cycle(device)
+                    cycle.deadline = 100
+                    record = cycle.check._read()
+                    if stage == 'identity':
+                        method, target = 'verify_action_identity', cycle
+                    elif stage == 'window':
+                        method, target = 'observe', cycle
+                    elif stage == 'route':
+                        method, target = '_read', cycle.check
+                    else:
+                        method, target = 'has_focus', cycle
+                    original = getattr(target, method)
+                    def delayed(*args, **kwargs):
+                        result = original(*args, **kwargs)
+                        self.clock.now = elapsed
+                        return result
+                    with patch.object(target, method, side_effect=delayed):
+                        with self.assertRaisesRegex(RuntimeError, 'Background VPN preservation'):
+                            cycle.park_verified_connection(device.before, 100, '2417', record)
+                    self.assertEqual(device.home_calls, 0)
+                    self.assertFalse(getattr(cycle, 'background_home_requested', False))
 
 
 if __name__ == '__main__':

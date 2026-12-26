@@ -2871,6 +2871,12 @@ printf 'KEY_SENT\n'
             return None
         return token, tuple(geometry)
 
+    def default_launcher_matches(self):
+        resolved = self.check._shell("cmd", "package", "resolve-activity", "--brief", "--user", "0",
+                                     "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME")
+        components = [line.strip() for line in resolved.splitlines() if "/" in line]
+        return len(components) == 1 and self.canonical_component(components[0]) == LAUNCHER
+
     def background_connection_ready(self, w, deadline, *, expected=None):
         """Verify native UID-owned VPN state while leaving the app backgrounded."""
         if not BACKGROUND_VERIFIED_CONNECTIONS:
@@ -2879,9 +2885,7 @@ printf 'KEY_SENT\n'
         if not launcher or time.monotonic() + BACKGROUND_ROUTE_QUIET_SECONDS + 10 >= deadline:
             return False
         self.verify_action_identity("background-connection", deadline)
-        resolved = self.check._shell("cmd", "package", "resolve-activity", "--brief", "--user", "0",
-                                     "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME")
-        if not resolved or self.canonical_component(resolved.splitlines()[-1]) != LAUNCHER:
+        if not self.default_launcher_matches():
             return False
         pid = self.check._shell("pidof", self.package)
         started = time.monotonic()
@@ -2905,8 +2909,9 @@ printf 'KEY_SENT\n'
         """One guarded Home input; success still requires background route survival."""
         if not BACKGROUND_VERIFIED_CONNECTIONS:
             return
+        reserve = BACKGROUND_ROUTE_QUIET_SECONDS + RETRY_RESERVE + 10
         if (getattr(self, "background_home_requested", False)
-                or time.monotonic() + BACKGROUND_ROUTE_QUIET_SECONDS + 20 >= deadline):
+                or time.monotonic() + reserve >= deadline):
             raise RuntimeError("Background VPN preservation could not be verified")
         self.verify_action_identity("background-home", deadline)
         fresh = self.observe()
@@ -2914,8 +2919,10 @@ printf 'KEY_SENT\n'
         if (not self.confirmed_home(fresh)
                 or fresh["focus_observation"]["token"] != w["focus_observation"]["token"]
                 or self.check._shell("pidof", self.package) != pid or self.check._read() != record
+                or not self.default_launcher_matches()
                 or not self.has_focus(fresh["focus_observation"]["token"], self.main)
-                or time.monotonic() - started > 5):
+                or time.monotonic() - started > 5
+                or time.monotonic() + reserve >= deadline):
             raise RuntimeError("Background VPN preservation could not be verified")
         self.background_home_requested = True
         try:
