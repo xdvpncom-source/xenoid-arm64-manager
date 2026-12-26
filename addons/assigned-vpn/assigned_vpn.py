@@ -471,7 +471,7 @@ NOTICE_WINDOW = NOTICE_PACKAGE + "/" + NOTICE_PACKAGE + ".permission.ui.GrantPer
 
 
 def detached_notice(focus, inputs, activities, uid, package, main):
-    """Match the orphaned permission window, activity and same-task assigned caller."""
+    """Match an unroutable permission request and its same-task assigned caller."""
     def fields(key):
         return re.findall(r"(?m)^[ \t]*" + key + r"=(.+)$", focus)
 
@@ -485,7 +485,19 @@ def detached_notice(focus, inputs, activities, uid, package, main):
         return None
     # The focused app exists but InputDispatcher cannot find a window to
     # receive input. Never send Back or a tap to this phantom dialog.
-    sections = inputs.split("FocusedApplications:")
+    # Android can append an entire historical dispatcher dump for its last
+    # ANR. Only the single current dispatcher section establishes live focus.
+    dispatch = re.split(r"(?m)^Input Dispatcher State:[ \t]*$", inputs)
+    if len(dispatch) != 2:
+        return None
+    live = dispatch[1]
+    boundary = re.search(r"(?m)^\S", live)
+    if boundary:
+        live = live[:boundary.start()]
+    for field, expected in (("DispatchEnabled", "true"), ("DispatchFrozen", "false"), ("FocusedDisplayId", "0")):
+        if re.findall(r"(?m)^[ \t]*" + field + r":[ \t]*(\S+)[ \t]*$", live) != [expected]:
+            return None
+    sections = live.split("FocusedApplications:")
     if len(sections) != 2 or not re.match(
             r"\s*displayId=0, name='" + re.escape(apps[0]) + r"', dispatchingTimeout=\d+ms"
             r"\s+FocusedWindows: <none>\s+FocusRequests:\s+displayId=0, name='"
@@ -501,21 +513,35 @@ def detached_notice(focus, inputs, activities, uid, package, main):
     entries = re.split(r"(?m)^[ \t]*\* Hist +#\d+: +", body)[1:]
     if len(entries) < 2 or not entries[0] or not entries[1] or entries[0].splitlines()[0] != apps[0]:
         return None
-    caller = entries[1].splitlines()[0]
-    source = re.fullmatch(r"ActivityRecord\{[a-f0-9]+ u0 ([\w.$]+/[\w.$]+) t" + app[1] + r"\}", caller)
-    if not source or Cycle.canonical_component(source[1]) != main:
-        return None
     values = [s.strip() for s in entries[0].splitlines()]
     owners = [s for s in values if s.startswith("launchedFromUid=")]
     returns = [s for s in values if s.startswith("resultTo=")]
     if (len(owners) != 1 or not owners[0].startswith(f"launchedFromUid={uid} launchedFromPackage={package} ")
             or not owners[0].endswith(" userId=0")
-            or len(returns) != 1 or not re.fullmatch(
-                r"resultTo=" + re.escape(caller) + r" resultWho=@android:requestPermissions: resultCode=\d+", returns[0])
+            or len(returns) != 1
             or not any(s.startswith("Intent { act=android.content.pm.action.REQUEST_PERMISSIONS ")
                        and "pkg=" + NOTICE_PACKAGE + " " in s for s in values)):
         return None
-    return win[1], apps[0], caller
+    result = re.fullmatch(r"resultTo=(ActivityRecord\{[a-f0-9]+ u0 ([\w.$]+/[\w.$]+) t"
+                          + app[1] + r"\}) resultWho=@android:requestPermissions: resultCode=\d+", returns[0])
+    if not result or Cycle.canonical_component(result[2]) != main:
+        return None
+    caller = result[1]
+    preceding = entries[1].splitlines()[0]
+    overlay = None
+    if preceding != caller:
+        # A first-open ad may sit between the permission request and the
+        # MainActivity that requested it. It must be the same assigned UID,
+        # package, user and task; never treat an arbitrary visible app as caller.
+        ad = re.fullmatch(r"ActivityRecord\{[a-f0-9]+ u0 " + re.escape(package)
+                          + r"/com\.google\.android\.gms\.ads\.AdActivity t" + app[1] + r"\}", preceding)
+        ad_owners = re.findall(r"(?m)^[ \t]*launchedFromUid=(\d+) launchedFromPackage=(\S+)([^\n]*)$", entries[1])
+        if (not ad or len(entries) < 3 or not entries[2] or entries[2].splitlines()[0] != caller
+                or len(ad_owners) != 1 or ad_owners[0][:2] != (str(uid), package)
+                or re.findall(r"\buserId=(\d+)\b", ad_owners[0][2]) != ["0"]):
+            return None
+        overlay = preceding
+    return win[1], apps[0], caller, overlay
 
 
 def notice_request_matches(activities, component, package, uid):
@@ -905,6 +931,7 @@ class Cycle:
         self.notify_handled = False
         self.notice_missing = None
         self.notice_refreshed = False
+        self.notice_home_at = float("-inf")
         self.privacy_sent = False
         self.privacy_rechecks = 0
         self.privacy_notice = None
@@ -2442,12 +2469,14 @@ printf 'KEY_SENT\n'
              len(same), sum(bool(c.get("clickable")) for c in same), embedded, self.vpn_return_focus(w)==(0,0)))
 
     def refresh_detached_notice(self, w, deadline):
-        """Refocus the task once, only before Connect with no active VPN."""
-        if (self.notice_refreshed or not self.vpn_setup or self.notify_handled or self.sent
-                or self.connect_count or self.vpn_pending or self.vpn_consent_focus
-                or time.monotonic() + 70 >= deadline
-                or w.get("package") != NOTICE_PACKAGE or w.get("component") != NOTICE_WINDOW):
-            return
+        """Repair only a caller-bound permission task that has no input window.
+
+        The ad visible underneath is not the focused input target. Do not send
+        its X, Continue or Back: first restore the assigned task's real focus.
+        """
+        if (not self.vpn_setup or w.get("package") != NOTICE_PACKAGE
+                or w.get("component") != NOTICE_WINDOW):
+            return False
         shell = self.check._shell
 
         def snapshot():
@@ -2461,35 +2490,73 @@ printf 'KEY_SENT\n'
         current = snapshot()
         if not current:
             self.notice_missing = None
-            return
+            return False
+        now = time.monotonic()
         if not self.notice_missing or self.notice_missing[0] != current:
-            self.notice_missing = current, time.monotonic()
-            return
-        if time.monotonic() - self.notice_missing[1] < 20:
-            return
-        if AssignedVpnCheck(self).identity != self.check.identity:
-            raise AssignedAppRequired("Application identity changed")
-        home = shell("cmd", "package", "resolve-activity", "--brief", "--user", "0",
-                     "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME")
-        if not home or self.canonical_component(home.splitlines()[-1]) != LAUNCHER:
-            return
-        started = time.monotonic()
-        if (not no_vpn(shell("dumpsys", "connectivity")) or snapshot() != current
-                or time.monotonic() - started > 5 or time.monotonic() + 60 >= deadline):
-            return
-        self.notice_refreshed = True
-        self.retry_observation = self.check.previous = self.pending_return = None
-        self.log("Detached notification window verified before Connect, requesting Home")
-        shell("am", "start", "--user", "0", "-a", "android.intent.action.MAIN",
-              "-c", "android.intent.category.HOME", "-n", LAUNCHER)
-        time.sleep(2)
-        token = self.launcher_token(self.observe())
-        if (token and self.check._identity() == self.check.identity
-                and no_vpn(shell("dumpsys", "connectivity"))
-                and self.has_focus(token, LAUNCHER) and time.monotonic() + 45 < deadline):
-            self.device.app_open()
-            self.last_action = time.monotonic()
-            self.log("Assigned app foregrounded after detached notification window")
+            self.notice_missing = current, now
+            self.screen_hint("Assigned permission request has no input window; observing recovery")
+            return True
+        if now - self.notice_missing[1] < 20:
+            return True
+        if (time.monotonic() + 10 + RETRY_RESERVE >= deadline
+                or self.connect_count >= MAX_CONNECTS):
+            return True
+        if self.reopened:
+            self.log("Unroutable permission task remained after the one app restart")
+            raise RuntimeError("Unroutable permission window remained after app recovery")
+        self.verify_action_identity("detached-permission", deadline)
+        pid = shell("pidof", self.package)
+        if not re.fullmatch(r"[1-9][0-9]{0,8}", pid):
+            return True
+
+        # Keep the older non-destructive Home/refocus option before Connect.
+        # It is one-shot; if the same ghost still owns focus, use the bounded
+        # assigned-app restart below instead of repeating Home or blind Back.
+        if (not self.notice_refreshed and not self.sent and not self.connect_count
+                and not self.vpn_pending and not self.vpn_consent_focus
+                and no_vpn(shell("dumpsys", "connectivity"))):
+            home = shell("cmd", "package", "resolve-activity", "--brief", "--user", "0",
+                         "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME")
+            if home and self.canonical_component(home.splitlines()[-1]) == LAUNCHER:
+                started = time.monotonic()
+                if (snapshot() == current and self.check._identity() == self.check.identity
+                        and shell("pidof", self.package) == pid
+                        and no_vpn(shell("dumpsys", "connectivity"))
+                        and self.has_focus(current[0], NOTICE_WINDOW, "detached-permission-home")
+                        and time.monotonic() - started <= 5 and time.monotonic() + 60 < deadline):
+                    self.notice_refreshed = True
+                    self.notice_home_at = time.monotonic()
+                    self.retry_observation = self.check.previous = self.pending_return = None
+                    self.log("Detached permission task verified before Connect, requesting Home")
+                    shell("am", "start", "--user", "0", "-a", "android.intent.action.MAIN",
+                          "-c", "android.intent.category.HOME", "-n", LAUNCHER)
+                    time.sleep(2)
+                    token = self.launcher_token(self.observe())
+                    if (token and self.check._identity() == self.check.identity
+                            and shell("pidof", self.package) == pid
+                            and self.has_focus(token, LAUNCHER) and time.monotonic() + 45 < deadline):
+                        self.device.app_open()
+                        self.last_action = time.monotonic()
+                        self.log("Assigned app foregrounded after detached permission window")
+                    return True
+        if self.notice_refreshed and now - getattr(self, "notice_home_at", float("-inf")) < 10:
+            return True
+        # Closing only the identified requesting app cancels its own orphaned
+        # permission request. No permission is accepted and no app data is reset.
+        if snapshot() != current:
+            return True
+        checked_at = time.monotonic()
+        if (self.check._identity() != self.check.identity or shell("pidof", self.package) != pid
+                or not self.has_focus(current[0], NOTICE_WINDOW, "detached-permission-restart")
+                or time.monotonic() - checked_at > 5
+                or time.monotonic() + 10 + RETRY_RESERVE >= deadline):
+            return True
+        self.reopened = True
+        self.log("Restarting the assigned app to cancel its unroutable permission request")
+        self.device.app_close()
+        self.reopen(deadline)
+        self.log("Assigned app restarted without clearing data after detached permission window")
+        raise ResumeObservation()
 
     def optional_notice(self, w):
         if not w or not is_notification(w) or self.vpn_return_focus(w) != (0,0):
@@ -2681,7 +2748,7 @@ printf 'KEY_SENT\n'
             self.store_observation = None
         if owner == self.package and self.canonical_component(w.get("component") or "") == self.main:
             self.store_return_pending = None
-        if owner != NOTICE_PACKAGE or w.get("component") != NOTICE_WINDOW or is_notification(w):
+        if owner != NOTICE_PACKAGE or w.get("component") != NOTICE_WINDOW:
             self.notice_missing = None
         if (self.pending_return is not None and self.vpn_return_focus(w) == (0,0)
                 and self.canonical_component(w.get("component") or "") == self.main and owner==self.package):
@@ -2691,6 +2758,9 @@ printf 'KEY_SENT\n'
             self.screen("Android VPN prompt")
             self.respond_to_vpn(w, deadline)
             return
+        if owner == NOTICE_PACKAGE and w.get("component") == NOTICE_WINDOW:
+            if self.refresh_detached_notice(w, deadline):
+                return
         if owner == self.package and self.canonical_component(w.get("component") or "") == self.main:
             self.screen("VPN app home")
             if self.handle_privacy(w, deadline) or self.dismiss_sheet(w, deadline):
@@ -2711,7 +2781,6 @@ printf 'KEY_SENT\n'
         else:
             self.screen("other window")
             if owner == NOTICE_PACKAGE:
-                self.refresh_detached_notice(w, deadline)
                 return
             if self.recover_store_return(w, deadline):
                 return
