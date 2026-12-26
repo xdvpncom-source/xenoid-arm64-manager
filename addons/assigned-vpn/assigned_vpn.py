@@ -2911,8 +2911,9 @@ printf 'ROUND_DISCONNECT_SENT\n'
         if (not re.fullmatch(r"[1-9][0-9]{0,8}", pid)
                 or self.round_disconnect_pid is not None and pid != self.round_disconnect_pid):
             return False
+        # Complete the full identity/route checks before the short-lived UI proof.
         record = self.check._read()
-        if not record:
+        if not record or self.check._read() != record:
             return False
         fresh = self.observe()
         checked_at = time.monotonic()
@@ -2921,7 +2922,7 @@ printf 'ROUND_DISCONNECT_SENT\n'
         # candidate to its own root ID, then compare the shared WM identity
         # and complete semantic geometry; retain the fresh ID when consumed.
         if (not target or target[0][:4] != first[0][:4] or target[0][5:] != first[0][5:]
-                or self.check._read() != record
+                or vpn_snapshot(self.check._shell("dumpsys", "connectivity"), self.check.identity[1]) != record
                 or self.check._shell("pidof", self.package) != pid
                 or not self.has_focus(first[0][2], self.main)
                 or fresh["focus_observation"]["elapsed_seconds"] + time.monotonic() - checked_at > 5

@@ -529,9 +529,37 @@ class DisconnectConfirmationTests(unittest.TestCase):
         self.assertFalse(self.cycle.confirm_round_disconnect(w, 300))
         self.assertEqual(self.device.confirmation_commands, [])
 
-    def test_confirmation_rechecks_same_route_after_fresh_sheet(self):
+    def test_confirmation_requires_two_full_route_proofs_before_fresh_sheet(self):
         record = self.cycle.check._read()
         with patch.object(self.cycle.check, '_read', side_effect=[record, None]):
+            self.assertFalse(self.cycle.confirm_round_disconnect(self.device.inspect_window(), 300))
+        self.assertEqual(self.device.confirmation_commands, [])
+        self.assertFalse(self.cycle.round_disconnect_confirm_sent)
+
+    def test_slow_full_proofs_do_not_consume_the_final_ui_lease(self):
+        read = self.cycle.check._read
+        observe = self.cycle.observe
+        def slow_read():
+            self.clock.now += 2
+            return read()
+        def timed_window():
+            self.clock.now += 4.4
+            w = observe()
+            w['focus_observation']['elapsed_seconds'] = 4.4
+            return w
+        with patch.object(self.cycle.check, '_read', side_effect=slow_read) as reads, \
+                patch.object(self.cycle, 'observe', side_effect=timed_window):
+            self.assertTrue(self.cycle.confirm_round_disconnect(self.device.inspect_window(), 300))
+        self.assertEqual(reads.call_count, 2)
+        self.assertEqual(len(self.device.confirmation_commands), 1)
+
+    def test_route_lost_after_final_ui_still_blocks_confirmation(self):
+        observe = self.cycle.observe
+        def changed_route():
+            w = observe()
+            self.device.route_override = support.networks(owner=support.UID + 1)
+            return w
+        with patch.object(self.cycle, 'observe', side_effect=changed_route):
             self.assertFalse(self.cycle.confirm_round_disconnect(self.device.inspect_window(), 300))
         self.assertEqual(self.device.confirmation_commands, [])
         self.assertFalse(self.cycle.round_disconnect_confirm_sent)
