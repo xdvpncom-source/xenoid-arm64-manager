@@ -40,6 +40,10 @@ staged APK, and permits one targeted device restart and a bounded native retry
 after verified session release. The update targets the documented official
 controller revisions and preserves application data in that installation path.
 
+The [lightweight screenshot update](addons/light-preview/README.md) reduces grid
+previews to 320 pixels and individual screenshots to 480 pixels, with lower
+refresh frequency and bounded capture concurrency.
+
 The [QA recovery companion](addons/loop-recovery/README.md) runs on an
 existing controller. It rechecks interrupted location reads and reader
 shutdowns before queuing the same assignment. A verified Play Store ANR

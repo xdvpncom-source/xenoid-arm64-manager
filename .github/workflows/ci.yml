@@ -21,6 +21,7 @@ jobs:
       - run: python -m unittest discover -s addons/proxy-bootstrap-route -v
       - run: cd addons/proxy-bootstrap-route && sha256sum --check SHA256SUMS
       - run: cd addons/apk-installer-consistency && sha256sum --check SHA256SUMS
+      - run: cd addons/light-preview && sha256sum --check SHA256SUMS
       - run: python -m unittest discover -s addons/proxy-capacity/concurrency -v
       - run: python -m unittest discover -s addons/proxy-capacity/status -v
       - run: python -IB addons/proxy-capacity/native/test_update.py
