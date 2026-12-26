@@ -1032,6 +1032,8 @@ class Cycle:
         self.round_disconnect_sent = False
         self.round_disconnect_pid = None
         self.round_disconnect_until = None
+        self.round_disconnect_confirm_sent = False
+        self.round_disconnect_confirm_key = None
         self.round_off_observation = None
         self.stage_watch = None
         self.retry_observation = None
@@ -2730,9 +2732,87 @@ printf 'KEY_SENT\n'
             return "disconnected"
         return "unknown"
 
-    def guarded_round_disconnect(self, w, target, pid):
+    def round_disconnect_confirmation_target(self, w):
+        """Match only the owned Disconnect/Cancel bottom sheet, never a generic dialog."""
+        if (not w or w.get("package") != self.package
+                or self.canonical_component(w.get("component") or "") != self.main
+                or self.vpn_return_focus(w) != (0, 0) or w.get("truncated") is not False):
+            return None
+        proof = w["focus_observation"]
+        geometry = proof.get("geometry")
+        if (proof["elapsed_seconds"] > 5 or proof.get("basis") != "independent_wm_focus_pair"
+                or not isinstance(geometry, (list, tuple)) or len(geometry) != 3
+                or any(type(v) is not int for v in geometry) or min(geometry[:2]) <= 0
+                or geometry[2] not in range(4)
+                or any("webview" in c.get("class_name", "").lower() for c in w.get("controls", ()))):
+            return None
+        width, height, _ = geometry
+        roots = [r for r in w.get("windows", ()) if r.get("window_type") == "TYPE_APPLICATION"
+                 and (r.get("window_active") or r.get("window_focused"))]
+        if len(roots) != 1:
+            return None
+        root = roots[0]
+        if (root.get("root_package") != self.package or root.get("root_node_present_in_XML") is not True
+                or root.get("window_active") is not True or root.get("window_focused") is not True
+                or type(root.get("window_id")) is not int or type(root.get("window_layer")) is not int
+                or tuple(root.get("window_bounds") or ()) != (0, 0, width, height)):
+            return None
+        fields = ("window_id", "window_layer", "window_type", "window_bounds", "display_id")
+        items = [c for c in controls(w) if c.get("package") == self.package
+                 and c.get("window_active") is True and c.get("window_focused") is True
+                 and c.get("visible", True) is True and bounds(c)
+                 and all(c.get(k) == root.get(k) for k in fields)]
+        def exact(words, cls, clickable):
+            return [c for c in items if c.get("class_name") == cls and c.get("clickable") is clickable
+                    and len(labels(c)) == 1 and labels(c).issubset(words)]
+        buttons = exact(DISCONNECT_WORDS, "android.widget.Button", True)
+        cancel = exact({"cancel", "لغو"}, "android.widget.Button", True)
+        title = exact(DISCONNECT_WORDS, "android.view.View", False)
+        dismiss = exact({"dismiss", "بستن"}, "android.widget.Button", True)
+        scrim = exact({"scrim"}, "android.view.View", True)
+        if any(len(part) != 1 for part in (buttons, cancel, title, dismiss, scrim)):
+            return None
+        button, cancel, title, dismiss, scrim = (part[0] for part in (buttons, cancel, title, dismiss, scrim))
+        a, b, c, d = bounds(button)
+        e, f, g, h = bounds(cancel)
+        tl, tt, tr, tb = bounds(title)
+        dl, dt, dr, db = bounds(dismiss)
+        sl, st, sr, sb = bounds(scrim)
+        left, right = sorted((bounds(button), bounds(cancel)))
+        if (not (0.03 * width < left[0] < 0.08 * width and 0.92 * width < right[2] < 0.97 * width
+                 and 0.35 * width < c-a < 0.48 * width and abs((c-a)-(g-e)) <= 2
+                 and abs(b-f) <= 2 and abs(d-h) <= 2 and 0.01 * width < right[0]-left[2] < 0.08 * width
+                 and 0.78 * height < b < d < 0.95 * height and 0.03 * height < d-b < 0.08 * height
+                 and (sl, st, sr) == (0, 0, width) and 0.5 * height < sb < 0.8 * height
+                 and abs(dt-sb) <= 2 and abs(dl+dr-width) < 0.02 * width
+                 and sb < db <= tt < tb < b and tr-tl > 0.6 * width)):
+            return None
+        timers = [n for n in items if n.get("class_name") == "android.view.View"
+                  and n.get("clickable") is False and len(labels(n)) == 1
+                  and re.fullmatch(r"\d{2,3}:\d{2}:\d{2}", next(iter(labels(n))))
+                  and tb < bounds(n)[1] < bounds(n)[3] < b]
+        if len(timers) != 1:
+            return None
+        x, y = center(bounds(button))
+        def covers(box):
+            return box and box[0] <= x < box[2] and box[1] <= y < box[3]
+        if any(n is not button and n.get("clickable") and (not bounds(n) or covers(bounds(n))) for n in w["controls"]):
+            return None
+        for other in w["windows"]:
+            if type(other.get("window_layer")) is not int:
+                return None
+            if other["window_layer"] > root["window_layer"]:
+                box = bounds({"bounds": other.get("window_bounds")})
+                if not box or covers(box):
+                    return None
+        key = ("disconnect-confirmation", self.main, proof["token"], tuple(geometry), root["window_id"], root["window_layer"],
+               bounds(button), bounds(cancel), bounds(title), bounds(scrim), tuple(sorted(labels(button))))
+        return key, button
+
+    def guarded_round_disconnect(self, w, target, pid, *, confirmation=False):
         """Check identity and logical display focus inside the same Android tap command."""
-        candidate = self.visible_action(w, action="disconnect")
+        candidate = (self.round_disconnect_confirmation_target(w) if confirmation
+                     else self.visible_action(w, action="disconnect"))
         if not candidate or candidate[1] != target:
             raise RuntimeError("Foreground round Disconnect target changed")
         proof = w["focus_observation"]
@@ -2768,7 +2848,8 @@ input tap "$7" "$8" || exit 74
 printf 'ROUND_DISCONNECT_SENT\n'
 '''
         command = shlex.join(["timeout", "-s", "KILL", "5", "sh", "-c", body,
-                              "xenoid-round-disconnect", expected, pid, self.package,
+                              "xenoid-round-disconnect-confirm" if confirmation else "xenoid-round-disconnect",
+                              expected, pid, self.package,
                               path, row, frame, str(x), str(y)])
         return self.device.adb(["shell", command], timeout=8)
 
@@ -2814,12 +2895,64 @@ printf 'ROUND_DISCONNECT_SENT\n'
         self.last_action = time.monotonic()
         return True
 
+    def confirm_round_disconnect(self, w, deadline):
+        first = self.round_disconnect_confirmation_target(w)
+        if (not first or self.round_disconnect_confirm_sent or self.sent or self.round_ready
+                or time.monotonic() + RETRY_RESERVE + 10 >= deadline):
+            return False
+        self.verify_action_identity("round-disconnect-confirmation", deadline)
+        if self.device.app_package() != self.package:
+            raise AssignedAppRequired("Application assignment changed before Disconnect confirmation")
+        pid = self.check._shell("pidof", self.package)
+        if (not re.fullmatch(r"[1-9][0-9]{0,8}", pid)
+                or self.round_disconnect_pid is not None and pid != self.round_disconnect_pid):
+            return False
+        record = self.check._read()
+        if not record:
+            return False
+        fresh = self.observe()
+        checked_at = time.monotonic()
+        target = self.round_disconnect_confirmation_target(fresh)
+        if (not target or target[0] != first[0]
+                or self.check._read() != record
+                or self.check._shell("pidof", self.package) != pid
+                or not self.has_focus(first[0][2], self.main)
+                or fresh["focus_observation"]["elapsed_seconds"] + time.monotonic() - checked_at > 5
+                or time.monotonic() + RETRY_RESERVE + 10 >= deadline):
+            return False
+        if not self.round_disconnect_sent:
+            if time.monotonic() + ROUND_DISCONNECT_SECONDS + RETRY_RESERVE + 10 >= deadline:
+                return False
+            self.round_disconnect_sent = True
+            self.round_disconnect_pid = pid
+            self.round_disconnect_until = min(deadline - RETRY_RESERVE,
+                                              time.monotonic() + ROUND_DISCONNECT_SECONDS)
+            self.log("Foreground round: Resuming verified Disconnect confirmation")
+        self.round_disconnect_confirm_sent = True
+        self.round_disconnect_confirm_key = target[0]
+        self.round_off_observation = None
+        try:
+            reply = self.guarded_round_disconnect(fresh, target[1], pid, confirmation=True)
+        except (RuntimeError, TimeoutError):
+            reply = None
+        if isinstance(reply, str) and reply.strip() == "ROUND_DISCONNECT_SENT":
+            self.log("Foreground round: Disconnect confirmation sent; awaiting Disconnected and no VPN")
+        elif isinstance(reply, str) and reply.strip() == "ROUND_DISCONNECT_SKIPPED":
+            self.log("Foreground round: Disconnect confirmation guard changed; observing without replay")
+        else:
+            self.log("Foreground round: Disconnect confirmation result unconfirmed; observing without replay")
+        self.last_action = time.monotonic()
+        return True
+
     def prepare_foreground_round(self, w, deadline):
         if not FOREGROUND_REPEAT_ROUNDS or self.round_ready or self.sent:
             return
         if (self.round_disconnect_sent and self.round_disconnect_until is not None
                 and time.monotonic() >= self.round_disconnect_until):
             raise RuntimeError("Foreground round Disconnect did not settle")
+        if self.round_disconnect_confirmation_target(w):
+            self.confirm_round_disconnect(w, deadline)
+            return
         if self.app_state(w) != "disconnected" or not self.confirmed_home(w):
             self.round_off_observation = None
             return
@@ -2920,7 +3053,8 @@ printf 'ROUND_DISCONNECT_SENT\n'
         count, declined = self.connect_count, self.privacy_sent
         notice_back_sent = self.notice_back_sent.copy()
         round_state = (self.round_ready, self.round_disconnect_sent,
-                       self.round_disconnect_pid, self.round_disconnect_until)
+                       self.round_disconnect_pid, self.round_disconnect_until,
+                       self.round_disconnect_confirm_sent, self.round_disconnect_confirm_key)
         retries, rechecks = self.focus_retries, self.overlay_rechecks
         privacy_rechecks = self.privacy_rechecks
         expected = self.package, self.main, self.check.identity
@@ -2936,7 +3070,8 @@ printf 'ROUND_DISCONNECT_SENT\n'
         self.privacy_sent = declined
         self.notice_back_sent = notice_back_sent
         (self.round_ready, self.round_disconnect_sent,
-         self.round_disconnect_pid, self.round_disconnect_until) = round_state
+         self.round_disconnect_pid, self.round_disconnect_until,
+         self.round_disconnect_confirm_sent, self.round_disconnect_confirm_key) = round_state
         if FOREGROUND_REPEAT_ROUNDS:
             self.round_ready = False
             self.round_disconnect_pid = None
@@ -3407,7 +3542,9 @@ printf 'FRESH_TASK_REQUESTED\n'
                     if self.background_connection_ready(current, deadline):
                         self.log("Background connection check completed successfully")
                         return "background_connected"
-                    if self.app_state(current) == "connected" and self.confirmed_home(current):
+                    if FOREGROUND_REPEAT_ROUNDS and self.round_disconnect_confirmation_target(current):
+                        self.log("Assigned Disconnect confirmation already visible; verifying its VPN")
+                    elif self.app_state(current) == "connected" and self.confirmed_home(current):
                         self.log("Assigned app already shows Connected; validating its existing VPN")
                     else:
                         self.device.app_open()

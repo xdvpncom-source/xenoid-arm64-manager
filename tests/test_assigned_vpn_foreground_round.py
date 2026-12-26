@@ -17,6 +17,8 @@ DEFAULT_FOREGROUND = m.FOREGROUND_REPEAT_ROUNDS
 DEFAULT_BACKGROUND = m.BACKGROUND_VERIFIED_CONNECTIONS
 CAPTURE = json.loads((Path(__file__).parent / 'fixtures/foreground_windows/'
                       'connected-disconnect.json').read_text())
+CONFIRMATION = json.loads((Path(__file__).parent / 'fixtures/foreground_windows/'
+                           'disconnect-confirmation.json').read_text())
 
 
 def round_view(connected):
@@ -79,6 +81,46 @@ class RoundAndroid(support.Android):
                 self.ad_pending = self.ad_after_disconnect
             if isinstance(self.disconnect_reply, Exception):
                 raise self.disconnect_reply
+            return self.disconnect_reply
+        return super().adb(args, timeout)
+
+
+def confirmation_window():
+    w = copy.deepcopy(CONFIRMATION)
+    owner = w['package']
+    w.update(package=support.PACKAGE, component=support.MAIN)
+    w['focus_observation'].update(package=support.PACKAGE, component=support.MAIN,
+                                  token='a22f', elapsed_seconds=0.1)
+    for node in [*w['controls'], *w['windows']]:
+        if node.get('package') == owner:node['package'] = support.PACKAGE
+        if node.get('root_package') == owner:node['root_package'] = support.PACKAGE
+    return w
+
+
+class ConfirmationAndroid(RoundAndroid):
+    def __init__(self, *, sheet_open=False):
+        super().__init__()
+        self.sheet_open = sheet_open
+        self.sheet = confirmation_window()
+        self.confirmation_commands = []
+        self.confirmation_reply = 'ROUND_DISCONNECT_SENT'
+        self.deliver_confirmation = True
+
+    def inspect_window(self, **kwargs):
+        return copy.deepcopy(self.sheet) if self.sheet_open else super().inspect_window(**kwargs)
+
+    def adb(self, args, timeout=None):
+        if args[:1] == ['shell'] and len(args) == 2 and 'xenoid-round-disconnect-confirm' in args[1]:
+            self.confirmation_commands.append(args[1])
+            if self.deliver_confirmation:
+                self.sheet_open = False
+                self.connected = False
+            if isinstance(self.confirmation_reply, Exception):
+                raise self.confirmation_reply
+            return self.confirmation_reply
+        if args[:1] == ['shell'] and len(args) == 2 and 'xenoid-round-disconnect' in args[1]:
+            self.disconnect_commands.append(args[1])
+            self.sheet_open = True
             return self.disconnect_reply
         return super().adb(args, timeout)
 
@@ -361,6 +403,117 @@ esac
         self.cycle.guarded_round_disconnect(w, selected[1], '2417')
         command = shlex.split(self.device.disconnect_commands[-1])
         self.assertEqual(command[8], 'Window{a22f u0 ' + support.PACKAGE + '/.Start}')
+
+
+class DisconnectConfirmationTests(unittest.TestCase):
+    def setUp(self):
+        self.clock = support.Clock()
+        self.enterContext(patch.object(m, 'time', self.clock))
+        self.enterContext(patch.object(m, 'FOREGROUND_REPEAT_ROUNDS', True))
+        self.device = ConfirmationAndroid(sheet_open=True)
+        self.cycle = m.Cycle(self.device)
+        self.cycle.deadline = 300
+
+    def test_actual_stale_sheet_is_rejected_and_fresh_layout_is_exact(self):
+        raw = copy.deepcopy(CONFIRMATION)
+        cycle = object.__new__(m.Cycle)
+        cycle.package, cycle.main, cycle.user = raw['package'], raw['component'], 'current'
+        self.assertIsNone(cycle.round_disconnect_confirmation_target(raw))
+        raw['focus_observation']['elapsed_seconds'] = 0.1
+        target = cycle.round_disconnect_confirmation_target(raw)
+        self.assertEqual(target[1]['bounds'], [70, 2637, 703, 2805])
+        self.assertEqual(target[0][0], 'disconnect-confirmation')
+        self.assertEqual(target[0][4], 25931)
+
+    def test_confirmation_then_off_proofs_and_new_connect_completes_two_rounds(self):
+        self.device.sheet_open = False
+        for _ in range(2):
+            self.assertEqual(m.Cycle(self.device).run(self.clock.now + 300), 'connected')
+        self.assertEqual(len(self.device.disconnect_commands), 2)
+        self.assertEqual(len(self.device.confirmation_commands), 2)
+        self.assertEqual(len(self.device.taps), 2)
+        self.assertEqual((self.device.home_calls, self.device.closed, self.device.opened), (0, 0, 0))
+
+    def test_existing_owned_sheet_is_adopted_without_another_power_button_tap(self):
+        self.assertEqual(self.cycle.run(300), 'connected')
+        self.assertEqual(self.device.disconnect_commands, [])
+        self.assertEqual(len(self.device.confirmation_commands), 1)
+        self.assertEqual(len(self.device.taps), 1)
+        self.assertEqual(self.device.opened, 0)
+        self.assertIn('Foreground round: Resuming verified Disconnect confirmation', self.device.logs)
+
+    def test_unknown_confirmation_reply_never_replays_even_after_reopen(self):
+        self.device.confirmation_reply = RuntimeError('reply lost after dispatch')
+        self.assertEqual(self.cycle.run(300), 'connected')
+        self.assertEqual(len(self.device.confirmation_commands), 1)
+        self.cycle.reopen(300)
+        self.device.sheet_open = True
+        self.cycle.confirm_round_disconnect(self.device.inspect_window(), 300)
+        self.assertEqual(len(self.device.confirmation_commands), 1)
+
+    def test_confirmation_without_delivery_times_out_once(self):
+        self.device.deliver_confirmation = False
+        self.device.confirmation_reply = RuntimeError('unconfirmed')
+        with self.assertRaisesRegex(RuntimeError, 'Foreground round Disconnect did not settle'):
+            self.cycle.run(300)
+        self.assertEqual(len(self.device.confirmation_commands), 1)
+        self.assertEqual(self.device.taps, [])
+
+    def test_confirmation_target_follows_labels_when_buttons_are_mirrored(self):
+        w = self.device.inspect_window()
+        width = w['focus_observation']['geometry'][0]
+        for c in w['controls']:
+            l, t, r, b = c['bounds'];c['bounds'] = [width-r, t, width-l, b]
+        selected = self.cycle.round_disconnect_confirmation_target(w)
+        self.assertIsNotNone(selected)
+        self.assertEqual(selected[1]['content_desc'], 'Disconnect')
+        self.assertGreater(selected[1]['bounds'][0], width/2)
+
+    def test_foreign_webview_ambiguous_disabled_and_occluded_sheets_are_rejected(self):
+        for change in ('foreign', 'web', 'duplicate', 'disabled', 'overlay', 'wrong-title'):
+            with self.subTest(change=change):
+                w = self.device.inspect_window()
+                button = next(c for c in w['controls'] if c.get('content_desc') == 'Disconnect'
+                              and c['clickable'])
+                if change == 'foreign':w['package'] = 'org.foreign'
+                elif change == 'web':w['controls'].append(dict(button, class_name='android.webkit.WebView'))
+                elif change == 'duplicate':w['controls'].append(dict(button))
+                elif change == 'disabled':button['enabled'] = False
+                elif change == 'overlay':w['windows'].append(dict(w['windows'][-1], window_layer=9))
+                else:
+                    next(c for c in w['controls'] if c.get('content_desc') == 'Disconnect'
+                         and not c['clickable'])['content_desc'] = 'Delete account'
+                self.assertIsNone(self.cycle.round_disconnect_confirmation_target(w))
+
+    def test_changed_window_id_pid_or_route_before_confirmation_blocks_input(self):
+        for change in ('id', 'pid', 'route'):
+            with self.subTest(change=change):
+                self.device = ConfirmationAndroid(sheet_open=True)
+                self.cycle = m.Cycle(self.device)
+                first = self.device.inspect_window()
+                if change == 'id':
+                    for c in [*self.device.sheet['controls'], *self.device.sheet['windows']]:
+                        if c.get('window_id') == 25931:c['window_id'] = 99999
+                elif change == 'pid':self.cycle.round_disconnect_pid = '9999'
+                else:self.device.route_override = support.networks(owner=support.UID + 1)
+                self.assertFalse(self.cycle.confirm_round_disconnect(first, 300))
+                self.assertEqual(self.device.confirmation_commands, [])
+
+    def test_confirmation_cannot_send_after_deadline_or_under_wrong_focus(self):
+        w = self.device.inspect_window()
+        self.clock.now = 290
+        self.assertFalse(self.cycle.confirm_round_disconnect(w, 300))
+        self.clock.now = 0
+        self.device.focus_token = 'bbbb'
+        self.assertFalse(self.cycle.confirm_round_disconnect(w, 300))
+        self.assertEqual(self.device.confirmation_commands, [])
+
+    def test_confirmation_rechecks_same_route_after_fresh_sheet(self):
+        record = self.cycle.check._read()
+        with patch.object(self.cycle.check, '_read', side_effect=[record, None]):
+            self.assertFalse(self.cycle.confirm_round_disconnect(self.device.inspect_window(), 300))
+        self.assertEqual(self.device.confirmation_commands, [])
+        self.assertFalse(self.cycle.round_disconnect_confirm_sent)
 
 
 if __name__ == '__main__':
