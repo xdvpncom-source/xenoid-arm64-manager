@@ -167,6 +167,23 @@ class MissingHierarchyTests(unittest.TestCase):
         self.cycle.recover_missing_ad_hierarchy(self.fresh, 90)
         self.assertFalse(self.device.navigation)
 
+    def test_changed_fresh_geometry_sends_no_navigation(self):
+        self.prepare()
+        self.fresh["focus_observation"]["geometry"] = [1440, 3200, 0]
+        self.cycle.recover_missing_ad_hierarchy(self.window(), 90)
+        self.assertFalse(self.device.navigation)
+
+    def test_same_ad_with_freshly_available_ui_keeps_verified_native_back_offer(self):
+        self.prepare()
+        self.fresh = self.stale_window()
+        self.fresh["focus_observation"]["elapsed_seconds"] = .2
+        self.assertIsNone(self.cycle.missing_ad_key(self.fresh))
+        self.cycle.recover_missing_ad_hierarchy(self.window(), 90)
+        self.assertEqual(len(self.device.navigation), 1)
+        self.assertFalse(self.device.taps)
+        self.cycle.recover_missing_ad_hierarchy(self.fresh, 90)
+        self.assertEqual(len(self.device.navigation), 1)
+
     def test_missing_duplicate_or_disabled_system_back_is_rejected(self):
         self.prepare()
         for mutation in ("absent", "duplicate", "disabled", "foreign", "root_absent"):

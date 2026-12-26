@@ -1219,8 +1219,8 @@ class Cycle:
         self.log("Continue step requested; waiting for the next observed overlay or app window")
         return True
 
-    def missing_ad_key(self, w):
-        """Identify absent or expired ad controls without inventing a target."""
+    def ad_focus_key(self, w):
+        """Identify the same verified assigned advertisement, independent of UI availability."""
         if (not isinstance(w, dict) or w.get("package") != self.package
                 or w.get("component") != self.package + "/com.google.android.gms.ads.AdActivity"
                 or self.user not in ("current", "0") or w.get("truncated") is not False):
@@ -1235,6 +1235,14 @@ class Cycle:
                 or any(type(value) is not int for value in geometry)
                 or geometry[0] <= 0 or geometry[1] <= 0 or not 0 <= geometry[2] <= 3):
             return None
+        return proof["token"], tuple(geometry), w["component"], proof["user"], proof["display_id"]
+
+    def missing_ad_key(self, w):
+        """Identify absent or expired ad controls without inventing a target."""
+        key = self.ad_focus_key(w)
+        if key is None:
+            return None
+        proof, geometry = w["focus_observation"], key[1]
         windows, nodes = w.get("windows"), w.get("controls")
         if (not isinstance(windows, list) or not isinstance(nodes, list)
                 or any(not isinstance(node, dict) for node in windows + nodes)):
@@ -1272,7 +1280,7 @@ class Cycle:
                 return None
         else:
             return None
-        return proof["token"], tuple(geometry), w["component"], proof["user"], proof["display_id"]
+        return key
 
     @staticmethod
     def observed_navigation_back(w):
@@ -1355,7 +1363,7 @@ class Cycle:
         self.verify_action_identity("missing-ad-hierarchy", deadline)
         fresh = self.observe()
         observed_at = time.monotonic()
-        if self.missing_ad_key(fresh) != key:
+        if self.ad_focus_key(fresh) != key:
             self.missing_ad_observation = None
             self.screen_hint("Unreadable ad changed; waiting for a fresh observation")
             return True
