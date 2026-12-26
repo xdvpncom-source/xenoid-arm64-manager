@@ -3,25 +3,22 @@
 `assigned_vpn.py` is the shared panel script for the APK assigned to each device.
 It resolves the package and launcher from that assignment, verifies the exact
 installed APK, and checks the application's Android VPN route and visible state.
-It runs indefinitely with a ten-second interval between bounded attempts. Each
-attempt retains its 360-second deadline and at most three Connect requests.
-Recoverable failures request another attempt; assignment mismatches and license
-blocks remain explicit stops. Successful connections retain the app and VPN,
-avoiding repeated cold starts and ad rendering. An already-connected app is
-checked against three stable, UID-owned Android route samples. Both paths use
-a further 20-second idle period before the next iteration. Early retryable
-failures also cool down for up to 20 seconds inside the original deadline.
+It runs indefinitely inside the assigned app, with a ten-second interval
+between bounded attempts. Each attempt retains its 360-second deadline and at
+most three Connect requests. A connected app starts the next round through its
+verified native Disconnect control. The script requires two fresh observations
+of the same app showing Disconnected with no Android VPN before it can request
+Connect again. It then processes the app's advertisements and dialogs and
+verifies the new connection. An existing or background connection by itself
+does not complete a round.
 
-When background preservation is enabled, the script verifies the canonical
-launcher before sending Home, then requires the same assigned UID route and
-process to survive at least 15 seconds. Subsequent background checks can keep
-the app out of the foreground while validating its VPN. These checks are
-reported separately from new connection attempts. Missing route, changed
-identity or an unverified launcher cannot count as success.
-If optional parking cannot be verified before sending Home, the script can
-retain the foreground connection only after a new exact PID, UID-route and
-focused-main verification. A known changed focus or any post-Home failure does
-not use this fallback.
+Successful rounds keep the same app open in the foreground and wait another
+20 seconds before the next iteration. They do not send Home or force-stop the
+app. Disconnect input is consumed before dispatch and bound to the exact app,
+process, focused window and display; an uncertain result is observed rather
+than replayed. Recoverable failures request another bounded attempt; assignment
+mismatches and license blocks remain explicit stops. Early retryable failures
+cool down for up to 20 seconds inside the original deadline.
 
 The script recognizes a Continue control in the foreground AdMob header as an
 intermediate navigation step. It supports a labelled native button and the
