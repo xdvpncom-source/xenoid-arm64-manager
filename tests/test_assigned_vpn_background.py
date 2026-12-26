@@ -223,10 +223,10 @@ class BackgroundTests(unittest.TestCase):
                 cycle = m.Cycle(device)
                 cycle.deadline = 100
                 record = cycle.check._read()
-                with self.assertRaisesRegex(RuntimeError, 'Background VPN preservation'):
-                    cycle.park_verified_connection(device.before, 100, '2417', record)
+                cycle.park_verified_connection(device.before, 100, '2417', record)
                 self.assertEqual(device.home_calls, 0)
                 self.assertFalse(getattr(cycle, 'background_home_requested', False))
+                self.assertIn('Background parking deferred; assigned foreground VPN reverified and retained', device.logs)
 
     def test_reads_cannot_send_home_after_consuming_original_deadline_or_reserve(self):
         for stage in ('identity', 'window', 'route', 'focus'):
@@ -251,8 +251,12 @@ class BackgroundTests(unittest.TestCase):
                         self.clock.now = elapsed
                         return result
                     with patch.object(target, method, side_effect=delayed):
-                        with self.assertRaisesRegex(RuntimeError, 'Background VPN preservation'):
+                        if elapsed >= 100:
+                            with self.assertRaisesRegex(RuntimeError, 'Background VPN preservation'):
+                                cycle.park_verified_connection(device.before, 100, '2417', record)
+                        else:
                             cycle.park_verified_connection(device.before, 100, '2417', record)
+                            self.assertIn('Background parking deferred; assigned foreground VPN reverified and retained', device.logs)
                     self.assertEqual(device.home_calls, 0)
                     self.assertFalse(getattr(cycle, 'background_home_requested', False))
 

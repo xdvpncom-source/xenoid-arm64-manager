@@ -3093,25 +3093,51 @@ printf 'FRESH_TASK_REQUESTED\n'
         self.log("Assigned VPN remains validated in background after 15s (stable UID route and PID)")
         return True
 
+    def retain_verified_foreground_connection(self, w, deadline, pid, record):
+        """Defer optional parking only while the original foreground VPN is proven."""
+        if (getattr(self, "background_home_requested", False) or not record
+                or not isinstance(pid, str) or not re.fullmatch(r"[1-9][0-9]{0,8}", pid)
+                or time.monotonic() + 10 >= deadline
+                or self.app_state(w) != "connected" or self.vpn_return_focus(w) != (0, 0)):
+            return False
+        token = w["focus_observation"]["token"]
+        started = time.monotonic()
+        if (self.device.app_package() != self.package
+                or self.check._shell("pidof", self.package) != pid
+                or self.check._read() != record
+                or self.check._shell("pidof", self.package) != pid
+                or not self.has_focus(token, self.main)
+                or time.monotonic() - started > 10 or time.monotonic() >= deadline):
+            return False
+        self.log("Background parking deferred; assigned foreground VPN reverified and retained")
+        return True
+
     def park_verified_connection(self, w, deadline, pid, record):
-        """One guarded Home input; success still requires background route survival."""
+        """Park once when safe, otherwise reverify the untouched foreground VPN."""
         if not BACKGROUND_VERIFIED_CONNECTIONS:
             return
+        def defer():
+            if not self.retain_verified_foreground_connection(w, deadline, pid, record):
+                raise RuntimeError("Background VPN preservation could not be verified")
         reserve = BACKGROUND_ROUTE_QUIET_SECONDS + RETRY_RESERVE + 10
-        if (getattr(self, "background_home_requested", False)
-                or time.monotonic() + reserve >= deadline):
+        if getattr(self, "background_home_requested", False):
             raise RuntimeError("Background VPN preservation could not be verified")
+        if time.monotonic() + reserve >= deadline:
+            return defer()
         self.verify_action_identity("background-home", deadline)
         fresh = self.observe()
         started = time.monotonic()
         if (not self.confirmed_home(fresh)
-                or fresh["focus_observation"]["token"] != w["focus_observation"]["token"]
-                or self.check._shell("pidof", self.package) != pid or self.check._read() != record
-                or not self.default_launcher_matches()
-                or not self.has_focus(fresh["focus_observation"]["token"], self.main)
-                or time.monotonic() - started > 5
-                or time.monotonic() + reserve >= deadline):
+                or fresh["focus_observation"]["token"] != w["focus_observation"]["token"]):
+            return defer()
+        if self.check._shell("pidof", self.package) != pid or self.check._read() != record:
             raise RuntimeError("Background VPN preservation could not be verified")
+        if not self.default_launcher_matches():
+            return defer()
+        if not self.has_focus(fresh["focus_observation"]["token"], self.main):
+            raise RuntimeError("Background VPN preservation could not be verified")
+        if time.monotonic() - started > 5 or time.monotonic() + reserve >= deadline:
+            return defer()
         self.background_home_requested = True
         try:
             self.device.keyevent("KEYCODE_HOME")
