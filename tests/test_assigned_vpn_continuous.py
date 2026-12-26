@@ -197,6 +197,44 @@ class StationaryStageTests(unittest.TestCase):
         self.assertFalse(self.cycle.recover_stalled_home(self.device.before, 300))
         self.assertEqual(self.device.closed, 0)
 
+    def test_stationary_owned_webview_can_recover_without_a_vpn(self):
+        self.device.before["controls"].append({
+            **self.device.before["controls"][0], "class_name": "android.webkit.WebView",
+            "text": "Loading", "bounds": [0, 400, 1080, 2200]})
+        self.arm()
+        with self.assertRaises(m.ResumeObservation):
+            self.cycle.recover_stalled_home(self.device.before, 300)
+        self.assertEqual(self.device.closed, 1)
+
+    def test_stationary_unhandled_owned_sheet_can_recover_without_a_vpn(self):
+        self.device.before["controls"][0]["text"] = "Data Collection Disclosure"
+        self.device.before["controls"][1]["text"] = "AGREE AND CONTINUE"
+        self.arm()
+        with self.assertRaises(m.ResumeObservation):
+            self.cycle.recover_stalled_home(self.device.before, 300)
+        self.assertEqual(self.device.closed, 1)
+        self.assertFalse(self.device.taps)
+
+    def test_foreign_or_missing_root_never_arms_recovery(self):
+        for field, value in (("root_package", "org.other"), ("root_node_present_in_XML", False)):
+            with self.subTest(field=field):
+                self.cycle.stage_watch = None
+                self.device.before["windows"][0][field] = value
+                self.assertFalse(self.cycle.recover_stalled_home(self.device.before, 300))
+                self.assertIsNone(self.cycle.stage_watch)
+                self.device.before["windows"][0][field] = support.PACKAGE if field == "root_package" else True
+        self.assertEqual(self.device.closed, 0)
+
+    def test_incomplete_or_stale_owned_view_never_arms_recovery(self):
+        for field, value in (("hierarchy_state", "partial_application_root_missing"),
+                             ("elapsed_seconds", 10)):
+            with self.subTest(field=field):
+                old = self.device.before["focus_observation"][field]
+                self.device.before["focus_observation"][field] = value
+                self.assertFalse(self.cycle.recover_stalled_home(self.device.before, 300))
+                self.assertIsNone(self.cycle.stage_watch)
+                self.device.before["focus_observation"][field] = old
+
     def test_vpn_appearing_between_recovery_checks_prevents_close(self):
         self.device.routes = [physical_network(), support.networks()]
         self.arm()

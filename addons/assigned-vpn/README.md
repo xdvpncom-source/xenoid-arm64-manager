@@ -3,8 +3,13 @@
 `assigned_vpn.py` is the shared panel script for the APK assigned to each device.
 It resolves the package and launcher from that assignment, verifies the exact
 installed APK, and checks the application's Android VPN route and visible state.
-It runs three attempts with a ten-second interval. A successful attempt closes
-the app without clearing its data.
+It runs indefinitely with a ten-second interval between bounded attempts. Each
+attempt retains its 360-second deadline and at most three Connect requests.
+Recoverable failures request another attempt; assignment mismatches and license
+blocks remain explicit stops. A successful new connection closes the app without
+clearing its data. An already-connected app is checked against three stable,
+UID-owned Android route samples and left running, with a further 20-second idle
+period before the next iteration.
 
 The script recognizes a Continue control in the foreground AdMob header as an
 intermediate navigation step. It supports a labelled native button and the
@@ -27,6 +32,21 @@ fresh application and VPN verification before the attempt can succeed.
 If the native broker explicitly rejects touch routing before sending any input,
 the script rechecks the assigned APK and exact focused ad, then can send one
 standard SDK Android Back key. It never uses the unproven screen coordinates.
+
+A unique, fully verified native Close can also be selected when the same ad
+contains additional Close text. All other controls remain in the occlusion
+checks. A fixed ad that has not progressed for 45 seconds permits one bounded
+Back request for its exact window. Android user and foreground are checked
+inside that request immediately before input. Unchanged windows after the
+settling period fail the attempt instead of receiving unlimited input.
+
+Play Store redirects use the same guarded Back path after a stable observation.
+The attempt permits at most two Store window tokens and one verified return
+from the launcher to the assigned app. A stationary app stage can trigger one
+official app restart after 120 seconds, but only with matching app/process/focus
+proof and confirmed absence of a VPN. An assigned-app ANR first tries its
+verified Wait control; a persistent ANR can restart that app once while
+preserving data. Every reopened app must establish new connection proof.
 
 Paste this file into the shared-script editor. Saving an enabled shared script
 can start it automatically on assigned devices, according to the panel's current

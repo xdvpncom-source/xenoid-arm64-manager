@@ -2704,15 +2704,28 @@ printf 'KEY_SENT\n'
         return True
 
     def stage_fingerprint(self, w):
-        """Only an unoccluded, current assigned-app home may arm the watchdog."""
-        if not self.confirmed_home(w):
+        """Arm only in the assigned launcher's own, independently focused window."""
+        if (not w or w.get("package") != self.package
+                or self.canonical_component(w.get("component") or "") != self.main
+                or self.vpn_return_focus(w) != (0, 0) or w.get("truncated") is not False):
             return None
         proof = w["focus_observation"]
         geometry = proof.get("geometry")
         if (proof.get("basis") != "independent_wm_focus_pair"
+                or proof["elapsed_seconds"] > 5
                 or not isinstance(geometry, (list, tuple)) or len(geometry) != 3
                 or any(type(value) is not int for value in geometry)
                 or min(geometry[:2]) <= 0 or geometry[2] not in range(4)):
+            return None
+        roots = [r for r in w.get("windows", ())
+                 if r.get("window_type") == "TYPE_APPLICATION"
+                 and (r.get("window_active") or r.get("window_focused"))]
+        if (len(roots) != 1 or roots[0].get("root_package") != self.package
+                or roots[0].get("root_node_present_in_XML") is not True
+                or roots[0].get("window_active") is not True
+                or roots[0].get("window_focused") is not True
+                or tuple(roots[0].get("window_bounds") or ()) != (0, 0, *geometry[:2])
+                or not self.has_focus(proof["token"], self.main)):
             return None
         state = self.app_state(w)
         if state == "connected":
@@ -2882,6 +2895,11 @@ def main():
             raise SystemExit(1) from None
         if text not in {"Android reported an unresponsive or crashed application",
                         "Connect unavailable in the verified foreground",
+                        "Recovery Back result was not confirmed",
+                        "Advertisement remained after bounded Back recovery",
+                        "Advertisement recovery limit reached",
+                        "Play Store remained after bounded Back recovery",
+                        "Play Store recovery limit reached",
                         "VPN app confirmed disconnection after connection attempts",
                         "Android VPN consent required; requester could not be verified",
                         "VPN service exited without recovery budget",
