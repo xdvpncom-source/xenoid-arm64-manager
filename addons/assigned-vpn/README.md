@@ -18,6 +18,10 @@ process to survive at least 15 seconds. Subsequent background checks can keep
 the app out of the foreground while validating its VPN. These checks are
 reported separately from new connection attempts. Missing route, changed
 identity or an unverified launcher cannot count as success.
+If optional parking cannot be verified before sending Home, the script can
+retain the foreground connection only after a new exact PID, UID-route and
+focused-main verification. A known changed focus or any post-Home failure does
+not use this fallback.
 
 The script recognizes a Continue control in the foreground AdMob header as an
 intermediate navigation step. It supports a labelled native button and the
