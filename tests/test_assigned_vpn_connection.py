@@ -149,7 +149,7 @@ class ConnectionTests(unittest.TestCase):
     def run_cycle(self):
         cycle = vpn.Cycle(self.device)
         self.assertEqual((cycle.package, cycle.main), (PACKAGE, MAIN))
-        cycle.run(30)
+        return cycle.run(30)
 
     def assert_blocked(self, exception=None):
         with self.assertRaises(exception or vpn.AttemptExpired):
@@ -158,18 +158,19 @@ class ConnectionTests(unittest.TestCase):
         self.assertNotIn("QA cycle completed successfully", self.device.logs)
 
     def test_release_uses_assigned_route_and_ui_without_debug_logs(self):
-        self.run_cycle()
+        self.assertEqual(self.run_cycle(), "connected")
         self.assertGreaterEqual(len(self.device.reads), 3)
         self.assertGreaterEqual(self.clock.now, vpn.CONNECTED_QUIET_SECONDS)
         self.assertEqual(self.device.taps, [(540, 840)])
-        self.assertEqual((self.device.opened, self.device.closed), (1, 1))
+        self.assertEqual((self.device.opened, self.device.closed), (1, 0))
+        self.assertIn("Verified app home; app and assigned VPN left running", self.device.logs)
         self.assertIn("QA cycle completed successfully", self.device.logs)
 
     def test_persian_labels_work_in_the_assigned_app(self):
         self.device.before = snapshot(status="متصل نیستید", action="اتصال")
         self.device.after = snapshot(status="متصل", action="قطع اتصال")
         self.run_cycle()
-        self.assertEqual(self.device.closed, 1)
+        self.assertEqual(self.device.closed, 0)
 
     def test_only_assigned_validated_default_route_is_accepted(self):
         for reason, record in {

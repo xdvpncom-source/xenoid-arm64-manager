@@ -561,35 +561,50 @@ def service_exit(lines, pid, after_ms, package):
 
 ANR_PREFIX = "Application Not Responding: "
 ANR_WAIT = "android:id/aerr_wait"
+ANR_CLOSE = "android:id/aerr_close"
+ANR_STORE = "com.android.vending"
 ANR_READ_LIMIT = 18  # Slow hierarchy reads are common while the main thread is blocked.
 
 
-def _anr_focus(focus, package):
+def _anr_focus(focus, package, *, allow_permission_underlay=False):
     """Only live, single-display WM focus, never history or a process suffix."""
     lines = [line.strip() for line in focus.splitlines() if line.strip()]
     current = [line for line in lines if line.startswith("mCurrentFocus=")]
     apps = [line for line in lines if line.startswith("mFocusedApp=")]
     if (len(current) != 1 or len(apps) > 1 or len(lines) != 1 + len(apps)
-            or license_in_focus(focus) or (apps and not re.fullmatch(
-                r"mFocusedApp=ActivityRecord\{[a-fA-F0-9]+ u0 " + re.escape(package)
-                + r"/[.\w$]+[\s}].*", apps[0]))):
+            or license_in_focus(focus)):
         return None
+    if apps:
+        app = re.fullmatch(r"mFocusedApp=ActivityRecord\{[a-fA-F0-9]+ u0 ([\w.$]+/[\w.$]+)(?:\s[^{}]*)?\}", apps[0])
+        if not app:
+            return None
+        component = Cycle.canonical_component(app[1])
+        own = app[1].partition("/")[0] == package
+        # A system ANR is the current focused window. Android can leave its
+        # underlying ActivityRecord at a detached permission request, even
+        # though the ANR explicitly names the assigned process. This grants no
+        # authority to interact with that permission activity.
+        permission = allow_permission_underlay and any(
+            component == owner + "/" + owner + ".permission.ui.GrantPermissionsActivity"
+            for owner in NOTIFICATION_PACKAGES)
+        if not own and not permission:
+            return None
     hit = re.fullmatch(r"mCurrentFocus=Window\{([a-fA-F0-9]{1,32}) u0 " + re.escape(ANR_PREFIX + package) + r"\}", current[0])
     return hit[1] if hit else None
 
 
-def _anr_wait_target(cycle, token):
+def _anr_control_target(cycle, token, owner, resource):
     w = cycle.observe()
     proof = cycle.paired_focus(w) if w else None
     # Framework dialogs are TYPE_SYSTEM. SDK hierarchy_state only describes
     # application windows, so require the actual focused Android root here.
     if (not proof or proof["user"] != 0 or proof["display_id"] != 0 or proof["token"] != token
             or proof["elapsed_seconds"] > ANR_READ_LIMIT or w.get("truncated") is not False
-            or w["component"] != ANR_PREFIX + cycle.package or w.get("package") != "android"):
+            or w["component"] != ANR_PREFIX + owner or w.get("package") != "android"):
         return None
     windows = w.get("windows", ())
     roots = [r for r in windows if r.get("window_active") or r.get("window_focused")]
-    targets = [n for n in w.get("controls", ()) if n.get("resource_id") == ANR_WAIT]
+    targets = [n for n in w.get("controls", ()) if n.get("resource_id") == resource]
     if len(roots) != 1 or len(targets) != 1:
         return None
     root, button = roots[0], targets[0]
@@ -615,12 +630,16 @@ def _anr_wait_target(cycle, token):
     return area, box, tuple(proof.get("geometry") or ())
 
 
+def _anr_wait_target(cycle, token):
+    return _anr_control_target(cycle, token, cycle.package, ANR_WAIT)
+
+
 def recover_anr(cycle, deadline):
     """Recover only the assigned app's live ANR, preserving data and budgets."""
     check, device = cycle.check, cycle.device
 
     def focus():
-        return _anr_focus(cycle.read_focus("anr"), cycle.package)
+        return _anr_focus(cycle.read_focus("anr"), cycle.package, allow_permission_underlay=True)
 
     token = focus()
     if (not token or time.monotonic() + RETRY_RESERVE + 3 >= deadline
@@ -690,6 +709,74 @@ def recover_anr(cycle, deadline):
     cycle.reopen(deadline)
     cycle.log("Android ANR: relaunched assigned app; connection requires fresh verification")
     return True
+
+
+def recover_store_anr(cycle, deadline):
+    """Dismiss only a proven Play Store ANR through Android's Close-app control."""
+    check, device = cycle.check, cycle.device
+    token = _anr_focus(cycle.read_focus("store-anr"), ANR_STORE)
+    if (not token or time.monotonic() + RETRY_RESERVE + RECOVERY_SETTLE_SECONDS >= deadline
+            or getattr(cycle, "reopened", False)
+            or getattr(cycle, "store_anr_close_requested", False)):
+        return False
+    pid = check._shell("pidof", cycle.package)
+    store_pid = check._shell("pidof", ANR_STORE)
+    if (not all(re.fullmatch(r"[1-9][0-9]{0,8}", value) for value in (pid, store_pid))
+            or (cycle.attempt and cycle.attempt[0] != pid)
+            or AssignedVpnCheck(cycle).identity != check.identity):
+        return False
+
+    def unchanged():
+        return (device.app_package() == cycle.package and check._identity() == check.identity
+                and check._shell("pidof", cycle.package) == pid
+                and check._shell("pidof", ANR_STORE) == store_pid
+                and _anr_focus(cycle.read_focus("store-anr"), ANR_STORE) == token)
+
+    try:
+        target = _anr_control_target(cycle, token, ANR_STORE, ANR_CLOSE)
+        if not target or not unchanged():
+            return False
+        fresh = _anr_control_target(cycle, token, ANR_STORE, ANR_CLOSE)
+    except (FocusReadFailed, IdentityReadFailed):
+        return False
+    started = time.monotonic()
+    if (fresh != target or not unchanged() or time.monotonic() - started > 5
+            or time.monotonic() + RETRY_RESERVE + RECOVERY_SETTLE_SECONDS >= deadline):
+        return False
+    # Reserve the one recovery before input. An unknown reply cannot authorize
+    # another click or an assigned-app close masquerading as a Store close.
+    cycle.store_anr_close_requested = True
+    cycle.reopened = True
+    check.previous = cycle.retry_observation = None
+    check.next_read = float("-inf")
+    try:
+        sent = device.app_tap(ANR_CLOSE)
+    except (RuntimeError, TimeoutError):
+        sent = None
+    cycle.log("Play Store ANR: requested Android Close app" if sent is True
+              else "Play Store ANR Close-app result unconfirmed; observing without replay")
+    settle = min(deadline - RETRY_RESERVE, time.monotonic() + RECOVERY_SETTLE_SECONDS)
+    while time.monotonic() < settle:
+        time.sleep(1)
+        live = cycle.read_focus("store-anr-settle")
+        if license_in_focus(live):
+            raise PlayLicenseRequired()
+        if any(hint in normalized(live) for hint in CRASH_FOCUS_HINTS):
+            continue
+        lines = [line.strip() for line in live.splitlines() if line.strip()]
+        current = [line for line in lines if line.startswith("mCurrentFocus=")]
+        apps = [line for line in lines if line.startswith("mFocusedApp=")]
+        if (len(current) != 1 or len(apps) > 1 or len(lines) != 1 + len(apps)
+                or not re.fullmatch(r"mCurrentFocus=Window\{[a-fA-F0-9]{1,32} u0 [\w.$]+/[\w.$]+\}", current[0])):
+            continue
+        if (check._identity() != check.identity or check._shell("pidof", cycle.package) != pid
+                or time.monotonic() + RETRY_RESERVE >= deadline):
+            return False
+        cycle.reopen(deadline)
+        cycle.log("Play Store ANR dismissed; assigned app reopened for fresh connection verification")
+        return True
+    cycle.log("Play Store ANR remained after bounded Close-app recovery")
+    return False
 
 
 class ResumeObservation(Exception):
@@ -985,7 +1072,10 @@ class Cycle:
         if license_in_focus(focus):
             raise PlayLicenseRequired()
         if any(s in normalized(focus) for s in CRASH_FOCUS_HINTS):
-            if _anr_focus(focus, self.package) and recover_anr(self, self.deadline):
+            if (_anr_focus(focus, self.package, allow_permission_underlay=True)
+                    and recover_anr(self, self.deadline)):
+                raise ResumeObservation()
+            if _anr_focus(focus, ANR_STORE) and recover_store_anr(self, self.deadline):
                 raise ResumeObservation()
             raise RuntimeError("Android reported an unresponsive or crashed application")
 
@@ -2866,16 +2956,14 @@ printf 'KEY_SENT\n'
                     if (current != record or time.monotonic() - observed_at > 25
                             or self.check._shell("pidof", self.package) != self.attempt[0]
                             or not self.has_focus(fresh["focus_observation"]["token"], self.main)):
-                        self.check._wait("connection changed before cleanup")
+                        self.check._wait("connection changed before final verification")
                         continue
                     if time.monotonic() >= deadline:
                         expire_attempt(None,None)
                     self.log("VPN app final connection verified for current attempt")
-                    self.log("Verified app home before cleanup")
-                    self.device.app_close()
-                    self.log("App closed without clearing data")
+                    self.log("Verified app home; app and assigned VPN left running")
                     self.log("QA cycle completed successfully")
-                    return
+                    return "connected"
                 if self.check.previous is not None:
                     time.sleep(max(0.1, self.check.next_read - time.monotonic()))
                     continue
@@ -2907,10 +2995,10 @@ def main():
         signal.setitimer(signal.ITIMER_REAL, BUDGET)
         device.log("QA app deadline armed for 360s")
         outcome = Cycle(device).run(deadline)
-        if outcome == "already_connected":
+        if outcome in {"already_connected", "connected"}:
             idle = min(EXISTING_CONNECTION_IDLE_SECONDS, max(0, deadline - time.monotonic() - 1))
             if idle:
-                device.log("Existing connection preserved; pausing before the next check")
+                device.log("Assigned connection preserved; pausing before the next check")
                 time.sleep(idle)
     except FocusReadFailed:
         device.log("QA attempt failed: active window read could not be verified")

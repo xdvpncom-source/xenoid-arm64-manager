@@ -317,6 +317,14 @@ class ContinuousExitTests(unittest.TestCase):
         self.assertEqual(self.clock.now, m.EXISTING_CONNECTION_IDLE_SECONDS)
         self.assertEqual(self.device.closed, 0)
 
+    def test_new_verified_connection_uses_the_same_idle_without_closing(self):
+        with patch.object(m, "Cycle") as cycle:
+            cycle.return_value.run.return_value = "connected"
+            m.main()
+        self.assertEqual(self.clock.now, m.EXISTING_CONNECTION_IDLE_SECONDS)
+        self.assertEqual(self.device.closed, 0)
+        self.assertIn("Assigned connection preserved; pausing before the next check", self.device.logs)
+
 
 if __name__ == "__main__":
     unittest.main()
