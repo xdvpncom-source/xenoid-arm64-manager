@@ -33,6 +33,27 @@ can start it automatically on assigned devices, according to the panel's current
 settings. Preserve the current settings when updating an existing installation.
 No controller restart or APK reinstallation is required.
 
+## Targeted stuck-screen cleanup
+
+`stuck_cleanup.py` is a separate one-off helper for devices confirmed stuck by
+a fleet scan. Append it to the assigned script with the automatic `main()` call
+removed, then call `run_cleanup(device, expected_windows, store_allowed=False)`.
+Each expected window records the exact observed WM token and component. Queue
+that temporary script only on the matching selected device runtimes, after
+their existing script workers have stopped.
+
+The helper rechecks the assigned APK, Android user and exact foreground before
+each Back command. The user/focus check also runs inside the bounded Android
+command, immediately before input. It never clicks an advertisement CTA, opens
+an application, installs a package or clears data. At most three distinct window
+tokens can receive Back. An unknown input result stops without replay.
+
+Successful app return requires two fresh home observations. An explicitly
+authorized Store cleanup that reaches the Android launcher is reported as
+`launcher_returned`, separately from `cleared`. Changed windows and unresolved
+screens remain separate outcomes. Saving this helper does not change or enable
+the automatic shared-script policy.
+
 The fixture for Continue is a redacted native UI observation. Regression tests
 do not open an app or send input to a device.
 
