@@ -278,6 +278,20 @@ class ForegroundRoundTests(unittest.TestCase):
             self.assertEqual(self.cycle.run(300), 'connected')
         self.assertEqual(len(self.device.taps), 1)
 
+    def test_disconnect_ad_has_time_for_bounded_back_settle_and_off_proofs(self):
+        self.device.ad_after_disconnect = True
+        def late_dismiss(cycle, window, deadline):
+            self.clock.now += m.AD_STALL_SECONDS + m.RECOVERY_SETTLE_SECONDS
+            self.assertGreater(self.clock.now, 45)
+            self.assertLess(self.clock.now, cycle.round_disconnect_until)
+            self.device.ad_pending = False
+        with patch.object(m.Cycle, 'dismiss_overlay', late_dismiss):
+            self.assertEqual(self.cycle.run(300), 'connected')
+        self.assertEqual(len(self.device.disconnect_commands), 1)
+        self.assertEqual(len(self.device.taps), 1)
+        self.assertIn('Foreground round: Disconnected and no VPN confirmed (2/2); ready for Connect', self.device.logs)
+        self.assertLess(self.clock.now, self.cycle.deadline)
+
     def test_actual_flutter_disconnect_shape_selects_observed_inner_circle(self):
         cycle = object.__new__(m.Cycle)
         cycle.package = CAPTURE['package']
