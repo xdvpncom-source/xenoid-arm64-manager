@@ -608,66 +608,79 @@ def _anr_wait_target(cycle, token):
 
 
 def recover_anr(cycle, deadline):
-    """True restarts observation, never resume a pre-ANR success/cleanup path."""
+    """Recover only the assigned app's live ANR, preserving data and budgets."""
     check, device = cycle.check, cycle.device
 
     def focus():
         return _anr_focus(cycle.read_focus("anr"), cycle.package)
 
     token = focus()
-    if (not token or time.monotonic() + 8 >= deadline
-            or getattr(cycle, "reopened", False)):
+    if (not token or time.monotonic() + RETRY_RESERVE + 3 >= deadline
+            or getattr(cycle, "reopened", False)
+            or getattr(cycle, "anr_restart_requested", False)):
         return False
     pid = check._shell("pidof", cycle.package)
     if (not re.fullmatch(r"[1-9][0-9]{0,8}", pid) or (cycle.attempt and cycle.attempt[0] != pid)
             or AssignedVpnCheck(cycle).identity != check.identity):
         return False
     waited = getattr(cycle, "anr_waited_pid", None)
-    if waited and (waited != pid or cycle.connect_count >= MAX_CONNECTS
-                   or time.monotonic() + 10 + RETRY_RESERVE >= deadline):
+    if waited is not None and waited != pid:
         return False
-    first = _anr_wait_target(cycle, token)
-    if not first:
-        cycle.log("ANR recovery deferred: system Wait control not verified")
+
+    # Prefer the named system Wait control once. A missing accessibility
+    # hierarchy must not prevent recovery from an independently proven ANR.
+    target = None
+    if not waited:
+        try:
+            target = _anr_wait_target(cycle, token)
+        except (FocusReadFailed, IdentityReadFailed):
+            cycle.log("ANR Wait hierarchy unavailable; checking the live ANR again")
+    if target is not None:
+        if (check._identity() != check.identity or check._shell("pidof", cycle.package) != pid
+                or focus() != token or time.monotonic() + RETRY_RESERVE + 3 >= deadline):
+            return False
+        try:
+            fresh = _anr_wait_target(cycle, token)
+        except (FocusReadFailed, IdentityReadFailed):
+            fresh = None
+        if fresh == target:
+            started = time.monotonic()
+            if (device.app_package() != cycle.package or check._identity() != check.identity
+                    or check._shell("pidof", cycle.package) != pid or focus() != token
+                    or time.monotonic() - started > 5 or time.monotonic() + 3 >= deadline):
+                return False
+            # Consume before input. A missing reply cannot authorize another Wait.
+            cycle.anr_waited_pid = pid
+            try:
+                sent = device.app_tap(ANR_WAIT)
+            except (RuntimeError, TimeoutError):
+                cycle.log("ANR Wait result unconfirmed; observing before any recovery")
+                return True
+            cycle.log("Android ANR: requested Wait for assigned app" if sent is True
+                      else "ANR Wait was not delivered; observing the assigned app again")
+            time.sleep(2)
+            return True
+
+    # An ANR that survives Wait, or cannot expose its Wait button, is checked
+    # twice before a single official app-close/open. This may replace the
+    # assigned app's tunnel; the next observation must validate it afresh.
+    if (check._identity() != check.identity or check._shell("pidof", cycle.package) != pid
+            or focus() != token or time.monotonic() + RETRY_RESERVE + 3 >= deadline):
         return False
-    cycle.log("Android ANR confirmed for assigned app, allowing recovery")
-    time.sleep(10 if waited else 2)
-    if check._identity() != check.identity or check._shell("pidof", cycle.package) != pid:
+    time.sleep(3)
+    started = time.monotonic()
+    if (device.app_package() != cycle.package or check._identity() != check.identity
+            or check._shell("pidof", cycle.package) != pid or focus() != token
+            or time.monotonic() - started > 5 or time.monotonic() + RETRY_RESERVE >= deadline):
+        cycle.log("ANR recovery deferred: identity, process, focus or budget changed")
         return False
+    cycle.anr_restart_requested = True
     check.previous = cycle.retry_observation = None
     check.next_read = float("-inf")
-    current = cycle.read_focus("anr")
-    if _anr_focus(current, cycle.package) != token:
-        # Resume observation only on a clean return to the assigned foreground.
-        live = [s.strip() for s in current.splitlines() if s.strip().startswith("mCurrentFocus=")]
-        return (len(live) == 1 and not license_in_focus(current) and bool(re.fullmatch(
-            r"mCurrentFocus=Window\{[a-fA-F0-9]+ u0 " + re.escape(cycle.package) + r"/[.\w$]+\}", live[0])))
-    if waited and not no_vpn(check._shell("dumpsys", "connectivity")):
-        return False
-    if _anr_wait_target(cycle, token) != first:
-        return False
-    if device.app_package() != cycle.package or check._identity() != check.identity:
-        return False
-    now = time.monotonic()
-    if ((waited and not no_vpn(check._shell("dumpsys", "connectivity")))
-            or check._shell("pidof", cycle.package) != pid or focus() != token
-            or time.monotonic() - now > 5 or time.monotonic() + (RETRY_RESERVE if waited else 4) >= deadline):
-        cycle.log("ANR recovery deferred: device state or timing changed")
-        return False
-    if not waited:
-        if device.app_tap(ANR_WAIT) is not True:
-            cycle.log("ANR recovery deferred: named Wait control unavailable on final read")
-            return False
-        cycle.anr_waited_pid = pid
-        cycle.log("Android ANR: requested Wait for assigned app")
-        time.sleep(2)
-        return True
-    # The same process remained in a verified system ANR after Wait. Preserve
-    # app data, the original round deadline, and the total Connect budget.
-    cycle.log("Android ANR: persistently unresponsive app, no active VPN, restarting once")
+    cycle.log("Android ANR: persistent assigned app ANR, restarting once without clearing data")
     device.app_close()
     cycle.reopen(deadline)
-    cycle.log("Android ANR: relaunched assigned app once without clearing data")
+    cycle.log("Android ANR: relaunched assigned app; connection requires fresh verification")
     return True
 
 
