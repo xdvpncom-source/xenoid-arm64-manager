@@ -6,10 +6,18 @@ installed APK, and checks the application's Android VPN route and visible state.
 It runs indefinitely with a ten-second interval between bounded attempts. Each
 attempt retains its 360-second deadline and at most three Connect requests.
 Recoverable failures request another attempt; assignment mismatches and license
-blocks remain explicit stops. A successful new connection closes the app without
-clearing its data. An already-connected app is checked against three stable,
-UID-owned Android route samples and left running, with a further 20-second idle
-period before the next iteration.
+blocks remain explicit stops. Successful connections retain the app and VPN,
+avoiding repeated cold starts and ad rendering. An already-connected app is
+checked against three stable, UID-owned Android route samples. Both paths use
+a further 20-second idle period before the next iteration. Early retryable
+failures also cool down for up to 20 seconds inside the original deadline.
+
+When background preservation is enabled, the script verifies the canonical
+launcher before sending Home, then requires the same assigned UID route and
+process to survive at least 15 seconds. Subsequent background checks can keep
+the app out of the foreground while validating its VPN. These checks are
+reported separately from new connection attempts. Missing route, changed
+identity or an unverified launcher cannot count as success.
 
 The script recognizes a Continue control in the foreground AdMob header as an
 intermediate navigation step. It supports a labelled native button and the
@@ -46,9 +54,26 @@ Play Store redirects use the same guarded Back path after a stable observation.
 The attempt permits at most two Store window tokens and one verified return
 from the launcher to the assigned app. A stationary app stage can trigger one
 official app restart after 120 seconds, but only with matching app/process/focus
-proof and confirmed absence of a VPN. An assigned-app ANR first tries its
-verified Wait control; a persistent ANR can restart that app once while
-preserving data. Every reopened app must establish new connection proof.
+proof and confirmed absence of a VPN. A persistent assigned-app ANR can restart
+that exact app once while preserving data, including the observed detached
+Android permission underlay. A Play Store ANR is stopped only after a bounded
+platform command rechecks its exact user, focused ANR token and process; it
+cannot target another package. Every reopened app must establish new connection
+proof. Unknown action results are observed without replay.
+
+An unroutable permission activity can cover an ad without owning an input
+window. The script verifies the requesting UID and exact permission/Ad/Main
+task chain, reads only the current Input Dispatcher section, and uses bounded
+Home/refocus or one assigned-app restart. It does not tap an ad through the
+permission window or grant the permission.
+
+If Android accepts an app-open request but leaves only an empty stale task and
+no app process, the script can request one fresh task for the assigned main.
+It requires two explicit process-absence/no-VPN checks, a complete owned-task
+observation and the canonical launcher. Android's standard NEW_TASK/CLEAR_TASK
+intent flags clear only that verified task; app data and installation are kept.
+Unknown launch results are not replayed, and a still-absent process returns to
+the bounded outer retry instead of waiting indefinitely for Connect.
 
 Paste this file into the shared-script editor. Saving an enabled shared script
 can start it automatically on assigned devices, according to the panel's current
