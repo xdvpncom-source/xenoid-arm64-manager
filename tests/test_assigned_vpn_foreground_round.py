@@ -261,6 +261,17 @@ class ForegroundRoundTests(unittest.TestCase):
             self.cycle.maybe_connect(self.device.inspect_window(), 300, None)
         self.assertEqual(self.device.taps, [])
 
+    def test_slow_off_proof_cannot_finish_after_disconnect_phase_deadline(self):
+        self.start_disconnect()
+        self.cycle.round_disconnect_until = 5
+        def late_identity(*args):
+            self.clock.now = 6
+        with patch.object(self.cycle, 'verify_action_identity', side_effect=late_identity):
+            with self.assertRaisesRegex(RuntimeError, 'Foreground round Disconnect did not settle'):
+                self.cycle.prepare_foreground_round(self.device.inspect_window(), 300)
+        self.assertFalse(self.cycle.round_ready)
+        self.assertEqual(self.device.taps, [])
+
     def test_route_race_during_retry_does_not_disable_future_bounded_retries(self):
         self.device.connected = False
         self.cycle.round_ready = True
@@ -518,6 +529,30 @@ class DisconnectConfirmationTests(unittest.TestCase):
             self.assertFalse(self.cycle.confirm_round_disconnect(self.device.inspect_window(), 300))
         self.assertEqual(self.device.confirmation_commands, [])
         self.assertFalse(self.cycle.round_disconnect_confirm_sent)
+
+    def test_ticking_duration_does_not_change_confirmation_fingerprint(self):
+        first = self.device.inspect_window()
+        old = self.cycle.round_disconnect_confirmation_target(first)
+        timer = next(c for c in self.device.sheet['controls'] if c.get('content_desc') == '00:42:00')
+        timer['content_desc'] = '00:42:01'
+        fresh = self.cycle.round_disconnect_confirmation_target(self.device.inspect_window())
+        self.assertEqual(old[0], fresh[0])
+        self.assertTrue(self.cycle.confirm_round_disconnect(first, 300))
+        self.assertEqual(len(self.device.confirmation_commands), 1)
+
+    def test_slow_confirmation_read_cannot_cross_original_phase_deadline(self):
+        self.cycle.round_disconnect_sent = True
+        self.cycle.round_disconnect_pid = '2417'
+        self.cycle.round_disconnect_until = 10
+        record = self.cycle.check._read()
+        def delayed_route():
+            self.clock.now = 11
+            return record
+        with patch.object(self.cycle.check, '_read', side_effect=delayed_route):
+            with self.assertRaisesRegex(RuntimeError, 'Foreground round Disconnect did not settle'):
+                self.cycle.confirm_round_disconnect(self.device.inspect_window(), 300)
+        self.assertFalse(self.cycle.round_disconnect_confirm_sent)
+        self.assertEqual(self.device.confirmation_commands, [])
 
 
 if __name__ == '__main__':

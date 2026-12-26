@@ -2754,7 +2754,7 @@ printf 'KEY_SENT\n'
         root = roots[0]
         if (root.get("root_package") != self.package or root.get("root_node_present_in_XML") is not True
                 or root.get("window_active") is not True or root.get("window_focused") is not True
-                or root.get("display_id") != 0
+                or type(root.get("display_id")) is not int or root["display_id"] != 0
                 or type(root.get("window_id")) is not int or root["window_id"] < 0
                 or type(root.get("window_layer")) is not int or root["window_layer"] < 0
                 or tuple(root.get("window_bounds") or ()) != (0, 0, width, height)):
@@ -2902,6 +2902,8 @@ printf 'ROUND_DISCONNECT_SENT\n'
         if (not first or self.round_disconnect_confirm_sent or self.sent or self.round_ready
                 or time.monotonic() + RETRY_RESERVE + 10 >= deadline):
             return False
+        if self.round_disconnect_until is not None and time.monotonic() >= self.round_disconnect_until:
+            raise RuntimeError("Foreground round Disconnect did not settle")
         self.verify_action_identity("round-disconnect-confirmation", deadline)
         if self.device.app_package() != self.package:
             raise AssignedAppRequired("Application assignment changed before Disconnect confirmation")
@@ -2922,6 +2924,11 @@ printf 'ROUND_DISCONNECT_SENT\n'
                 or fresh["focus_observation"]["elapsed_seconds"] + time.monotonic() - checked_at > 5
                 or time.monotonic() + RETRY_RESERVE + 10 >= deadline):
             return False
+        if self.round_disconnect_until is not None:
+            if time.monotonic() >= self.round_disconnect_until:
+                raise RuntimeError("Foreground round Disconnect did not settle")
+            if time.monotonic() + 8 >= self.round_disconnect_until:
+                return False
         if not self.round_disconnect_sent:
             if time.monotonic() + ROUND_DISCONNECT_SECONDS + RETRY_RESERVE + 10 >= deadline:
                 return False
@@ -2985,6 +2992,8 @@ printf 'ROUND_DISCONNECT_SENT\n'
                 or time.monotonic() + RETRY_RESERVE >= deadline):
             self.round_off_observation = None
             return
+        if self.round_disconnect_until is not None and time.monotonic() >= self.round_disconnect_until:
+            raise RuntimeError("Foreground round Disconnect did not settle")
         key = pid, proof["token"], tuple(geometry)
         previous = self.round_off_observation
         if previous is None or previous[0] != key:
