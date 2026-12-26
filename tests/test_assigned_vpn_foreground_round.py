@@ -155,6 +155,59 @@ class ForegroundRoundTests(unittest.TestCase):
         self.assertTrue(DEFAULT_FOREGROUND)
         self.assertFalse(DEFAULT_BACKGROUND)
 
+    def test_foreground_start_ignores_false_or_slow_legacy_health_poll(self):
+        for delay in (0, 10):
+            with self.subTest(delay=delay):
+                self.clock.now = 0
+                self.device = RoundAndroid()
+                self.cycle = m.Cycle(self.device)
+                def legacy_poll(*args, **kwargs):
+                    self.clock.now += delay
+                    return False
+                with patch.object(self.cycle.check, 'poll', side_effect=legacy_poll) as poll:
+                    self.assertFalse(self.cycle.existing_connection_ready(self.device.inspect_window(), 300))
+                poll.assert_not_called()
+                self.assertEqual(self.clock.now, 0)
+                self.assertEqual(len(self.device.disconnect_inputs), 1)
+                self.assertTrue(self.cycle.round_disconnect_sent)
+                self.assertNotIn('Existing connection check completed successfully', self.device.logs)
+                self.assertNotIn('QA cycle completed successfully', self.device.logs)
+
+    def test_foreground_start_rechecks_late_route_pid_identity_and_focus(self):
+        for change in ('route', 'pid', 'identity', 'focus'):
+            with self.subTest(change=change):
+                self.device = RoundAndroid()
+                self.cycle = m.Cycle(self.device)
+                begin = self.cycle.begin_round_disconnect
+                def changed(*args):
+                    if change == 'route':
+                        self.device.route_override = support.networks(owner=support.UID + 1)
+                    elif change == 'pid':
+                        self.device.pid = '9999'
+                    elif change == 'focus':
+                        self.device.focus_token = 'bbbb'
+                    else:
+                        self.cycle.check._identity = lambda: ('/changed.apk', support.UID, '732')
+                    return begin(*args)
+                with patch.object(self.cycle, 'begin_round_disconnect', side_effect=changed):
+                    if change == 'identity':
+                        with self.assertRaises(m.AssignedAppRequired):
+                            self.cycle.existing_connection_ready(self.device.inspect_window(), 300)
+                    else:
+                        self.assertFalse(self.cycle.existing_connection_ready(self.device.inspect_window(), 300))
+                self.assertEqual(self.device.disconnect_inputs, [])
+                self.assertNotIn('Existing connection check completed successfully', self.device.logs)
+
+    def test_foreground_start_keeps_disconnect_reserve_and_no_replay(self):
+        self.assertFalse(self.cycle.existing_connection_ready(self.device.inspect_window(), 155))
+        self.assertEqual(self.device.disconnect_commands, [])
+        self.device.deliver_disconnect = False
+        self.device.disconnect_reply = RuntimeError('reply unknown')
+        for _ in range(2):
+            self.assertFalse(self.cycle.existing_connection_ready(self.device.inspect_window(), 300))
+        self.assertEqual(len(self.device.disconnect_commands), 1)
+        self.assertEqual(self.device.disconnect_inputs, [])
+
     def test_two_rounds_each_disconnect_then_connect_and_stay_inside_app(self):
         for _ in range(2):
             cycle = m.Cycle(self.device)

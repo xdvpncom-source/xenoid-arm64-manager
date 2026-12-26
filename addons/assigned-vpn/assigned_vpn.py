@@ -3324,6 +3324,11 @@ printf 'FRESH_TASK_REQUESTED\n'
         pid = self.check._shell("pidof", self.package)
         if not re.fullmatch(r"[1-9][0-9]{0,8}", pid):
             return reset()
+        if FOREGROUND_REPEAT_ROUNDS:
+            record = self.check._read()
+            if record:
+                self.begin_round_disconnect(w, deadline, pid, record)
+            return False
         identity = pid, proof["token"], tuple(geometry)
         if identity != self.existing_connection:
             self.existing_connection = identity
@@ -3345,9 +3350,6 @@ printf 'FRESH_TASK_REQUESTED\n'
             return reset()
         if time.monotonic() >= deadline:
             expire_attempt(None, None)
-        if FOREGROUND_REPEAT_ROUNDS:
-            self.begin_round_disconnect(fresh, deadline, pid, record)
-            return False
         self.park_verified_connection(fresh, deadline, pid, record)
         self.log("Existing assigned VPN connection verified; app left running")
         self.log("Existing connection check completed successfully")
