@@ -195,15 +195,9 @@ def pending(manager, owned, number):
 
 
 def resume_api():
-    from dataclasses import asdict
     from xenoid.convergence import ConvergenceExecutor, ConvergenceJournal, ConvergencePlan, _input_identity_digest, _refine_component_actions
-    from xenoid import config as native_config
+    from xenoid.config import load_config, config_dict
     from xenoid.util import command_timeout
-    # Older native releases serialize their frozen config with asdict and do
-    # not export config_dict. This adapter only compares the retained config;
-    # every native ownership, plan and resume check below remains required.
-    load_config = native_config.load_config
-    config_dict = getattr(native_config, "config_dict", asdict)
     return ConvergenceExecutor, ConvergenceJournal, ConvergencePlan, _input_identity_digest, load_config, config_dict, command_timeout, _refine_component_actions
 
 
