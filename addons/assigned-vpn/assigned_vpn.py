@@ -2873,7 +2873,6 @@ printf 'ROUND_DISCONNECT_SENT\n'
         target = self.visible_action(fresh, action="disconnect")
         if (not target or target[0] != first[0]
                 or fresh["focus_observation"].get("geometry") != w["focus_observation"].get("geometry")
-                or not self.has_focus(target[0][2], self.main)
                 or fresh["focus_observation"]["elapsed_seconds"] + time.monotonic() - checked_at > 5
                 or time.monotonic() + ROUND_DISCONNECT_SECONDS + RETRY_RESERVE + 10 >= deadline):
             return False
@@ -2923,11 +2922,11 @@ printf 'ROUND_DISCONNECT_SENT\n'
         # and complete semantic geometry; retain the fresh ID when consumed.
         if (not target or target[0][:4] != first[0][:4] or target[0][5:] != first[0][5:]
                 or vpn_snapshot(self.check._shell("dumpsys", "connectivity"), self.check.identity[1]) != record
-                or self.check._shell("pidof", self.package) != pid
-                or not self.has_focus(first[0][2], self.main)
                 or fresh["focus_observation"]["elapsed_seconds"] + time.monotonic() - checked_at > 5
                 or time.monotonic() + RETRY_RESERVE + 10 >= deadline):
             return False
+        # The final PID and WM focus checks run in the guarded Android tap,
+        # without spending the UI lease on redundant broker round trips.
         if self.round_disconnect_until is not None:
             if time.monotonic() >= self.round_disconnect_until:
                 raise RuntimeError("Foreground round Disconnect did not settle")

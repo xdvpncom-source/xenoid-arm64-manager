@@ -39,6 +39,7 @@ class RoundAndroid(support.Android):
         self.focus_token = 'a22f'
         self.route_override = None
         self.disconnect_commands = []
+        self.disconnect_inputs = []
         self.disconnect_reply = 'ROUND_DISCONNECT_SENT'
         self.deliver_disconnect = True
         self.ad_pending = False
@@ -76,7 +77,12 @@ class RoundAndroid(support.Android):
             return value
         if args[:1] == ['shell'] and len(args) == 2 and 'xenoid-round-disconnect' in args[1]:
             self.disconnect_commands.append(args[1])
+            command = shlex.split(args[1])
+            current = f'Window{{{self.focus_token} u0 {support.MAIN}}}'
+            if command[8] != current or command[9] != self.pid:
+                return 'ROUND_DISCONNECT_SKIPPED'
             if self.deliver_disconnect:
+                self.disconnect_inputs.append(args[1])
                 self.connected = False
                 self.ad_pending = self.ad_after_disconnect
             if isinstance(self.disconnect_reply, Exception):
@@ -103,6 +109,7 @@ class ConfirmationAndroid(RoundAndroid):
         self.sheet_open = sheet_open
         self.sheet = confirmation_window()
         self.confirmation_commands = []
+        self.confirmation_inputs = []
         self.confirmation_reply = 'ROUND_DISCONNECT_SENT'
         self.deliver_confirmation = True
 
@@ -112,7 +119,12 @@ class ConfirmationAndroid(RoundAndroid):
     def adb(self, args, timeout=None):
         if args[:1] == ['shell'] and len(args) == 2 and 'xenoid-round-disconnect-confirm' in args[1]:
             self.confirmation_commands.append(args[1])
+            command = shlex.split(args[1])
+            current = f'Window{{{self.focus_token} u0 {support.MAIN}}}'
+            if command[8] != current or command[9] != self.pid:
+                return 'ROUND_DISCONNECT_SKIPPED'
             if self.deliver_confirmation:
+                self.confirmation_inputs.append(args[1])
                 self.sheet_open = False
                 self.connected = False
             if isinstance(self.confirmation_reply, Exception):
@@ -197,8 +209,8 @@ class ForegroundRoundTests(unittest.TestCase):
                 self.assertIsNone(self.cycle.visible_action(w, action='disconnect'))
         self.assertEqual(self.device.disconnect_commands, [])
 
-    def test_changed_pid_focus_or_route_blocks_disconnect(self):
-        for change in ('pid', 'focus', 'route'):
+    def test_changed_pid_or_route_blocks_disconnect(self):
+        for change in ('pid', 'route'):
             with self.subTest(change=change):
                 self.device = RoundAndroid()
                 self.cycle = m.Cycle(self.device)
@@ -206,12 +218,33 @@ class ForegroundRoundTests(unittest.TestCase):
                 record = self.cycle.check._read()
                 if change == 'pid':
                     self.device.pid = '9999'
-                elif change == 'focus':
-                    self.device.focus_token = 'bbbb'
                 else:
                     self.device.route_override = support.networks(owner=support.UID + 1)
                 self.assertFalse(self.cycle.begin_round_disconnect(w, 300, '2417', record))
                 self.assertEqual(self.device.disconnect_commands, [])
+
+    def test_initial_disconnect_uses_atomic_focus_guard_without_replay(self):
+        w = self.device.inspect_window()
+        record = self.cycle.check._read()
+        self.device.focus_token = 'bbbb'
+        self.assertTrue(self.cycle.begin_round_disconnect(w, 300, '2417', record))
+        self.assertEqual(self.device.disconnect_inputs, [])
+        self.assertFalse(self.cycle.begin_round_disconnect(w, 300, '2417', record))
+        self.assertEqual(len(self.device.disconnect_commands), 1)
+
+    def test_fresh_initial_ui_does_not_spend_lease_on_external_focus_roundtrip(self):
+        w = self.device.inspect_window()
+        record = self.cycle.check._read()
+        observe = self.cycle.observe
+        def delayed_window():
+            self.clock.now += 4.5
+            fresh = observe()
+            fresh['focus_observation']['elapsed_seconds'] = 4.5
+            return fresh
+        with patch.object(self.cycle, 'observe', side_effect=delayed_window), \
+                patch.object(self.cycle, 'has_focus', side_effect=AssertionError('Use the atomic dispatch guard')):
+            self.assertTrue(self.cycle.begin_round_disconnect(w, 300, '2417', record))
+        self.assertEqual(len(self.device.disconnect_inputs), 1)
 
     def test_changed_pid_after_disconnect_cannot_authorize_connect(self):
         self.assertTrue(self.start_disconnect())
@@ -520,14 +553,28 @@ class DisconnectConfirmationTests(unittest.TestCase):
         self.assertEqual(len(self.device.confirmation_commands), 1)
         self.assertEqual(self.cycle.round_disconnect_confirm_key[4], 99999)
 
-    def test_confirmation_cannot_send_after_deadline_or_under_wrong_focus(self):
+    def test_confirmation_cannot_inject_after_deadline_or_under_wrong_focus(self):
         w = self.device.inspect_window()
         self.clock.now = 290
         self.assertFalse(self.cycle.confirm_round_disconnect(w, 300))
         self.clock.now = 0
         self.device.focus_token = 'bbbb'
-        self.assertFalse(self.cycle.confirm_round_disconnect(w, 300))
-        self.assertEqual(self.device.confirmation_commands, [])
+        self.assertTrue(self.cycle.confirm_round_disconnect(w, 300))
+        self.assertEqual(len(self.device.confirmation_commands), 1)
+        self.assertEqual(self.device.confirmation_inputs, [])
+        self.assertTrue(self.cycle.round_disconnect_confirm_sent)
+
+    def test_atomic_guard_rejects_pid_change_after_final_ui_without_replay(self):
+        observe = self.cycle.observe
+        def changed_pid():
+            w = observe()
+            self.device.pid = '9999'
+            return w
+        with patch.object(self.cycle, 'observe', side_effect=changed_pid):
+            self.assertTrue(self.cycle.confirm_round_disconnect(self.device.inspect_window(), 300))
+        self.assertEqual(self.device.confirmation_inputs, [])
+        self.cycle.confirm_round_disconnect(self.device.inspect_window(), 300)
+        self.assertEqual(len(self.device.confirmation_commands), 1)
 
     def test_confirmation_requires_two_full_route_proofs_before_fresh_sheet(self):
         record = self.cycle.check._read()
