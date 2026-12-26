@@ -37,8 +37,10 @@ A unique, fully verified native Close can also be selected when the same ad
 contains additional Close text. All other controls remain in the occlusion
 checks. A fixed ad that has not progressed for 45 seconds permits one bounded
 Back request for its exact window. Android user and foreground are checked
-inside that request immediately before input. Unchanged windows after the
-settling period fail the attempt instead of receiving unlimited input.
+inside that request immediately before input. If the window survives the
+settling period, the script can restart the verified assigned app once within
+the original deadline and remaining Connect budget. Further failures request a
+new outer attempt instead of sending unlimited input.
 
 Play Store redirects use the same guarded Back path after a stable observation.
 The attempt permits at most two Store window tokens and one verified return
