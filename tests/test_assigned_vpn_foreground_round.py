@@ -470,7 +470,7 @@ class DisconnectConfirmationTests(unittest.TestCase):
         self.assertGreater(selected[1]['bounds'][0], width/2)
 
     def test_foreign_webview_ambiguous_disabled_and_occluded_sheets_are_rejected(self):
-        for change in ('foreign', 'web', 'duplicate', 'disabled', 'overlay', 'wrong-title'):
+        for change in ('foreign', 'web', 'duplicate', 'disabled', 'overlay', 'wrong-title', 'display', 'window-id'):
             with self.subTest(change=change):
                 w = self.device.inspect_window()
                 button = next(c for c in w['controls'] if c.get('content_desc') == 'Disconnect'
@@ -480,9 +480,13 @@ class DisconnectConfirmationTests(unittest.TestCase):
                 elif change == 'duplicate':w['controls'].append(dict(button))
                 elif change == 'disabled':button['enabled'] = False
                 elif change == 'overlay':w['windows'].append(dict(w['windows'][-1], window_layer=9))
-                else:
+                elif change == 'wrong-title':
                     next(c for c in w['controls'] if c.get('content_desc') == 'Disconnect'
                          and not c['clickable'])['content_desc'] = 'Delete account'
+                else:
+                    for c in [*w['controls'], *w['windows']]:
+                        if c.get('window_id') == 25931:
+                            c['display_id' if change == 'display' else 'window_id'] = 1 if change == 'display' else -1
                 self.assertIsNone(self.cycle.round_disconnect_confirmation_target(w))
 
     def test_changed_window_id_pid_or_route_before_confirmation_blocks_input(self):

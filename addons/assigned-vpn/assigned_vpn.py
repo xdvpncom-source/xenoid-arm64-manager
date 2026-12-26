@@ -2754,7 +2754,9 @@ printf 'KEY_SENT\n'
         root = roots[0]
         if (root.get("root_package") != self.package or root.get("root_node_present_in_XML") is not True
                 or root.get("window_active") is not True or root.get("window_focused") is not True
-                or type(root.get("window_id")) is not int or type(root.get("window_layer")) is not int
+                or root.get("display_id") != 0
+                or type(root.get("window_id")) is not int or root["window_id"] < 0
+                or type(root.get("window_layer")) is not int or root["window_layer"] < 0
                 or tuple(root.get("window_bounds") or ()) != (0, 0, width, height)):
             return None
         fields = ("window_id", "window_layer", "window_type", "window_bounds", "display_id")
