@@ -244,6 +244,7 @@ class PreconnectExitTests(unittest.TestCase):
         self.assertTrue(self.cycle.privacy_sent)
 
     def test_fresh_launch_must_materialize_process_and_normal_ui_before_success(self):
+        self.enterContext(patch.object(m, 'BACKGROUND_VERIFIED_CONNECTIONS', False))
         def appeared():
             self.device.absence_replies = ['XENOID_PID_UNPROVEN']
             self.device.before = view('Disconnected', 'Connect')

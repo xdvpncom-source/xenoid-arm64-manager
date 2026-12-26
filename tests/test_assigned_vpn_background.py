@@ -90,8 +90,8 @@ class BackgroundTests(unittest.TestCase):
         self.cycle = m.Cycle(device)
         return self.cycle.run(100)
 
-    def test_feature_starts_disabled_until_canary_approval(self):
-        self.assertFalse(BACKGROUND_DEFAULT)
+    def test_feature_starts_enabled_after_canary_approval(self):
+        self.assertTrue(BACKGROUND_DEFAULT)
 
     def test_new_success_stays_backgrounded_with_stable_route_and_pid(self):
         device = HomeAndroid()

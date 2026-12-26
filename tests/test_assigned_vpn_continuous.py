@@ -65,6 +65,7 @@ class ExistingConnectionTests(unittest.TestCase):
         self.assertFalse(any("check completed successfully" in s for s in self.device.logs))
 
     def test_existing_connection_is_verified_without_open_close_or_connect(self):
+        self.enterContext(patch.object(m, "BACKGROUND_VERIFIED_CONNECTIONS", False))
         self.assertEqual(self.run_cycle(), "already_connected")
         self.assertGreaterEqual(len(self.device.reads), 3)
         self.assertGreaterEqual(self.clock.now, m.CONNECTED_QUIET_SECONDS)
