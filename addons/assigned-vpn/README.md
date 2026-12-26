@@ -67,6 +67,11 @@ task chain, reads only the current Input Dispatcher section, and uses bounded
 Home/refocus or one assigned-app restart. It does not tap an ad through the
 permission window or grant the permission.
 
+Real notification requests are tracked by their verified window token. The
+script can dismiss up to three distinct owned requests in an attempt, including
+a new request after a Store redirect, while never repeating Back on the same
+request. These consumed tokens survive app recovery within that attempt.
+
 If Android accepts an app-open request but leaves only an empty stale task and
 no app process, the script can request one fresh task for the assigned main.
 It requires two explicit process-absence/no-VPN checks, a complete owned-task
