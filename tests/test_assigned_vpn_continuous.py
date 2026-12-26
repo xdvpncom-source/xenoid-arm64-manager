@@ -361,6 +361,26 @@ class ContinuousExitTests(unittest.TestCase):
                 m.main()
         sleep.assert_called_once_with(1)
 
+    def test_deadline_alarm_during_cooldown_keeps_original_retryable_exit(self):
+        for error in (m.FocusReadFailed(), m.IdentityReadFailed(),
+                      RuntimeError("Android reported an unresponsive or crashed application")):
+            with self.subTest(error=type(error).__name__):
+                with patch.object(self.clock, "sleep", side_effect=lambda seconds: m.expire_attempt(None, None)) as sleep:
+                    with patch.object(m, "Cycle") as cycle:
+                        cycle.return_value.run.side_effect = error
+                        with self.assertRaises(SystemExit) as caught:
+                            m.main()
+                self.assertEqual(caught.exception.code, 75)
+                sleep.assert_called_once_with(1)
+
+    def test_system_exit_during_cooldown_is_not_treated_as_deadline_alarm(self):
+        with patch.object(self.clock, "sleep", side_effect=SystemExit(130)) as sleep, patch.object(m, "Cycle") as cycle:
+            cycle.return_value.run.side_effect = m.FocusReadFailed()
+            with self.assertRaises(SystemExit) as caught:
+                m.main()
+        self.assertEqual(caught.exception.code, 130)
+        sleep.assert_called_once_with(1)
+
     def test_existing_connection_checks_have_a_bounded_idle_cooldown(self):
         with patch.object(m, "Cycle") as cycle:
             cycle.return_value.run.return_value = "already_connected"

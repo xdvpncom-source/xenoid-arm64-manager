@@ -3092,17 +3092,22 @@ class PilotDevice(Device):
 
 def cooldown_failed_attempt(device, deadline):
     """Reduce retry startup pressure without extending the original deadline."""
-    started = time.monotonic()
-    until = min(started + FAILED_ATTEMPT_IDLE_SECONDS, deadline - 1)
-    if until <= started:
+    try:
+        started = time.monotonic()
+        until = min(started + FAILED_ATTEMPT_IDLE_SECONDS, deadline - 1)
+        if until <= started:
+            return
+        device.log("Retry cooldown within the original attempt deadline")
+        while True:
+            remaining = until - time.monotonic()
+            if remaining <= 0:
+                break
+            # Stop signals must propagate; the attempt alarm only ends the wait.
+            time.sleep(min(1, remaining))
+    except AttemptExpired:
+        # This runs inside a failure handler. Preserve its retryable exit 75
+        # if CPU starvation lets the original deadline alarm overtake the wait.
         return
-    device.log("Retry cooldown within the original attempt deadline")
-    while True:
-        remaining = until - time.monotonic()
-        if remaining <= 0:
-            break
-        # A stop or alarm must propagate immediately; never swallow it here.
-        time.sleep(min(1, remaining))
 
 
 def main():
