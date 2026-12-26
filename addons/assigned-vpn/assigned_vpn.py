@@ -28,6 +28,8 @@ POLL_SECONDS = 2
 ACTION_COOLDOWN_SECONDS = 2
 
 EXISTING_CONNECTION_IDLE_SECONDS = 20
+BACKGROUND_VERIFIED_CONNECTIONS = False  # Enable only after background-service survival canaries.
+BACKGROUND_ROUTE_QUIET_SECONDS = 15
 STAGE_STALL_SECONDS = 120
 AD_STALL_SECONDS = 45
 RECOVERY_SETTLE_SECONDS = 12
@@ -2841,9 +2843,88 @@ printf 'KEY_SENT\n'
             return reset()
         if time.monotonic() >= deadline:
             expire_attempt(None, None)
+        self.park_verified_connection(fresh, deadline, pid, record)
         self.log("Existing assigned VPN connection verified; app left running")
         self.log("Existing connection check completed successfully")
         return True
+
+    def background_launcher_proof(self, w):
+        """Require the real, independently observed user-0 launcher root."""
+        token = self.launcher_token(w)
+        if not token or w.get("truncated") is not False:
+            return None
+        proof = w["focus_observation"]
+        geometry = proof.get("geometry")
+        roots = [r for r in w.get("windows", ())
+                 if r.get("window_type") == "TYPE_APPLICATION"
+                 and (r.get("window_active") or r.get("window_focused"))]
+        if (proof.get("basis") != "independent_wm_focus_pair"
+                or not isinstance(geometry, (list, tuple)) or len(geometry) != 3
+                or any(type(value) is not int for value in geometry)
+                or min(geometry[:2]) <= 0 or geometry[2] not in range(4)
+                or len(roots) != 1 or roots[0].get("root_package") != "com.android.launcher3"
+                or roots[0].get("root_node_present_in_XML") is not True
+                or roots[0].get("window_active") is not True
+                or roots[0].get("window_focused") is not True
+                or tuple(roots[0].get("window_bounds") or ()) != (0, 0, *geometry[:2])
+                or not self.has_focus(token, LAUNCHER)):
+            return None
+        return token, tuple(geometry)
+
+    def background_connection_ready(self, w, deadline, *, expected=None):
+        """Verify native UID-owned VPN state while leaving the app backgrounded."""
+        if not BACKGROUND_VERIFIED_CONNECTIONS:
+            return False
+        launcher = self.background_launcher_proof(w)
+        if not launcher or time.monotonic() + BACKGROUND_ROUTE_QUIET_SECONDS + 10 >= deadline:
+            return False
+        self.verify_action_identity("background-connection", deadline)
+        resolved = self.check._shell("cmd", "package", "resolve-activity", "--brief", "--user", "0",
+                                     "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME")
+        if not resolved or self.canonical_component(resolved.splitlines()[-1]) != LAUNCHER:
+            return False
+        pid = self.check._shell("pidof", self.package)
+        started = time.monotonic()
+        record = self.check._read()
+        if (not re.fullmatch(r"[1-9][0-9]{0,8}", pid) or not record
+                or time.monotonic() - started > 10 or (expected is not None and (pid, record) != expected)):
+            return False
+        time.sleep(BACKGROUND_ROUTE_QUIET_SECONDS)
+        started = time.monotonic()
+        fresh = self.observe()
+        if (self.background_launcher_proof(fresh) != launcher or self.check._read() != record
+                or self.check._shell("pidof", self.package) != pid
+                or self.check._identity() != self.check.identity
+                or not self.has_focus(launcher[0], LAUNCHER)
+                or time.monotonic() - started > 10 or time.monotonic() >= deadline):
+            return False
+        self.log("Assigned VPN remains validated in background after 15s (stable UID route and PID)")
+        return True
+
+    def park_verified_connection(self, w, deadline, pid, record):
+        """One guarded Home input; success still requires background route survival."""
+        if not BACKGROUND_VERIFIED_CONNECTIONS:
+            return
+        if (getattr(self, "background_home_requested", False)
+                or time.monotonic() + BACKGROUND_ROUTE_QUIET_SECONDS + 20 >= deadline):
+            raise RuntimeError("Background VPN preservation could not be verified")
+        self.verify_action_identity("background-home", deadline)
+        fresh = self.observe()
+        started = time.monotonic()
+        if (not self.confirmed_home(fresh)
+                or fresh["focus_observation"]["token"] != w["focus_observation"]["token"]
+                or self.check._shell("pidof", self.package) != pid or self.check._read() != record
+                or not self.has_focus(fresh["focus_observation"]["token"], self.main)
+                or time.monotonic() - started > 5):
+            raise RuntimeError("Background VPN preservation could not be verified")
+        self.background_home_requested = True
+        try:
+            self.device.keyevent("KEYCODE_HOME")
+        except (RuntimeError, TimeoutError):
+            self.log("Background Home result unconfirmed; verifying without replay")
+        time.sleep(1)
+        if not self.background_connection_ready(self.observe(), deadline, expected=(pid, record)):
+            raise RuntimeError("Background VPN preservation could not be verified")
 
     def stage_fingerprint(self, w):
         """Arm only in the assigned launcher's own, independently focused window."""
@@ -2924,6 +3005,9 @@ printf 'KEY_SENT\n'
                 if not self.vpn_setup:
                     self.check_target_crash()
                     current = self.observe()
+                    if self.background_connection_ready(current, deadline):
+                        self.log("Background connection check completed successfully")
+                        return "background_connected"
                     if self.app_state(current) == "connected" and self.confirmed_home(current):
                         self.log("Assigned app already shows Connected; validating its existing VPN")
                     else:
@@ -2970,6 +3054,7 @@ printf 'KEY_SENT\n'
                         continue
                     if time.monotonic() >= deadline:
                         expire_attempt(None,None)
+                    self.park_verified_connection(fresh, deadline, self.attempt[0], record)
                     self.log("VPN app final connection verified for current attempt")
                     self.log("Verified app home; app and assigned VPN left running")
                     self.log("QA cycle completed successfully")
@@ -3005,7 +3090,7 @@ def main():
         signal.setitimer(signal.ITIMER_REAL, BUDGET)
         device.log("QA app deadline armed for 360s")
         outcome = Cycle(device).run(deadline)
-        if outcome in {"already_connected", "connected"}:
+        if outcome in {"already_connected", "connected", "background_connected"}:
             idle = min(EXISTING_CONNECTION_IDLE_SECONDS, max(0, deadline - time.monotonic() - 1))
             if idle:
                 device.log("Assigned connection preserved; pausing before the next check")
@@ -3043,6 +3128,7 @@ def main():
                         "VPN app confirmed disconnection after connection attempts",
                         "Android VPN consent required; requester could not be verified",
                         "VPN service exited without recovery budget",
+                        "Background VPN preservation could not be verified",
                         "Unknown Android navigation result", "ADB command failed"}:
             text = type(e).__name__ + " during VPN QA"
         device.log("QA attempt failed: " + text)
