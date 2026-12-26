@@ -1220,7 +1220,7 @@ class Cycle:
         return True
 
     def missing_ad_key(self, w):
-        """Identify an unreadable assigned ad without inventing app controls."""
+        """Identify absent or expired ad controls without inventing a target."""
         if (not isinstance(w, dict) or w.get("package") != self.package
                 or w.get("component") != self.package + "/com.google.android.gms.ads.AdActivity"
                 or self.user not in ("current", "0") or w.get("truncated") is not False):
@@ -1237,9 +1237,7 @@ class Cycle:
             return None
         windows, nodes = w.get("windows"), w.get("controls")
         if (not isinstance(windows, list) or not isinstance(nodes, list)
-                or any(not isinstance(node, dict) for node in windows + nodes)
-                or any(node.get("window_type") == "TYPE_APPLICATION"
-                       or node.get("package") == self.package for node in nodes)):
+                or any(not isinstance(node, dict) for node in windows + nodes)):
             return None
         apps = [node for node in windows if node.get("window_type") == "TYPE_APPLICATION"]
         active = [node for node in apps
@@ -1250,12 +1248,27 @@ class Cycle:
                 or proof["active_application_windows"] != len(active)):
             return None
         state = proof.get("hierarchy_state")
+        exposed_app_nodes = any(node.get("window_type") == "TYPE_APPLICATION"
+                                or node.get("package") == self.package for node in nodes)
         if state == "partial_application_window_missing":
-            if apps or active:
+            if apps or active or exposed_app_nodes:
                 return None
         elif state == "partial_application_root_missing":
-            if (len(active) != 1 or active[0].get("root_node_present_in_XML") is not False
+            if (exposed_app_nodes or len(active) != 1 or active[0].get("root_node_present_in_XML") is not False
                     or active[0].get("root_package") not in (None, "", self.package)):
+                return None
+        elif state == "available":
+            # A slow stock read can return Close labels too old for content
+            # input. Its final WM pair and fresh native Back offer remain valid.
+            if (proof["elapsed_seconds"] <= 5 or len(apps) != 1 or len(active) != 1
+                    or active[0].get("root_node_present_in_XML") is not True
+                    or active[0].get("root_package") != self.package
+                    or active[0].get("window_active") is not True
+                    or active[0].get("window_focused") is not True
+                    or type(active[0].get("window_id")) is not int or active[0]["window_id"] < 0
+                    or type(active[0].get("window_layer")) is not int
+                    or type(active[0].get("display_id")) is not int or active[0]["display_id"] != 0
+                    or tuple(active[0].get("window_bounds") or ()) != (0, 0, geometry[0], geometry[1])):
                 return None
         else:
             return None

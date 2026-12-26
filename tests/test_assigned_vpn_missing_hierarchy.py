@@ -121,6 +121,41 @@ class MissingHierarchyTests(unittest.TestCase):
     def test_available_ui_and_exposed_app_controls_disable_fallback(self):
         w = self.window(); w["focus_observation"]["hierarchy_state"] = "available"
         self.assertIsNone(self.cycle.missing_ad_key(w))
+
+    def stale_window(self):
+        w = self.window()
+        root = dict(w["windows"][0], window_id=999, window_layer=0, window_type="TYPE_APPLICATION",
+                    window_title="Example", window_bounds=[0, 0, 1440, 3120],
+                    window_active=True, window_focused=True, root_package="org.example.vpn")
+        w["windows"].append(root)
+        w["controls"] = [dict(root, package="org.example.vpn", text="Close", clickable=True,
+                              enabled=True, bounds=[1300, 40, 1400, 130])]
+        w["focus_observation"].update(hierarchy_state="available", application_windows=1,
+                                      active_application_windows=1, elapsed_seconds=16.4)
+        return w
+
+    def test_slow_available_hierarchy_keeps_same_ad_grace_without_using_its_controls(self):
+        self.prepare()
+        w = self.stale_window()
+        self.assertEqual(self.cycle.missing_ad_key(w), self.cycle.missing_ad_key(self.window()))
+        self.cycle.recover_missing_ad_hierarchy(w, 90)
+        self.assertEqual(len(self.device.navigation), 1)
+        self.assertFalse(self.device.taps)
+        w["focus_observation"]["elapsed_seconds"] = .2
+        self.assertIsNone(self.cycle.missing_ad_key(w))
+
+    def test_stale_hierarchy_requires_one_complete_owned_root(self):
+        for field, value in (("window_focused", False), ("window_active", False),
+                             ("root_package", "org.other"), ("root_node_present_in_XML", False),
+                             ("window_id", True), ("window_layer", None),
+                             ("window_bounds", [0, 0, 100, 100])):
+            with self.subTest(field=field):
+                w = self.stale_window(); w["windows"][-1][field] = value
+                self.assertIsNone(self.cycle.missing_ad_key(w))
+        w = self.stale_window(); w["windows"].append(copy.deepcopy(w["windows"][-1]))
+        self.assertIsNone(self.cycle.missing_ad_key(w))
+        w = self.stale_window(); w["focus_observation"]["elapsed_seconds"] = 61
+        self.assertIsNone(self.cycle.missing_ad_key(w))
         w = self.window(); w["controls"] = [{"text": "Install", "package": "org.example.vpn", "clickable": True}]
         self.assertIsNone(self.cycle.missing_ad_key(w))
 

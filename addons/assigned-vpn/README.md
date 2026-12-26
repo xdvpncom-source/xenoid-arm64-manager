@@ -17,8 +17,9 @@ a successful application check; the final Close and clear app view must still
 be observed. Generic Continue text, consent forms, countdowns and advertisement
 call-to-action buttons are not accepted as this header control.
 
-When Android omits the entire ad hierarchy, the script waits for the same
-verified foreground ad for 30 seconds. It then permits one observed SystemUI
+When Android omits the ad hierarchy or finishes reading it too late to use its
+buttons, the script waits for the same verified foreground ad for 30 seconds.
+It then permits one observed SystemUI
 Back action through the native SDK. The SDK rechecks its one-shot navigation
 offer before input. A missing, changed or covered Back control is rejected;
 uncertain delivery is never replayed. Returning from this action still requires
