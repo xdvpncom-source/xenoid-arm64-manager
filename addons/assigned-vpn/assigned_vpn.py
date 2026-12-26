@@ -3130,6 +3130,7 @@ printf 'FRESH_TASK_REQUESTED\n'
         proof = self.paired_focus(fresh) if fresh else None
         if proof and (fresh.get("package") != self.package
                       or self.canonical_component(fresh.get("component") or "") != self.main
+                      or proof["user"] != 0 or proof["display_id"] != 0
                       or proof["token"] != w["focus_observation"]["token"]):
             raise RuntimeError("Background VPN preservation could not be verified")
         if (not proof or self.vpn_return_focus(fresh) != (0, 0)

@@ -95,6 +95,18 @@ class ForegroundFallbackTests(unittest.TestCase):
                     self.assert_rejected()
                 retain.assert_not_called()
 
+    def test_known_other_user_or_display_cannot_use_later_default_focus(self):
+        self.device.fail_optional_ui = False
+        for field in ('user', 'display_id'):
+            with self.subTest(field=field):
+                self.device.before = copy.deepcopy(self.window)
+                self.device.before['focus_observation'][field] = 10 if field == 'user' else 1
+                if field == 'display_id':
+                    self.device.before['display_id'] = 1
+                with patch.object(self.cycle, 'retain_verified_foreground_connection') as retain:
+                    self.assert_rejected()
+                retain.assert_not_called()
+
     def test_new_and_existing_callers_complete_after_optional_reader_failure(self):
         original = m.Cycle.park_verified_connection
         def fail_only_parking(cycle, *args):
