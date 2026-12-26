@@ -481,7 +481,7 @@ class DisconnectConfirmationTests(unittest.TestCase):
         self.assertGreater(selected[1]['bounds'][0], width/2)
 
     def test_foreign_webview_ambiguous_disabled_and_occluded_sheets_are_rejected(self):
-        for change in ('foreign', 'web', 'duplicate', 'disabled', 'overlay', 'wrong-title', 'display', 'window-id'):
+        for change in ('foreign', 'web', 'duplicate', 'disabled', 'overlay', 'wrong-title', 'display', 'window-id', 'root-control-id'):
             with self.subTest(change=change):
                 w = self.device.inspect_window()
                 button = next(c for c in w['controls'] if c.get('content_desc') == 'Disconnect'
@@ -491,6 +491,7 @@ class DisconnectConfirmationTests(unittest.TestCase):
                 elif change == 'duplicate':w['controls'].append(dict(button))
                 elif change == 'disabled':button['enabled'] = False
                 elif change == 'overlay':w['windows'].append(dict(w['windows'][-1], window_layer=9))
+                elif change == 'root-control-id':button['window_id'] = 99999
                 elif change == 'wrong-title':
                     next(c for c in w['controls'] if c.get('content_desc') == 'Disconnect'
                          and not c['clickable'])['content_desc'] = 'Delete account'
@@ -500,19 +501,24 @@ class DisconnectConfirmationTests(unittest.TestCase):
                             c['display_id' if change == 'display' else 'window_id'] = 1 if change == 'display' else -1
                 self.assertIsNone(self.cycle.round_disconnect_confirmation_target(w))
 
-    def test_changed_window_id_pid_or_route_before_confirmation_blocks_input(self):
-        for change in ('id', 'pid', 'route'):
+    def test_changed_pid_or_route_before_confirmation_blocks_input(self):
+        for change in ('pid', 'route'):
             with self.subTest(change=change):
                 self.device = ConfirmationAndroid(sheet_open=True)
                 self.cycle = m.Cycle(self.device)
                 first = self.device.inspect_window()
-                if change == 'id':
-                    for c in [*self.device.sheet['controls'], *self.device.sheet['windows']]:
-                        if c.get('window_id') == 25931:c['window_id'] = 99999
-                elif change == 'pid':self.cycle.round_disconnect_pid = '9999'
+                if change == 'pid':self.cycle.round_disconnect_pid = '9999'
                 else:self.device.route_override = support.networks(owner=support.UID + 1)
                 self.assertFalse(self.cycle.confirm_round_disconnect(first, 300))
                 self.assertEqual(self.device.confirmation_commands, [])
+
+    def test_connection_local_window_id_change_keeps_semantic_binding(self):
+        first = self.device.inspect_window()
+        for c in [*self.device.sheet['controls'], *self.device.sheet['windows']]:
+            if c.get('window_id') == 25931:c['window_id'] = 99999
+        self.assertTrue(self.cycle.confirm_round_disconnect(first, 300))
+        self.assertEqual(len(self.device.confirmation_commands), 1)
+        self.assertEqual(self.cycle.round_disconnect_confirm_key[4], 99999)
 
     def test_confirmation_cannot_send_after_deadline_or_under_wrong_focus(self):
         w = self.device.inspect_window()

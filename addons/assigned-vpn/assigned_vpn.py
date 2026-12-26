@@ -2917,7 +2917,10 @@ printf 'ROUND_DISCONNECT_SENT\n'
         fresh = self.observe()
         checked_at = time.monotonic()
         target = self.round_disconnect_confirmation_target(fresh)
-        if (not target or target[0] != first[0]
+        # Stock reads use separate UiAutomation connections. Bind each
+        # candidate to its own root ID, then compare the shared WM identity
+        # and complete semantic geometry; retain the fresh ID when consumed.
+        if (not target or target[0][:4] != first[0][:4] or target[0][5:] != first[0][5:]
                 or self.check._read() != record
                 or self.check._shell("pidof", self.package) != pid
                 or not self.has_focus(first[0][2], self.main)
