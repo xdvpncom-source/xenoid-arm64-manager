@@ -230,7 +230,8 @@ class PreconnectExitTests(unittest.TestCase):
 
     def test_new_process_can_present_a_new_notification_request(self):
         self.requested()
-        self.cycle.notify_handled = True
+        old_key = (m.NOTICE_WINDOW, 'aaa')
+        self.cycle.notice_back_sent.add(old_key)
         self.cycle.privacy_sent = True
         with self.assertRaises(m.ResumeObservation):
             self.check_exit()
@@ -240,7 +241,7 @@ class PreconnectExitTests(unittest.TestCase):
                 patch.object(m, 'notice_request_matches', return_value=True):
             self.cycle.leave_notice({}, 100)
         self.assertEqual(self.device.backs, 1)
-        self.assertTrue(self.cycle.notify_handled)
+        self.assertEqual(self.cycle.notice_back_sent, {old_key, key})
         self.assertTrue(self.cycle.privacy_sent)
 
     def test_fresh_launch_must_materialize_process_and_normal_ui_before_success(self):

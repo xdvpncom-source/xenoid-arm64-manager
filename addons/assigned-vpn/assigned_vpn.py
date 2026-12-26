@@ -35,6 +35,7 @@ STAGE_STALL_SECONDS = 120
 AD_STALL_SECONDS = 45
 RECOVERY_SETTLE_SECONDS = 12
 STORE_GRACE_SECONDS = 3
+MAX_NOTIFICATION_BACKS = 3
 
 MISSING_AD_HIERARCHY_GRACE_SECONDS = 30
 
@@ -1004,7 +1005,7 @@ class Cycle:
         self.vpn_wait_reasons = set()
         self.last_screen = None
         self.sent = False
-        self.notify_handled = False
+        self.notice_back_sent = set()
         self.notice_missing = None
         self.notice_refreshed = False
         self.notice_home_at = float("-inf")
@@ -2053,7 +2054,7 @@ printf 'KEY_SENT\n'
                 or roots[0].get("window_active") is not True or roots[0].get("window_focused") is not True
                 or roots[0].get("display_id") != 0 or type(roots[0].get("window_id")) is not int):
             return None
-        if not self.notify_handled and self.optional_notice(w):
+        if (notice := self.optional_notice(w)) and notice not in self.notice_back_sent:
             kind = "notification"
         elif (w["package"] == self.package and self.canonical_component(w["component"]) == self.main
               and not self.optional_sheet(w)
@@ -2086,7 +2087,8 @@ printf 'KEY_SENT\n'
                     and not w.get("stable") and not proof.get("exact_match")
                     and proof.get("token") is None and not proof.get("component")
                     and proof.get("package") in (None, "", owner))
-        if owner == NOTICE_PACKAGE and component == NOTICE_WINDOW and not self.notify_handled:
+        if (owner == NOTICE_PACKAGE and component == NOTICE_WINDOW
+                and (component, proof.get("token")) not in self.notice_back_sent):
             return True
         if owner != self.package:
             return False
@@ -2646,11 +2648,11 @@ printf 'KEY_SENT\n'
         if ("permission_allow_button" not in buttons or
                 not buttons & {"permission_deny_button","permission_deny_and_dont_ask_again_button"}):
             return None
-        return (w["component"], w["focus_observation"]["token"])
+        return (self.canonical_component(w["component"]), w["focus_observation"]["token"])
 
     def leave_notice(self, w, deadline):
         key = self.optional_notice(w)
-        if not key or self.notify_handled or time.monotonic()+5 >= deadline:
+        if not key or key in self.notice_back_sent or time.monotonic()+5 >= deadline:
             return
         activities = self.check._shell("dumpsys", "activity", "-a", "activities")
         if not notice_request_matches(activities, key[0], self.package, self.check.identity[1]):
@@ -2662,7 +2664,13 @@ printf 'KEY_SENT\n'
         if not self.has_focus(key[1], key[0], "notice"):
             self.screen_hint("Notification focus changed")
             return
-        self.notify_handled = True
+        if time.monotonic()+5 >= deadline:
+            return
+        if len(self.notice_back_sent) >= MAX_NOTIFICATION_BACKS:
+            raise RuntimeError("Notification recovery limit reached")
+        # Consume this exact request before dispatch, including an unknown
+        # acknowledgement. A later request gets its own fresh ownership proof.
+        self.notice_back_sent.add(key)
         self.device.back()
         if self.privacy_notice == key:
             # Only a successfully dismissed, independently verified notice
@@ -2753,6 +2761,7 @@ printf 'KEY_SENT\n'
     def reopen(self, deadline):
         """Keep the original budgets and invalidate all process-specific state."""
         count, declined = self.connect_count, self.privacy_sent
+        notice_back_sent = self.notice_back_sent.copy()
         retries, rechecks = self.focus_retries, self.overlay_rechecks
         privacy_rechecks = self.privacy_rechecks
         expected = self.package, self.main, self.check.identity
@@ -2766,6 +2775,7 @@ printf 'KEY_SENT\n'
         self.privacy_rechecks = privacy_rechecks
         self.connect_count = count
         self.privacy_sent = declined
+        self.notice_back_sent = notice_back_sent
         self.device.app_open()
         self.launch_requested = True
         self.vpn_setup = True
@@ -2862,9 +2872,8 @@ printf 'FRESH_TASK_REQUESTED\n'
         # no second stop, data reset, connection budget or replay is allowed.
         self.fresh_task_requested = True
         self.reopened = True
-        # The old process and its permission activity are gone. A new process
-        # must be allowed to present a new request; retain privacy decisions.
-        self.notify_handled = False
+        # Retain consumed notification keys and privacy decisions. A new
+        # process may present a distinct request within the original limit.
         self.notice_missing = self.privacy_notice = None
         self.check.previous = self.retry_observation = None
         self.check.next_read = float("-inf")
@@ -3334,6 +3343,7 @@ def main():
                         "Advertisement recovery limit reached",
                         "Play Store remained after bounded Back recovery",
                         "Play Store recovery limit reached",
+                        "Notification recovery limit reached",
                         "VPN app confirmed disconnection after connection attempts",
                         "Android VPN consent required; requester could not be verified",
                         "VPN service exited without recovery budget",

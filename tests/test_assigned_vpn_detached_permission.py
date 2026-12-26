@@ -130,7 +130,7 @@ class DetachedRecoveryTests(unittest.TestCase):
         for key, value in dict(device=self.device, package=self.v['package'], main=self.v['main'],
                                vpn_setup=True, notice_refreshed=False, notice_home_at=float('-inf'),
                                notice_missing=None, reopened=False, sent=True, connect_count=1,
-                               vpn_pending=False, vpn_consent_focus=None, notify_handled=False,
+                               vpn_pending=False, vpn_consent_focus=None, notice_back_sent=set(),
                                retry_observation=None, pending_return=None, last_action=float('-inf'),
                                hint=None).items():
             setattr(self.cycle, key, value)

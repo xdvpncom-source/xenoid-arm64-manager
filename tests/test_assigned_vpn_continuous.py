@@ -294,6 +294,7 @@ class ContinuousExitTests(unittest.TestCase):
     def test_ordinary_bounded_failures_remain_retryable(self):
         for error in (m.AttemptExpired(), m.FocusReadFailed(), m.IdentityReadFailed(),
                       RuntimeError("Connect unavailable in the verified foreground"),
+                      RuntimeError("Notification recovery limit reached"),
                       RuntimeError("Android reported an unresponsive or crashed application")):
             with self.subTest(error=type(error).__name__):
                 with patch.object(m, "Cycle") as cycle:
