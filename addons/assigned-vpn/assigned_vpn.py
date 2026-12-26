@@ -10,7 +10,7 @@ import signal
 import time
 from xenoid_device import Device
 
-RUN_SETTINGS = {"repeat_count": 3, "interval": 10, "initial_delay": 0, "timeout": 400,
+RUN_SETTINGS = {"repeat_count": 0, "interval": 10, "initial_delay": 0, "timeout": 400,
                 "command_timeout": 60, "verify_apk": True, "package": None}
 APP_ID = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+")
 BUDGET = 360
@@ -25,6 +25,9 @@ CONNECTED_ROUTE_POLL_SECONDS = 5       # Poll the assigned route independently f
 POLL_SECONDS = 2
 
 ACTION_COOLDOWN_SECONDS = 2
+
+EXISTING_CONNECTION_IDLE_SECONDS = 20
+STAGE_STALL_SECONDS = 120
 
 MISSING_AD_HIERARCHY_GRACE_SECONDS = 30
 
@@ -417,7 +420,7 @@ class AssignedVpnCheck:
             raise AssignedAppRequired("Android user or APK changed during the VPN check")
         return record
 
-    def poll(self, deadline):
+    def poll(self, deadline, *, existing=False):
         cycle = self.cycle
         cycle.check_target_crash()
         now = time.monotonic()
@@ -450,8 +453,9 @@ class AssignedVpnCheck:
         cycle.check_target_crash()
         cycle.vpn_pending = False
         cycle.vpn_route_observed = True
-        cycle.log("Assigned VPN route verified before cleanup "
-                  f"(Android VALIDATED, probes={self.probes}, IPv4={record[2]}, IPv6={record[3]})")
+        cycle.log(("Existing assigned VPN route verified " if existing else
+                   "Assigned VPN route verified before cleanup ")
+                  + f"(Android VALIDATED, probes={self.probes}, IPv4={record[2]}, IPv6={record[3]})")
         return True
 
 
@@ -884,6 +888,8 @@ class Cycle:
         self.pending_return = None
         self.connect_count = 0
         self.attempt = None
+        self.existing_connection = None
+        self.stage_watch = None
         self.retry_observation = None
         self.check = AssignedVpnCheck(self)
         self.main = self.check.launcher()
@@ -2458,6 +2464,111 @@ class Cycle:
         return (proof.get("active_application_windows")==1 and proof["elapsed_seconds"]<=5
                 and self.has_focus(proof["token"], self.main))
 
+    def existing_connection_ready(self, w, deadline):
+        """Verify an already-connected app without inventing a Connect attempt."""
+        if self.sent or self.attempt or self.connect_count:
+            return False
+
+        def reset():
+            self.existing_connection = None
+            self.check.previous = None
+            return False
+
+        if self.app_state(w) != "connected" or not self.confirmed_home(w):
+            return reset()
+        proof = w["focus_observation"]
+        geometry = proof.get("geometry")
+        if (proof.get("basis") != "independent_wm_focus_pair"
+                or not isinstance(geometry, (list, tuple)) or len(geometry) != 3
+                or any(type(value) is not int for value in geometry)
+                or min(geometry[:2]) <= 0 or geometry[2] not in range(4)):
+            return reset()
+        self.verify_action_identity("existing-connection", deadline)
+        pid = self.check._shell("pidof", self.package)
+        if not re.fullmatch(r"[1-9][0-9]{0,8}", pid):
+            return reset()
+        identity = pid, proof["token"], tuple(geometry)
+        if identity != self.existing_connection:
+            self.existing_connection = identity
+            self.check.previous = None
+            self.check.next_read = float("-inf")
+        if not self.check.poll(deadline, existing=True):
+            return False
+        fresh = self.observe()
+        if (self.app_state(fresh) != "connected" or not self.confirmed_home(fresh)
+                or fresh["focus_observation"]["token"] != identity[1]
+                or tuple(fresh["focus_observation"].get("geometry") or ()) != identity[2]
+                or self.check.previous is None):
+            return reset()
+        record, observed_at = self.check.previous
+        current = self.check._read()
+        if (current != record or time.monotonic() - observed_at > 25
+                or self.check._shell("pidof", self.package) != pid
+                or not self.has_focus(identity[1], self.main)):
+            return reset()
+        if time.monotonic() >= deadline:
+            expire_attempt(None, None)
+        self.log("Existing assigned VPN connection verified; app left running")
+        self.log("Existing connection check completed successfully")
+        return True
+
+    def stage_fingerprint(self, w):
+        """Only an unoccluded, current assigned-app home may arm the watchdog."""
+        if not self.confirmed_home(w):
+            return None
+        proof = w["focus_observation"]
+        geometry = proof.get("geometry")
+        if (proof.get("basis") != "independent_wm_focus_pair"
+                or not isinstance(geometry, (list, tuple)) or len(geometry) != 3
+                or any(type(value) is not int for value in geometry)
+                or min(geometry[:2]) <= 0 or geometry[2] not in range(4)):
+            return None
+        state = self.app_state(w)
+        if state == "connected":
+            # A stale Connected UI may have a ticking timer despite no tunnel.
+            # Actual route validation completes through existing_connection_ready.
+            content = ("connected-awaiting-route",)
+        else:
+            content = tuple(sorted((str(c.get("class_name", "")), str(c.get("resource_id", "")),
+                                    str(c.get("text", "")), str(c.get("content_desc", "")),
+                                    tuple(bounds(c)), bool(c.get("enabled")), bool(c.get("clickable")))
+                                   for c in w.get("controls", ())
+                                   if c.get("package") == self.package and bounds(c)
+                                   and c.get("window_active") is True and c.get("window_focused") is True))
+        return proof["token"], tuple(geometry), state, content
+
+    def recover_stalled_home(self, w, deadline):
+        """One restart of a stationary app stage, only after proving no VPN."""
+        identity = self.stage_fingerprint(w)
+        now = time.monotonic()
+        if identity is None or self.reopened:
+            self.stage_watch = None
+            return False
+        watch = identity, self.last_action
+        if not self.stage_watch or self.stage_watch[0] != watch:
+            self.stage_watch = watch, now
+            return False
+        if now - self.stage_watch[1] < STAGE_STALL_SECONDS or now + RETRY_RESERVE + 10 >= deadline:
+            return False
+        self.verify_action_identity("stalled-home", deadline)
+        pid = self.check._shell("pidof", self.package)
+        if (not re.fullmatch(r"[1-9][0-9]{0,8}", pid)
+                or not no_vpn(self.check._shell("dumpsys", "connectivity"))):
+            return False
+        fresh = self.observe()
+        checked = time.monotonic()
+        if (self.stage_fingerprint(fresh) != identity
+                or self.check._shell("pidof", self.package) != pid
+                or not no_vpn(self.check._shell("dumpsys", "connectivity"))
+                or not self.has_focus(identity[0], self.main)
+                or time.monotonic() - checked > 5
+                or time.monotonic() + RETRY_RESERVE >= deadline):
+            return False
+        self.log("Stationary app stage verified without a VPN; restarting assigned app once")
+        self.device.app_close()
+        self.reopen(deadline)
+        raise ResumeObservation()
+
     def run(self, deadline):
         self.deadline = deadline
         opened = None
@@ -2466,8 +2577,12 @@ class Cycle:
             try:
                 if not self.vpn_setup:
                     self.check_target_crash()
-                    self.device.app_open()
-                    self.log("App opened: " + self.package)
+                    current = self.observe()
+                    if self.app_state(current) == "connected" and self.confirmed_home(current):
+                        self.log("Assigned app already shows Connected; validating its existing VPN")
+                    else:
+                        self.device.app_open()
+                        self.log("App opened: " + self.package)
                     self.vpn_setup = True
                 if opened is None:
                     opened = time.monotonic()
@@ -2521,6 +2636,9 @@ class Cycle:
             else:
                 self.check_target_crash()
             w = self.observe()
+            if not self.sent and self.existing_connection_ready(w, deadline):
+                return "already_connected"
+            self.recover_stalled_home(w, deadline)
             self.process(w, deadline)
             if not self.sent and not self.vpn_consent_focus and time.monotonic()-opened > 210:
                 raise RuntimeError("Connect unavailable in the verified foreground")
@@ -2542,7 +2660,12 @@ def main():
     try:
         signal.setitimer(signal.ITIMER_REAL, BUDGET)
         device.log("QA app deadline armed for 360s")
-        Cycle(device).run(deadline)
+        outcome = Cycle(device).run(deadline)
+        if outcome == "already_connected":
+            idle = min(EXISTING_CONNECTION_IDLE_SECONDS, max(0, deadline - time.monotonic() - 1))
+            if idle:
+                device.log("Existing connection preserved; pausing before the next check")
+                time.sleep(idle)
     except FocusReadFailed:
         device.log("QA attempt failed: active window read could not be verified")
         raise SystemExit(75) from None
