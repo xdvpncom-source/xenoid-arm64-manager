@@ -2753,7 +2753,8 @@ user=$(am get-current-user) || exit 71
 [ "$user" = 0 ] || skip
 path=$(cmd package path --user 0 "$3") || exit 72
 [ "$path" = "package:$4" ] || skip
-row=$(cmd package list packages -U --show-versioncode --user 0 "$3" | grep -F -x -- "$5") || skip
+listing=$(cmd package list packages -U --show-versioncode --user 0 "$3") || skip
+row=$(printf '%s\n' "$listing" | grep -F -x -- "$5") || skip
 [ "$row" = "$5" ] || skip
 pid=$(pidof "$3") || skip
 [ "$pid" = "$2" ] || skip
@@ -2761,6 +2762,8 @@ dump=$(dumpsys window displays) || exit 73
 focus=$(printf '%s\n' "$dump" | sed -n 's/^[[:space:]]*mCurrentFocus=//p' | sed 's/[[:space:]]*$//')
 frame=$(printf '%s\n' "$dump" | sed -n 's/^[[:space:]]*DisplayFrames \(w=[0-9][0-9]* h=[0-9][0-9]* r=[0-3]\)[[:space:]]*$/\1/p')
 [ "$focus" = "$1" ] && [ "$frame" = "$6" ] || skip
+pid=$(pidof "$3") || skip
+[ "$pid" = "$2" ] || skip
 input tap "$7" "$8" || exit 74
 printf 'ROUND_DISCONNECT_SENT\n'
 '''
@@ -2891,8 +2894,9 @@ printf 'ROUND_DISCONNECT_SENT\n'
                     or pid != self.round_off_observation[0][0])):
                 raise RuntimeError("Foreground round process changed before Connect")
             if not no_vpn(self.check._shell("dumpsys", "connectivity")):
-                self.round_ready = False
-                self.round_off_observation = None
+                if not retry:
+                    self.round_ready = False
+                    self.round_off_observation = None
                 return
         fresh_window = self.observe()
         fresh = self.visible_action(fresh_window, retry=retry)
@@ -2933,6 +2937,11 @@ printf 'ROUND_DISCONNECT_SENT\n'
         self.notice_back_sent = notice_back_sent
         (self.round_ready, self.round_disconnect_sent,
          self.round_disconnect_pid, self.round_disconnect_until) = round_state
+        if FOREGROUND_REPEAT_ROUNDS:
+            self.round_ready = False
+            self.round_disconnect_pid = None
+            if round_state[0]:
+                self.round_disconnect_until = None
         self.device.app_open()
         self.launch_requested = True
         self.vpn_setup = True

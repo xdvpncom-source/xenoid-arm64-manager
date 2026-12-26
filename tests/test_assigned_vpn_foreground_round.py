@@ -219,6 +219,23 @@ class ForegroundRoundTests(unittest.TestCase):
             self.cycle.maybe_connect(self.device.inspect_window(), 300, None)
         self.assertEqual(self.device.taps, [])
 
+    def test_route_race_during_retry_does_not_disable_future_bounded_retries(self):
+        self.device.connected = False
+        self.cycle.round_ready = True
+        self.cycle.sent = True
+        self.cycle.connect_count = 1
+        self.cycle.check.permission_logged = True
+        self.clock.now = 10
+        w = self.device.inspect_window()
+        prior = (self.cycle.visible_action(w, retry=True)[0], 0)
+        with patch.object(m, 'no_vpn', side_effect=[True, False]):
+            self.cycle.maybe_connect(w, 300, prior)
+        self.assertTrue(self.cycle.round_ready)
+        self.assertEqual(self.device.taps, [])
+        self.cycle.maybe_connect(w, 300, prior)
+        self.assertEqual(len(self.device.taps), 1)
+        self.assertEqual(self.cycle.connect_count, 2)
+
     def test_recovery_keeps_consumed_disconnect_and_original_budgets(self):
         self.start_disconnect()
         self.cycle.connect_count = 2
@@ -230,6 +247,26 @@ class ForegroundRoundTests(unittest.TestCase):
         self.assertEqual(self.cycle.deadline, 300)
         self.assertFalse(self.cycle.begin_round_disconnect(round_view(True), 300, '2417', support.networks()))
         self.assertEqual(len(self.device.disconnect_commands), 1)
+
+    def test_known_reopen_requires_new_process_off_proofs_without_replaying_disconnect(self):
+        self.start_disconnect()
+        self.cycle.prepare_foreground_round(self.device.inspect_window(), 300)
+        self.clock.now += m.RETRY_QUIET
+        self.cycle.prepare_foreground_round(self.device.inspect_window(), 300)
+        self.assertTrue(self.cycle.round_ready)
+        self.cycle.reopen(300)
+        self.device.pid = '9999'
+        self.assertFalse(self.cycle.round_ready)
+        self.assertIsNone(self.cycle.round_off_observation)
+        self.cycle.maybe_connect(self.device.inspect_window(), 300, None)
+        self.assertEqual(self.device.taps, [])
+        self.cycle.prepare_foreground_round(self.device.inspect_window(), 300)
+        self.clock.now += m.RETRY_QUIET
+        self.cycle.prepare_foreground_round(self.device.inspect_window(), 300)
+        self.cycle.maybe_connect(self.device.inspect_window(), 300, None)
+        self.assertEqual(len(self.device.taps), 1)
+        self.assertEqual(len(self.device.disconnect_commands), 1)
+        self.assertEqual(self.cycle.deadline, 300)
 
     def test_ads_during_disconnect_settle_use_existing_handler_before_connect(self):
         self.device.ad_after_disconnect = True
@@ -271,9 +308,9 @@ class ForegroundRoundTests(unittest.TestCase):
         program = '''#!/bin/sh
 case "${0##*/}" in
  am) printf '%s\\n' "$TEST_USER";;
- cmd) if [ "$2" = path ]; then printf '%s\\n' "$TEST_PATH"; else printf '%s\\n' "$TEST_ROW"; fi;;
- pidof) printf '%s\\n' "$TEST_PID";;
- dumpsys) printf '%s\\n%s\\n' "$TEST_FOCUS" "$TEST_FRAME";;
+ cmd) if [ "$2" = path ]; then printf '%s\\n' "$TEST_PATH"; else printf '%s\\n' "$TEST_ROW"; [ "${TEST_LIST_FAIL:-0}" = 0 ] || exit 1; fi;;
+ pidof) if [ -f "$TEST_DUMP_MARK" ] && [ -n "$TEST_LATE_PID" ]; then printf '%s\\n' "$TEST_LATE_PID"; else printf '%s\\n' "$TEST_PID"; fi;;
+ dumpsys) touch "$TEST_DUMP_MARK"; printf '%s\\n%s\\n' "$TEST_FOCUS" "$TEST_FRAME";;
  input) printf '%s\\n' "$*" >> "$TEST_INPUT";;
 esac
 '''
@@ -284,13 +321,16 @@ esac
             variants = ({}, {'TEST_USER': '10'}, {'TEST_PATH': 'package:/other.apk'},
                         {'TEST_ROW': 'package:org.foreign versionCode:732 uid:10123'},
                         {'TEST_PID': '2417 9999'}, {'TEST_PID': '9999'},
+                        {'TEST_LIST_FAIL': '1'}, {'TEST_LATE_PID': '9999'},
                         {'TEST_FOCUS': 'mCurrentFocus=Window{bbbb u0 org.foreign/.Home}'},
                         {'TEST_FOCUS': baseline['TEST_FOCUS'] + '\n' + baseline['TEST_FOCUS']},
                         {'TEST_FRAME': 'DisplayFrames w=2400 h=1080 r=1'})
             for changed in variants:
                 with self.subTest(changed=changed):
                     mark = root / 'input-log';mark.unlink(missing_ok=True)
+                    dumped = root / 'dumped';dumped.unlink(missing_ok=True)
                     env = {**os.environ, **baseline, **changed, 'TEST_INPUT': str(mark),
+                           'TEST_DUMP_MARK': str(dumped),
                            'PATH': str(root) + os.pathsep + os.environ['PATH']}
                     result = subprocess.run(['/bin/sh', '-c', body, *args], env=env,
                                             capture_output=True, text=True, timeout=3, check=True)
