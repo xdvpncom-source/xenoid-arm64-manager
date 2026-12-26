@@ -5,6 +5,7 @@ from pathlib import Path
 import shlex
 import subprocess
 import tempfile
+import types
 import unittest
 
 import test_assigned_vpn_continue as support
@@ -56,6 +57,8 @@ class Device(support.Device):
         self.reply = "KEY_SENT\n"
         self.adb_error = None
         self.opens = 0
+        self.closes = 0
+        self.close_error = None
 
     def adb(self, args, timeout=None):
         self.adb_calls.append((args, timeout))
@@ -65,6 +68,11 @@ class Device(support.Device):
 
     def app_open(self):
         self.opens += 1
+
+    def app_close(self):
+        self.closes += 1
+        if self.close_error:
+            raise self.close_error
 
 
 class RecoveryTests(unittest.TestCase):
@@ -76,7 +84,7 @@ class RecoveryTests(unittest.TestCase):
         for key, value in dict(device=self.device, package=PACKAGE, main=MAIN, user="current",
                                vpn_setup=True, last_action=float("-inf"),
                                missing_ad_back_sent=set(), back_sent={},
-                               hint=None, last_screen=None).items():
+                               hint=None, last_screen=None, reopened=True, connect_count=1).items():
             setattr(self.cycle, key, value)
         self.checks = []
         self.cycle.verify_action_identity = lambda *a: self.checks.append(a)
@@ -281,6 +289,106 @@ class RecoveryTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Invalid recovery foreground"):
                 self.cycle.guarded_recovery_back(("a123", (1080, 2400, 0), component, 0, 0))
         self.assertFalse(self.device.adb_calls)
+
+    def enable_restart(self, w=None):
+        self.cycle.reopened = False
+        self.fresh = w or window()
+        self.pids = ["1234", "1234"]
+        identity = (0, 10001, 1)
+        self.cycle.check = types.SimpleNamespace(identity=identity, _identity=lambda: identity,
+            _shell=lambda *a: self.pids.pop(0) if self.pids else "1234")
+        self.reopens = []
+        self.cycle.reopen = lambda deadline: self.reopens.append(deadline)
+        return self.cycle.ad_focus_key(self.fresh) if self.fresh["package"] == PACKAGE else self.cycle.store_focus_key(self.fresh)
+
+    def test_persistent_ad_restarts_once_after_back_has_settled(self):
+        w = window(); key = self.enable_restart(w)
+        self.cycle.stalled_ad_observation = key, 0
+        self.cycle.stalled_ad_back_sent = {key[0]: 45}
+        self.clock.now = 58
+        with self.assertRaises(m.ResumeObservation):
+            self.cycle.recover_stalled_ad(w, 200)
+        self.assertEqual(self.device.closes, 1)
+        self.assertEqual(self.reopens, [200])
+        self.assertEqual(self.cycle.connect_count, 1)
+        self.assertTrue(self.cycle.reopened)
+        with self.assertRaisesRegex(RuntimeError, "remained after bounded"):
+            self.cycle.recover_stalled_ad(w, 200)
+        self.assertEqual(self.device.closes, 1)
+
+    def test_store_restart_uses_same_last_resort_and_original_deadline(self):
+        w = window(STORE); key = self.enable_restart(w)
+        self.cycle.store_observation = key, 0
+        self.cycle.store_back_sent = {key[0]: 4}
+        self.clock.now = 17
+        with self.assertRaises(m.ResumeObservation):
+            self.cycle.recover_store(w, 200)
+        self.assertEqual((self.device.closes, self.reopens), (1, [200]))
+
+    def test_restart_rejects_changed_identity_pid_focus_or_geometry(self):
+        for change in ("identity", "pid", "focus", "geometry"):
+            with self.subTest(change=change):
+                key = self.enable_restart()
+                self.device.closes = 0
+                if change == "identity":
+                    self.cycle.check._identity = lambda: (0, 10002, 1)
+                elif change == "pid":
+                    self.pids = ["1234", "5678"]
+                elif change == "focus":
+                    self.cycle.has_focus = lambda *a, **k: False
+                else:
+                    self.fresh["focus_observation"]["geometry"] = [720, 1280, 0]
+                self.assertFalse(self.cycle.restart_blocked_overlay(key, 200, "advertisement"))
+                self.assertEqual(self.device.closes, 0)
+                self.assertFalse(self.reopens)
+                self.cycle.has_focus = lambda *a, **k: True
+
+    def test_restart_does_not_close_when_identity_read_fails(self):
+        key = self.enable_restart()
+        self.cycle.check._identity = lambda: (_ for _ in ()).throw(RuntimeError("identity unavailable"))
+        with self.assertRaisesRegex(RuntimeError, "identity unavailable"):
+            self.cycle.restart_blocked_overlay(key, 200, "advertisement")
+        self.assertEqual(self.device.closes, 0)
+
+    def test_restart_respects_remaining_connect_and_time_budgets(self):
+        key = self.enable_restart()
+        self.cycle.connect_count = m.MAX_CONNECTS
+        self.assertFalse(self.cycle.restart_blocked_overlay(key, 200, "advertisement"))
+        self.cycle.connect_count = 1
+        self.clock.now = 140
+        self.assertFalse(self.cycle.restart_blocked_overlay(key, 200, "advertisement"))
+        self.assertEqual(self.device.closes, 0)
+
+    def test_slow_final_focus_check_does_not_authorize_close(self):
+        key = self.enable_restart()
+        def delayed(*a, **k):
+            self.clock.now += 6
+            return True
+        self.cycle.has_focus = delayed
+        self.assertFalse(self.cycle.restart_blocked_overlay(key, 200, "advertisement"))
+        self.assertEqual(self.device.closes, 0)
+
+    def test_unknown_close_acknowledgement_is_consumed_without_replay(self):
+        key = self.enable_restart()
+        self.device.close_error = RuntimeError("unknown close result")
+        with self.assertRaisesRegex(RuntimeError, "unknown close result"):
+            self.cycle.restart_blocked_overlay(key, 200, "advertisement")
+        self.device.close_error = None
+        self.assertFalse(self.cycle.restart_blocked_overlay(key, 200, "advertisement"))
+        self.assertEqual(self.device.closes, 1)
+        self.assertFalse(self.reopens)
+
+    def test_unknown_reopen_acknowledgement_is_not_replayed(self):
+        key = self.enable_restart()
+        def unknown(deadline):
+            self.reopens.append(deadline)
+            raise RuntimeError("unknown open result")
+        self.cycle.reopen = unknown
+        with self.assertRaisesRegex(RuntimeError, "unknown open result"):
+            self.cycle.restart_blocked_overlay(key, 200, "advertisement")
+        self.assertFalse(self.cycle.restart_blocked_overlay(key, 200, "advertisement"))
+        self.assertEqual(self.device.closes, 1)
+        self.assertEqual(self.reopens, [200])
 
 
 if __name__ == "__main__":

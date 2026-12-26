@@ -1248,6 +1248,41 @@ class Cycle:
         self.log("Continue step requested; waiting for the next observed overlay or app window")
         return True
 
+    def restart_blocked_overlay(self, key, deadline, label):
+        """One verified assigned-app restart after bounded navigation cannot leave an overlay."""
+        if (getattr(self, "reopened", False) or self.connect_count >= MAX_CONNECTS
+                or time.monotonic() + 10 + RETRY_RESERVE >= deadline):
+            return False
+        component = key[2]
+        if component == self.package + "/com.google.android.gms.ads.AdActivity":
+            observed_key = self.ad_focus_key
+        elif component.startswith("com.android.vending/"):
+            observed_key = self.store_focus_key
+        else:
+            return False
+        self.verify_action_identity("blocked-overlay-restart", deadline)
+        pid = self.check._shell("pidof", self.package)
+        if not re.fullmatch(r"[1-9][0-9]{0,8}", pid):
+            return False
+        fresh = self.observe()
+        if observed_key(fresh) != key:
+            return False
+        checked_at = time.monotonic()
+        if (self.check._identity() != self.check.identity
+                or self.check._shell("pidof", self.package) != pid
+                or not self.has_focus(key[0], component, "blocked-overlay-restart")
+                or time.monotonic() - checked_at > 5
+                or time.monotonic() + 10 + RETRY_RESERVE >= deadline):
+            return False
+        # Consume before close. A lost close/open acknowledgement must never
+        # cause another restart within this attempt, including ANR recovery.
+        self.reopened = True
+        self.log("Restarting the assigned app after persistent " + label)
+        self.device.app_close()
+        self.reopen(deadline)
+        self.log("Assigned app restarted without clearing data after " + label)
+        raise ResumeObservation()
+
     def guarded_recovery_back(self, key):
         """Use Android's Back key only while the exact observed window owns focus."""
         token, geometry, component, user, display = key
@@ -1299,11 +1334,13 @@ printf 'KEY_SENT\n'
             sent = self.stalled_ad_back_sent = {}
         if key[0] in sent:
             if now - sent[key[0]] >= RECOVERY_SETTLE_SECONDS:
+                self.restart_blocked_overlay(key, deadline, "advertisement")
                 self.log("Advertisement stayed after bounded Back; retrying the app cycle")
                 raise RuntimeError("Advertisement remained after bounded Back recovery")
             return True
         if (key[0] in self.missing_ad_back_sent or len(self.back_sent.get(key[0], [])) >= 2
                 or len(sent) >= 3):
+            self.restart_blocked_overlay(key, deadline, "advertisement")
             self.log("Advertisement recovery limit reached; retrying the app cycle")
             raise RuntimeError("Advertisement recovery limit reached")
         if now - self.last_action < ACTION_COOLDOWN_SECONDS or now + 10 >= deadline:
@@ -1358,10 +1395,12 @@ printf 'KEY_SENT\n'
             sent = self.store_back_sent = {}
         if key[0] in sent:
             if now - sent[key[0]] >= RECOVERY_SETTLE_SECONDS:
+                self.restart_blocked_overlay(key, deadline, "Play Store redirect")
                 self.log("Play Store stayed after Back; retrying the app cycle")
                 raise RuntimeError("Play Store remained after bounded Back recovery")
             return
         if len(sent) >= 2:
+            self.restart_blocked_overlay(key, deadline, "Play Store redirect")
             self.log("Repeated Play Store redirects; retrying the app cycle")
             raise RuntimeError("Play Store recovery limit reached")
         if (now - previous[1] < STORE_GRACE_SECONDS or now - self.last_action < ACTION_COOLDOWN_SECONDS
