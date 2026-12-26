@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 
 import test_assigned_vpn_connection as support
-from test_assigned_vpn_continuous import ExistingAndroid, physical_network
+from test_assigned_vpn_continuous import ExistingAndroid, physical_network, view
 
 m = support.vpn
 
@@ -13,6 +13,8 @@ class LifecycleAndroid(support.Android):
         super().__init__()
         self.clock = clock
         self.connected = False
+        self.before = view('Disconnected','Connect')
+        self.after = view()
         self.trace = []
         self.log_times = {}
         self.close_error = None
@@ -43,6 +45,7 @@ class LifecycleAndroid(support.Android):
         if self.close_error:
             raise self.close_error
         self.connected = False
+        return True
 
     def keyevent(self, key):
         raise AssertionError('Normal lifecycle must not request Home or Back')
@@ -90,7 +93,7 @@ class RestoredLifecycleTests(unittest.TestCase):
         self.assertEqual(device.logs.count('App closed without clearing data'), 2)
         self.assertFalse(any('Foreground round:' in line or 'Background' in line for line in device.logs))
 
-    def test_existing_connected_exception_preserves_app_and_twenty_second_idle(self):
+    def test_existing_connected_residue_closes_once_then_uses_twenty_second_idle(self):
         device = ExistingAndroid()
         logged_at = {}
         original_log = device.log
@@ -100,9 +103,32 @@ class RestoredLifecycleTests(unittest.TestCase):
         device.log = log
         with patch.object(m, 'PilotDevice', return_value=device):
             m.main()
-        self.assertEqual((device.opened, device.closed, device.taps), (0, 0, []))
-        self.assertEqual(self.clock.now - logged_at['Existing connection check completed successfully'], 20)
+        self.assertEqual((device.opened, device.closed, device.taps), (0, 1, []))
+        self.assertEqual(self.clock.now - logged_at['Residual assigned VPN connection closed without clearing data'], 20)
+        self.assertNotIn('Existing connection check completed successfully', device.logs)
         self.assertNotIn('QA cycle completed successfully', device.logs)
+
+    def test_failed_connect_then_warm_cleanup_then_next_fresh_normal_cycle(self):
+        device = LifecycleAndroid(self.clock)
+        with patch.object(m,'PilotDevice',return_value=device):
+            with patch.object(m.Cycle,'confirmed_home',side_effect=RuntimeError('post-Connect observation failed')):
+                with self.assertRaises(SystemExit) as caught:m.main()
+            self.assertEqual(caught.exception.code,75)
+            self.assertTrue(device.connected)
+            self.assertEqual(device.closed,0)
+            self.assertNotIn('QA cycle completed successfully',device.logs)
+            self.clock.sleep(m.RUN_SETTINGS['interval'])
+            m.main()
+            self.assertFalse(device.connected)
+            self.assertEqual((device.opened,device.closed,len(device.taps)),(1,1,1))
+            self.assertIn('Residual assigned VPN connection closed without clearing data',device.logs)
+            self.assertNotIn('Existing connection check completed successfully',device.logs)
+            self.assertNotIn('QA cycle completed successfully',device.logs)
+            self.clock.sleep(m.RUN_SETTINGS['interval'])
+            m.main()
+        self.assertEqual((device.opened,device.closed,len(device.taps)),(2,2,2))
+        self.assertEqual(device.logs.count('QA cycle completed successfully'),1)
+        self.assertEqual([action for action,_ in device.trace],['open','connect','close','open','connect','close'])
 
     def test_unknown_close_ack_cannot_report_success_or_replay_close(self):
         device = LifecycleAndroid(self.clock)

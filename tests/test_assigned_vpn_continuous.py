@@ -1,4 +1,4 @@
-"""Continuous checks preserve live VPNs and bound recovery of stationary stages."""
+"""Continuous checks clean residual VPNs and bound recovery of stationary stages."""
 import copy
 import unittest
 from unittest.mock import patch
@@ -65,16 +65,17 @@ class ExistingConnectionTests(unittest.TestCase):
         self.assertEqual(self.device.closed, 0)
         self.assertFalse(any("check completed successfully" in s for s in self.device.logs))
 
-    def test_existing_connection_is_verified_without_open_close_or_connect(self):
+    def test_existing_connection_is_verified_then_cleaned_without_open_or_connect(self):
         self.enterContext(patch.object(m, "BACKGROUND_VERIFIED_CONNECTIONS", False))
-        self.assertEqual(self.run_cycle(), "already_connected")
+        self.assertEqual(self.run_cycle(), "residual_connection_closed")
         self.assertGreaterEqual(len(self.device.reads), 3)
         self.assertGreaterEqual(self.clock.now, m.CONNECTED_QUIET_SECONDS)
-        self.assertEqual((self.device.opened, self.device.closed, self.device.taps), (0, 0, []))
+        self.assertEqual((self.device.opened, self.device.closed, self.device.taps), (0, 1, []))
         self.assertIsNone(self.cycle.attempt)
         self.assertFalse(self.cycle.sent)
         self.assertEqual(self.cycle.connect_count, 0)
-        self.assertIn("Existing connection check completed successfully", self.device.logs)
+        self.assertIn("Residual assigned VPN connection closed without clearing data", self.device.logs)
+        self.assertNotIn("Existing connection check completed successfully", self.device.logs)
         self.assertNotIn("QA cycle completed successfully", self.device.logs)
         self.assertFalse(any("before cleanup" in s for s in self.device.logs))
 
@@ -99,6 +100,42 @@ class ExistingConnectionTests(unittest.TestCase):
     def test_existing_window_must_remain_stable(self):
         self.device.flip_window = True
         self.blocked()
+
+    def test_unknown_residual_close_reply_is_consumed_without_success_or_replay(self):
+        for reply in (None,False,RuntimeError('close acknowledgement lost')):
+            with self.subTest(reply=reply):
+                self.clock.now=0
+                self.device=ExistingAndroid()
+                self.cycle=m.Cycle(self.device)
+                options={'side_effect':reply} if isinstance(reply,Exception) else {'return_value':reply}
+                with patch.object(self.device,'app_close',**options) as close:
+                    with self.assertRaises(RuntimeError):self.cycle.run(30)
+                    self.assertTrue(self.cycle.existing_connection_cleanup_requested)
+                    self.assertFalse(self.cycle.existing_connection_ready(self.device.before,30))
+                    self.assertEqual(close.call_count,1)
+                self.assertNotIn('Residual assigned VPN connection closed without clearing data',self.device.logs)
+                self.assertFalse(any('completed successfully' in line for line in self.device.logs))
+
+    def test_residual_close_rejects_changed_assignment(self):
+        self.cycle=m.Cycle(self.device)
+        with patch.object(self.cycle.check,'_identity',return_value=('/changed/base.apk',support.UID,'733')):
+            with self.assertRaises(m.AssignedAppRequired):self.cycle.run(30)
+        self.assertEqual(self.device.closed,0)
+        self.assertFalse(self.cycle.existing_connection_cleanup_requested)
+
+    def test_residual_close_rejects_deadline_crossed_during_final_read(self):
+        self.cycle=m.Cycle(self.device)
+        original=self.cycle.check._read
+        calls=0
+        def delayed():
+            nonlocal calls
+            value=original();calls+=1
+            if calls>=3:self.clock.now=31
+            return value
+        with patch.object(self.cycle.check,'_read',side_effect=delayed):
+            with self.assertRaises(m.AttemptExpired):self.cycle.run(30)
+        self.assertEqual(self.device.closed,0)
+        self.assertFalse(self.cycle.existing_connection_cleanup_requested)
 
     def test_grant_remains_required(self):
         self.device.grant = "default"
@@ -388,10 +425,11 @@ class ContinuousExitTests(unittest.TestCase):
 
     def test_existing_connection_checks_have_a_bounded_idle_cooldown(self):
         with patch.object(m, "Cycle") as cycle:
-            cycle.return_value.run.return_value = "already_connected"
+            cycle.return_value.run.return_value = "residual_connection_closed"
             m.main()
         self.assertEqual(self.clock.now, m.EXISTING_CONNECTION_IDLE_SECONDS)
         self.assertEqual(self.device.closed, 0)
+        self.assertIn("Residual connection cleanup finished; pausing before a fresh app cycle", self.device.logs)
 
     def test_new_verified_connection_has_no_extra_idle_before_parent_interval(self):
         with patch.object(m, "Cycle") as cycle:

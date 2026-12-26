@@ -12,11 +12,14 @@ the app through the official SDK without clearing data. The next attempt opens
 it again after the panel's ten-second interval; a new successful connection has
 no additional idle delay.
 
-As in the earlier cycle, an app already showing Connected when an attempt starts
-is a separate case. The script verifies that existing connection without opening,
-closing or reconnecting it, then pauses for up to 20 seconds before the panel's
-next interval. This is logged as an existing-connection check, not a new successful
-Connect cycle. Normal cycles do not send Home or tap Disconnect. The alternate
+An app already showing Connected when an attempt starts can be a residual tunnel
+from an interrupted or failed attempt. After verifying the assigned UID route,
+same process, exact app home and fresh identity, the script closes that assigned
+app once without clearing data. This cleanup is consumed before dispatch and an
+uncertain acknowledgement is never replayed or counted as success. The script
+then pauses for up to 20 seconds before the panel's next interval and fresh app
+cycle. Cleanup is logged separately and does not count as a new Connect/QA cycle.
+Normal cycles do not send Home or tap Disconnect. The alternate
 foreground-Disconnect and background-preservation modes remain disabled by default.
 
 Recoverable failures request another bounded attempt; assignment mismatches and

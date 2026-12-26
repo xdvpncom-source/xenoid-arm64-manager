@@ -109,6 +109,7 @@ class Android:
 
     def app_close(self):
         self.closed += 1
+        return True
 
     def adb(self, args, timeout=None):
         if args == vpn.CRASH_FOCUS_COMMAND:

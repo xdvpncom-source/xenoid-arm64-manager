@@ -1028,6 +1028,7 @@ class Cycle:
         self.connect_count = 0
         self.attempt = None
         self.existing_connection = None
+        self.existing_connection_cleanup_requested = False
         self.round_ready = not FOREGROUND_REPEAT_ROUNDS
         self.round_disconnect_sent = False
         self.round_disconnect_pid = None
@@ -3303,7 +3304,9 @@ printf 'FRESH_TASK_REQUESTED\n'
     def existing_connection_ready(self, w, deadline):
         """Verify an already-connected app without inventing a Connect attempt."""
         if (self.sent or self.attempt or self.connect_count
-                or FOREGROUND_REPEAT_ROUNDS and (self.round_ready or self.round_disconnect_sent)):
+                or FOREGROUND_REPEAT_ROUNDS and (self.round_ready or self.round_disconnect_sent)
+                or (not (FOREGROUND_REPEAT_ROUNDS or BACKGROUND_VERIFIED_CONNECTIONS)
+                    and self.existing_connection_cleanup_requested)):
             return False
 
         def reset():
@@ -3350,6 +3353,15 @@ printf 'FRESH_TASK_REQUESTED\n'
             return reset()
         if time.monotonic() >= deadline:
             expire_attempt(None, None)
+        if not (FOREGROUND_REPEAT_ROUNDS or BACKGROUND_VERIFIED_CONNECTIONS):
+            # A failed attempt can leave a valid tunnel behind. Consume this
+            # cleanup before dispatch so an uncertain result cannot be replayed
+            # or turned into a health-only success on every following loop.
+            self.existing_connection_cleanup_requested = True
+            if self.device.app_close() is not True:
+                raise RuntimeError("Residual connection cleanup result was not confirmed")
+            self.log("Residual assigned VPN connection closed without clearing data")
+            return True
         self.park_verified_connection(fresh, deadline, pid, record)
         self.log("Existing assigned VPN connection verified; app left running")
         self.log("Existing connection check completed successfully")
@@ -3625,7 +3637,8 @@ printf 'FRESH_TASK_REQUESTED\n'
                 self.check_target_crash()
             w = self.observe()
             if not self.sent and self.existing_connection_ready(w, deadline):
-                return "already_connected"
+                return ("already_connected" if FOREGROUND_REPEAT_ROUNDS or BACKGROUND_VERIFIED_CONNECTIONS
+                        else "residual_connection_closed")
             self.prepare_foreground_round(w, deadline)
             self.recover_stalled_home(w, deadline)
             self.process(w, deadline)
@@ -3670,12 +3683,14 @@ def main():
         signal.setitimer(signal.ITIMER_REAL, BUDGET)
         device.log("QA app deadline armed for 360s")
         outcome = Cycle(device).run(deadline)
-        if (outcome == "already_connected"
+        if (outcome in {"already_connected", "residual_connection_closed"}
                 or (FOREGROUND_REPEAT_ROUNDS or BACKGROUND_VERIFIED_CONNECTIONS)
                 and outcome in {"connected", "background_connected"}):
             idle = min(EXISTING_CONNECTION_IDLE_SECONDS, max(0, deadline - time.monotonic() - 1))
             if idle:
-                device.log("Foreground round completed; pausing inside the app before the next round"
+                device.log("Residual connection cleanup finished; pausing before a fresh app cycle"
+                           if outcome == "residual_connection_closed" else
+                           "Foreground round completed; pausing inside the app before the next round"
                            if FOREGROUND_REPEAT_ROUNDS else
                            "Assigned connection preserved; pausing before the next check")
                 time.sleep(idle)
@@ -3715,6 +3730,7 @@ def main():
                         "Foreground round Disconnect did not settle",
                         "Foreground round process changed before Disconnect settled",
                         "Foreground round process changed before Connect",
+                        "Residual connection cleanup result was not confirmed",
                         "VPN app confirmed disconnection after connection attempts",
                         "Android VPN consent required; requester could not be verified",
                         "VPN service exited without recovery budget",
