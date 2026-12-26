@@ -26,6 +26,8 @@ POLL_SECONDS = 2
 
 ACTION_COOLDOWN_SECONDS = 2
 
+MISSING_AD_HIERARCHY_GRACE_SECONDS = 30
+
 PLAY_LICENSE_ACTIVITY = "com.pairip.licensecheck.LicenseActivity"
 
 CONNECT_WORDS = {"connect", "اتصال", "وصل شدن"}
@@ -861,6 +863,8 @@ class Cycle:
         self.dismissed_sheets = set()
         self.back_sent = {}
         self.continue_sent = set()
+        self.missing_ad_observation = None
+        self.missing_ad_back_sent = set()
         self.overlay_rechecks = 0
         self.overlay_notes = set()
         self.hint = None
@@ -1213,6 +1217,164 @@ class Cycle:
         finally:
             self.last_action = time.monotonic()
         self.log("Continue step requested; waiting for the next observed overlay or app window")
+        return True
+
+    def missing_ad_key(self, w):
+        """Identify an unreadable assigned ad without inventing app controls."""
+        if (not isinstance(w, dict) or w.get("package") != self.package
+                or w.get("component") != self.package + "/com.google.android.gms.ads.AdActivity"
+                or self.user not in ("current", "0") or w.get("truncated") is not False):
+            return None
+        proof = self.paired_focus(w)
+        if (proof is None or proof.get("basis") != "independent_wm_focus_pair"
+                or proof.get("user") != 0 or proof.get("display_id") != 0
+                or proof["elapsed_seconds"] > 60):
+            return None
+        geometry = proof.get("geometry")
+        if (not isinstance(geometry, (list, tuple)) or len(geometry) != 3
+                or any(type(value) is not int for value in geometry)
+                or geometry[0] <= 0 or geometry[1] <= 0 or not 0 <= geometry[2] <= 3):
+            return None
+        windows, nodes = w.get("windows"), w.get("controls")
+        if (not isinstance(windows, list) or not isinstance(nodes, list)
+                or any(not isinstance(node, dict) for node in windows + nodes)
+                or any(node.get("window_type") == "TYPE_APPLICATION"
+                       or node.get("package") == self.package for node in nodes)):
+            return None
+        apps = [node for node in windows if node.get("window_type") == "TYPE_APPLICATION"]
+        active = [node for node in apps
+                  if node.get("window_active") is True or node.get("window_focused") is True]
+        if (type(proof.get("application_windows")) is not int
+                or type(proof.get("active_application_windows")) is not int
+                or proof["application_windows"] != len(apps)
+                or proof["active_application_windows"] != len(active)):
+            return None
+        state = proof.get("hierarchy_state")
+        if state == "partial_application_window_missing":
+            if apps or active:
+                return None
+        elif state == "partial_application_root_missing":
+            if (len(active) != 1 or active[0].get("root_node_present_in_XML") is not False
+                    or active[0].get("root_package") not in (None, "", self.package)):
+                return None
+        else:
+            return None
+        return proof["token"], tuple(geometry), w["component"], proof["user"], proof["display_id"]
+
+    @staticmethod
+    def observed_navigation_back(w):
+        """Return one real SystemUI Back node bound to its observed root."""
+        if not isinstance(w, dict) or w.get("stable") is not True or w.get("display_id") != 0:
+            return None
+        windows, nodes = w.get("windows"), w.get("navigation_controls")
+        geometry = (w.get("focus_observation") or {}).get("geometry")
+        if (not isinstance(windows, list) or not isinstance(nodes, list)
+                or any(not isinstance(node, dict) for node in windows + nodes)
+                or not isinstance(geometry, (list, tuple)) or len(geometry) != 3
+                or any(type(value) is not int for value in geometry)
+                or geometry[0] <= 0 or geometry[1] <= 0):
+            return None
+        matches = []
+        for node in nodes:
+            box, viewport = bounds(node), node.get("window_bounds")
+            if (node.get("resource_id") != "com.android.systemui:id/back"
+                    or node.get("package") != "com.android.systemui"
+                    or node.get("class_name") != "android.widget.ImageView"
+                    or node.get("enabled") is not True or node.get("clickable") is not True
+                    or node.get("window_type") != "TYPE_SYSTEM"
+                    or node.get("window_title") != "Navigation bar"
+                    or type(node.get("display_id")) is not int or node["display_id"] != 0
+                    or type(node.get("window_id")) is not int or node["window_id"] < 0
+                    or type(node.get("window_layer")) is not int
+                    or box is None or any(type(value) is not int for value in box)
+                    or not isinstance(viewport, (list, tuple)) or len(viewport) != 4
+                    or any(type(value) is not int for value in viewport)
+                    or not (0 <= viewport[0] <= box[0] < box[2] <= viewport[2] <= geometry[0]
+                            and 0 <= viewport[1] <= box[1] < box[3] <= viewport[3] <= geometry[1])):
+                continue
+            roots = [root for root in windows if root.get("window_id") == node["window_id"]]
+            if len(roots) != 1:
+                continue
+            root = roots[0]
+            if (root.get("root_package") != "com.android.systemui"
+                    or root.get("root_node_present_in_XML") is not True
+                    or any(root.get(key) != node.get(key) for key in
+                           ("window_type", "window_title", "window_layer", "display_id",
+                            "window_active", "window_focused"))
+                    or tuple(root.get("window_bounds") or ()) != tuple(viewport)):
+                continue
+            matches.append(node)
+        if len(matches) != 1:
+            return None
+        back = matches[0]
+        x, y = center(bounds(back))
+        for node in nodes + w.get("controls", []):
+            if node is back or node.get("clickable") is not True:
+                continue
+            box = bounds(node)
+            if box is None or box[0] <= x < box[2] and box[1] <= y < box[3]:
+                return None
+        for root in windows:
+            if type(root.get("window_layer")) is not int:
+                return None
+            if root["window_layer"] > back["window_layer"]:
+                box = bounds({"bounds": root.get("window_bounds")})
+                if box is None or box[0] <= x < box[2] and box[1] <= y < box[3]:
+                    return None
+        return back
+
+    def recover_missing_ad_hierarchy(self, w, deadline):
+        """Use one observed Back after a steady unreadable ad; never infer an X."""
+        key = self.missing_ad_key(w)
+        if key is None:
+            self.missing_ad_observation = None
+            return False
+        now = time.monotonic()
+        if self.missing_ad_observation is None or self.missing_ad_observation[0] != key:
+            self.missing_ad_observation = key, now
+            self.screen_hint("Ad controls unavailable; observing the same foreground before recovery")
+        if key[0] in self.missing_ad_back_sent:
+            self.screen_hint("Waiting after the single unreadable-ad navigation attempt")
+            return True
+        if (now - self.missing_ad_observation[1] < MISSING_AD_HIERARCHY_GRACE_SECONDS
+                or now - self.last_action < ACTION_COOLDOWN_SECONDS or now + 5 >= deadline):
+            return True
+        self.verify_action_identity("missing-ad-hierarchy", deadline)
+        fresh = self.observe()
+        observed_at = time.monotonic()
+        if self.missing_ad_key(fresh) != key:
+            self.missing_ad_observation = None
+            self.screen_hint("Unreadable ad changed; waiting for a fresh observation")
+            return True
+        token = fresh.get("native_navigation_observation")
+        handler = getattr(self.device, "click_window_action", None)
+        if (self.observed_navigation_back(fresh) is None or not callable(handler)
+                or not isinstance(token, str) or not token.startswith("xenoid-native-navigation/v1:")):
+            self.screen_hint("Waiting for a verified native Back control")
+            return True
+        now = time.monotonic()
+        # The broker creates this navigation offer after the final WM query.
+        # A slow hierarchy read is not the age of that one-shot offer. The
+        # broker independently rechecks Back, focus and mapping at dispatch.
+        if not 0 <= now - observed_at < 5 or now >= deadline:
+            self.screen_hint("Native Back observation expired without input")
+            return True
+        # Consume before the broker call. Lost acknowledgements must not cause
+        # another physical input, even when a new UI read offers a new token.
+        self.missing_ad_back_sent.add(key[0])
+        self.last_action = now
+        try:
+            result = handler({"observation": token}, "back")
+        finally:
+            self.last_action = time.monotonic()
+        if (not isinstance(result, dict) or result.get("official_backend") != "xenoid_native"
+                or result.get("action") != "back"
+                or type(result.get("handled")) is not bool
+                or type(result.get("input_sent")) is not bool
+                or result["handled"] != result["input_sent"]):
+            raise RuntimeError("Native unreadable-ad navigation response was not verified")
+        self.log("Verified native Back sent; awaiting fresh assigned app state" if result["handled"]
+                 else "Native Back was not sent; unreadable-ad attempt consumed")
         return True
 
     def close_marker(self, w):
@@ -1617,9 +1779,13 @@ class Cycle:
 
     def dismiss_overlay(self, w, deadline):
         self.screen("VPN app overlay")
+        if self.missing_ad_key(w) is None:
+            self.missing_ad_observation = None
         marker = self.close_marker(w)
         if marker is None and self.continue_target(w) is not None:
             self.advance_overlay(w, deadline)
+            return
+        if marker is None and self.recover_missing_ad_hierarchy(w, deadline):
             return
         if w and w.get("package")==self.package:
             for item in w.get("controls", ()):
@@ -2082,6 +2248,8 @@ class Cycle:
         raise ResumeObservation()
 
     def process(self, w, deadline):
+        if self.missing_ad_key(w) is None:
+            self.missing_ad_observation = None
         prior, self.retry_observation = self.retry_observation, None
         if not w:
             return
