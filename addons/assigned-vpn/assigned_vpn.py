@@ -3127,9 +3127,16 @@ printf 'FRESH_TASK_REQUESTED\n'
         self.verify_action_identity("background-home", deadline)
         fresh = self.observe()
         started = time.monotonic()
-        if (not self.confirmed_home(fresh)
-                or fresh["focus_observation"]["token"] != w["focus_observation"]["token"]):
+        proof = self.paired_focus(fresh) if fresh else None
+        if proof and (fresh.get("package") != self.package
+                      or self.canonical_component(fresh.get("component") or "") != self.main
+                      or proof["token"] != w["focus_observation"]["token"]):
+            raise RuntimeError("Background VPN preservation could not be verified")
+        if (not proof or self.vpn_return_focus(fresh) != (0, 0)
+                or proof["elapsed_seconds"] > 5):
             return defer()
+        if not self.confirmed_home(fresh):
+            raise RuntimeError("Background VPN preservation could not be verified")
         if self.check._shell("pidof", self.package) != pid or self.check._read() != record:
             raise RuntimeError("Background VPN preservation could not be verified")
         if not self.default_launcher_matches():

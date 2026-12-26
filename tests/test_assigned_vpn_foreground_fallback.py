@@ -61,6 +61,40 @@ class ForegroundFallbackTests(unittest.TestCase):
                 self.assertIn(RETAINED, self.device.logs)
                 self.assertFalse(self.device.home)
 
+    def test_partial_or_stale_own_hierarchy_can_defer_with_fresh_raw_proof(self):
+        self.device.fail_optional_ui = False
+        for field in ('partial', 'stale'):
+            with self.subTest(field=field):
+                self.device.before = copy.deepcopy(self.window)
+                if field == 'partial':
+                    self.device.before['focus_observation']['hierarchy_state'] = 'partial_application_window_missing'
+                else:
+                    self.device.before['focus_observation']['elapsed_seconds'] = 6
+                self.park()
+                self.assertEqual(self.device.home_calls, 0)
+                self.assertIn(RETAINED, self.device.logs)
+
+    def test_explicit_focus_failure_cannot_be_retried_into_foreground_success(self):
+        self.device.fail_optional_ui = False
+        with patch.object(self.cycle, 'has_focus', side_effect=[False, True]) as focus, \
+                patch.object(self.cycle, 'retain_verified_foreground_connection') as retain:
+            self.assert_rejected()
+        self.assertEqual(focus.call_count, 1)
+        retain.assert_not_called()
+
+    def test_known_foreign_or_changed_token_read_cannot_use_later_own_focus(self):
+        self.device.fail_optional_ui = False
+        for change in ('foreign', 'token'):
+            with self.subTest(change=change):
+                self.device.before = copy.deepcopy(self.window)
+                if change == 'foreign':
+                    self.device.before = support.snapshot('org.foreign', 'org.foreign/.Home')
+                else:
+                    self.device.before['focus_observation']['token'] = 'bbbb'
+                with patch.object(self.cycle, 'retain_verified_foreground_connection') as retain:
+                    self.assert_rejected()
+                retain.assert_not_called()
+
     def test_new_and_existing_callers_complete_after_optional_reader_failure(self):
         original = m.Cycle.park_verified_connection
         def fail_only_parking(cycle, *args):
