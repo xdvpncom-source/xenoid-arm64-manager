@@ -297,6 +297,17 @@ esac
                     self.assertEqual(result.stdout.strip(), 'ROUND_DISCONNECT_SKIPPED' if changed else 'ROUND_DISCONNECT_SENT')
                     self.assertEqual(mark.exists(), not bool(changed))
 
+    def test_short_component_spelling_remains_bound_to_the_resolved_main(self):
+        self.cycle.main = support.PACKAGE + '/' + support.PACKAGE + '.Start'
+        w = round_view(True)
+        w['component'] = support.PACKAGE + '/.Start'
+        w['focus_observation']['component'] = w['component']
+        selected = self.cycle.visible_action(w, action='disconnect')
+        self.assertIsNotNone(selected)
+        self.cycle.guarded_round_disconnect(w, selected[1], '2417')
+        command = shlex.split(self.device.disconnect_commands[-1])
+        self.assertEqual(command[8], 'Window{a22f u0 ' + support.PACKAGE + '/.Start}')
+
 
 if __name__ == '__main__':
     unittest.main()

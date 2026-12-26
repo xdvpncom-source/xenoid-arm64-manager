@@ -2732,6 +2732,9 @@ printf 'KEY_SENT\n'
 
     def guarded_round_disconnect(self, w, target, pid):
         """Check identity and logical display focus inside the same Android tap command."""
+        candidate = self.visible_action(w, action="disconnect")
+        if not candidate or candidate[1] != target:
+            raise RuntimeError("Foreground round Disconnect target changed")
         proof = w["focus_observation"]
         geometry = proof.get("geometry")
         if (not isinstance(geometry, (list, tuple)) or len(geometry) != 3
@@ -2739,7 +2742,9 @@ printf 'KEY_SENT\n'
                 or geometry[2] not in range(4)):
             raise RuntimeError("Foreground round display could not be verified")
         x, y = center(bounds(target))
-        expected = "Window{" + proof["token"] + " u0 " + self.main + "}"
+        if not (0 <= x < geometry[0] and 0 <= y < geometry[1]):
+            raise RuntimeError("Foreground round Disconnect target changed")
+        expected = "Window{" + proof["token"] + " u0 " + w["component"] + "}"
         path, uid, version = self.check.identity
         row = f"package:{self.package} versionCode:{version} uid:{uid}"
         frame = f"w={geometry[0]} h={geometry[1]} r={geometry[2]}"
