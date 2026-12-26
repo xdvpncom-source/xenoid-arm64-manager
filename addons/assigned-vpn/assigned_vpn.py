@@ -560,10 +560,7 @@ def service_exit(lines, pid, after_ms, package):
 
 
 ANR_PREFIX = "Application Not Responding: "
-ANR_WAIT = "android:id/aerr_wait"
-ANR_CLOSE = "android:id/aerr_close"
 ANR_STORE = "com.android.vending"
-ANR_READ_LIMIT = 18  # Slow hierarchy reads are common while the main thread is blocked.
 
 
 def _anr_focus(focus, package, *, allow_permission_underlay=False):
@@ -593,47 +590,6 @@ def _anr_focus(focus, package, *, allow_permission_underlay=False):
     return hit[1] if hit else None
 
 
-def _anr_control_target(cycle, token, owner, resource):
-    w = cycle.observe()
-    proof = cycle.paired_focus(w) if w else None
-    # Framework dialogs are TYPE_SYSTEM. SDK hierarchy_state only describes
-    # application windows, so require the actual focused Android root here.
-    if (not proof or proof["user"] != 0 or proof["display_id"] != 0 or proof["token"] != token
-            or proof["elapsed_seconds"] > ANR_READ_LIMIT or w.get("truncated") is not False
-            or w["component"] != ANR_PREFIX + owner or w.get("package") != "android"):
-        return None
-    windows = w.get("windows", ())
-    roots = [r for r in windows if r.get("window_active") or r.get("window_focused")]
-    targets = [n for n in w.get("controls", ()) if n.get("resource_id") == resource]
-    if len(roots) != 1 or len(targets) != 1:
-        return None
-    root, button = roots[0], targets[0]
-    if (root.get("root_package") != "android" or root.get("root_node_present_in_XML") is not True
-            or root.get("window_type") != "TYPE_SYSTEM" or root.get("display_id") != 0
-            or root.get("window_active") is not True or root.get("window_focused") is not True
-            or type(root.get("window_layer")) is not int or type(root.get("window_id")) is not int
-            or button.get("package") != "android" or button.get("enabled") is not True
-            or button.get("clickable") is not True or any(button.get(k) != root[k] for k in
-                ("window_type", "display_id", "window_id", "window_layer", "window_active", "window_focused"))):
-        return None
-    box, area = bounds(button), bounds({"bounds": root.get("window_bounds")})
-    if not box or not area or not (area[0] <= box[0] < box[2] <= area[2] and area[1] <= box[1] < box[3] <= area[3]):
-        return None
-    x, y = center(box)
-    for win in windows:
-        if type(win.get("window_layer")) is not int:
-            return None
-        if win["window_layer"] > root["window_layer"]:
-            other = bounds({"bounds": win.get("window_bounds")})
-            if not other or (other[0] <= x < other[2] and other[1] <= y < other[3]):
-                return None
-    return area, box, tuple(proof.get("geometry") or ())
-
-
-def _anr_wait_target(cycle, token):
-    return _anr_control_target(cycle, token, cycle.package, ANR_WAIT)
-
-
 def recover_anr(cycle, deadline):
     """Recover only the assigned app's live ANR, preserving data and budgets."""
     check, device = cycle.check, cycle.device
@@ -650,47 +606,10 @@ def recover_anr(cycle, deadline):
     if (not re.fullmatch(r"[1-9][0-9]{0,8}", pid) or (cycle.attempt and cycle.attempt[0] != pid)
             or AssignedVpnCheck(cycle).identity != check.identity):
         return False
-    waited = getattr(cycle, "anr_waited_pid", None)
-    if waited is not None and waited != pid:
-        return False
-
-    # Prefer the named system Wait control once. A missing accessibility
-    # hierarchy must not prevent recovery from an independently proven ANR.
-    target = None
-    if not waited:
-        try:
-            target = _anr_wait_target(cycle, token)
-        except (FocusReadFailed, IdentityReadFailed):
-            cycle.log("ANR Wait hierarchy unavailable; checking the live ANR again")
-    if target is not None:
-        if (check._identity() != check.identity or check._shell("pidof", cycle.package) != pid
-                or focus() != token or time.monotonic() + RETRY_RESERVE + 3 >= deadline):
-            return False
-        try:
-            fresh = _anr_wait_target(cycle, token)
-        except (FocusReadFailed, IdentityReadFailed):
-            fresh = None
-        if fresh == target:
-            started = time.monotonic()
-            if (device.app_package() != cycle.package or check._identity() != check.identity
-                    or check._shell("pidof", cycle.package) != pid or focus() != token
-                    or time.monotonic() - started > 5 or time.monotonic() + 3 >= deadline):
-                return False
-            # Consume before input. A missing reply cannot authorize another Wait.
-            cycle.anr_waited_pid = pid
-            try:
-                sent = device.app_tap(ANR_WAIT)
-            except (RuntimeError, TimeoutError):
-                cycle.log("ANR Wait result unconfirmed; observing before any recovery")
-                return True
-            cycle.log("Android ANR: requested Wait for assigned app" if sent is True
-                      else "ANR Wait was not delivered; observing the assigned app again")
-            time.sleep(2)
-            return True
-
-    # An ANR that survives Wait, or cannot expose its Wait button, is checked
-    # twice before a single official app-close/open. This may replace the
-    # assigned app's tunnel; the next observation must validate it afresh.
+    # Check the live process twice before one official app-close/open.
+    # Avoid an unbound system Wait selector: a fresh hierarchy can belong to
+    # a different dialog by the time the generic resource tap is dispatched.
+    # Restarting may replace the assigned app's tunnel; validate it afresh.
     if (check._identity() != check.identity or check._shell("pidof", cycle.package) != pid
             or focus() != token or time.monotonic() + RETRY_RESERVE + 3 >= deadline):
         return False
@@ -711,13 +630,36 @@ def recover_anr(cycle, deadline):
     return True
 
 
+def guarded_store_anr_stop(cycle, token, pid):
+    """Stop only user-0 Play Store while its exact ANR and PID still match."""
+    if (not isinstance(token, str) or not re.fullmatch(r"[a-fA-F0-9]{1,32}", token)
+            or not isinstance(pid, str) or not re.fullmatch(r"[1-9][0-9]{0,8}", pid)):
+        raise RuntimeError("Invalid Play Store ANR identity")
+    expected = "Window{" + token + " u0 " + ANR_PREFIX + ANR_STORE + "}"
+    body = r'''user=$(am get-current-user) || exit 71
+if [ "$user" != 0 ]; then printf 'ANR_SKIPPED\n'; exit 0; fi
+focus=$(dumpsys window displays | sed -n 's/^[[:space:]]*mCurrentFocus=//p' | sed 's/[[:space:]]*$//') || exit 72
+if [ "$focus" != "$1" ]; then printf 'ANR_SKIPPED\n'; exit 0; fi
+pid=$(pidof com.android.vending) || { printf 'ANR_SKIPPED\n'; exit 0; }
+if [ "$pid" != "$2" ]; then printf 'ANR_SKIPPED\n'; exit 0; fi
+am force-stop --user 0 com.android.vending || exit 73
+printf 'ANR_STOPPED\n'
+'''
+    command = shlex.join(["timeout", "-s", "KILL", "5", "sh", "-c", body,
+                          "xenoid-store-anr", expected, pid])
+    reply = cycle.device.adb(["shell", command], timeout=8)
+    if not isinstance(reply, str) or reply.strip() not in {"ANR_STOPPED", "ANR_SKIPPED"}:
+        raise RuntimeError("Play Store ANR stop result was not confirmed")
+    return reply.strip()
+
+
 def recover_store_anr(cycle, deadline):
-    """Dismiss only a proven Play Store ANR through Android's Close-app control."""
+    """Stop only a proven Play Store ANR, preserving the assigned app's data."""
     check, device = cycle.check, cycle.device
     token = _anr_focus(cycle.read_focus("store-anr"), ANR_STORE)
     if (not token or time.monotonic() + RETRY_RESERVE + RECOVERY_SETTLE_SECONDS >= deadline
             or getattr(cycle, "reopened", False)
-            or getattr(cycle, "store_anr_close_requested", False)):
+            or getattr(cycle, "store_anr_stop_requested", False)):
         return False
     pid = check._shell("pidof", cycle.package)
     store_pid = check._shell("pidof", ANR_STORE)
@@ -732,29 +674,28 @@ def recover_store_anr(cycle, deadline):
                 and check._shell("pidof", ANR_STORE) == store_pid
                 and _anr_focus(cycle.read_focus("store-anr"), ANR_STORE) == token)
 
-    try:
-        target = _anr_control_target(cycle, token, ANR_STORE, ANR_CLOSE)
-        if not target or not unchanged():
-            return False
-        fresh = _anr_control_target(cycle, token, ANR_STORE, ANR_CLOSE)
-    except (FocusReadFailed, IdentityReadFailed):
+    if not unchanged():
         return False
+    time.sleep(1)
     started = time.monotonic()
-    if (fresh != target or not unchanged() or time.monotonic() - started > 5
+    if (not unchanged() or time.monotonic() - started > 5
             or time.monotonic() + RETRY_RESERVE + RECOVERY_SETTLE_SECONDS >= deadline):
         return False
     # Reserve the one recovery before input. An unknown reply cannot authorize
-    # another click or an assigned-app close masquerading as a Store close.
-    cycle.store_anr_close_requested = True
+    # another stop or an assigned-app close masquerading as a Store stop.
+    cycle.store_anr_stop_requested = True
     cycle.reopened = True
     check.previous = cycle.retry_observation = None
     check.next_read = float("-inf")
     try:
-        sent = device.app_tap(ANR_CLOSE)
+        sent = guarded_store_anr_stop(cycle, token, store_pid)
     except (RuntimeError, TimeoutError):
         sent = None
-    cycle.log("Play Store ANR: requested Android Close app" if sent is True
-              else "Play Store ANR Close-app result unconfirmed; observing without replay")
+    if sent == "ANR_SKIPPED":
+        cycle.log("Play Store ANR changed before guarded stop; no action sent")
+        return False
+    cycle.log("Play Store ANR: requested guarded Android force-stop for Play Store" if sent == "ANR_STOPPED"
+              else "Play Store ANR stop result unconfirmed; observing without replay")
     settle = min(deadline - RETRY_RESERVE, time.monotonic() + RECOVERY_SETTLE_SECONDS)
     while time.monotonic() < settle:
         time.sleep(1)
@@ -775,7 +716,7 @@ def recover_store_anr(cycle, deadline):
         cycle.reopen(deadline)
         cycle.log("Play Store ANR dismissed; assigned app reopened for fresh connection verification")
         return True
-    cycle.log("Play Store ANR remained after bounded Close-app recovery")
+    cycle.log("Play Store ANR remained after bounded stop recovery")
     return False
 
 
