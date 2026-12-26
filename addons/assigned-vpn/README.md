@@ -33,6 +33,13 @@ can start it automatically on assigned devices, according to the panel's current
 settings. Preserve the current settings when updating an existing installation.
 No controller restart or APK reinstallation is required.
 
+For the observed native Data Collection Disclosure sheet, the script can close
+its separate top-left X without accepting the terms. The X has no accessibility
+label, so it must match the complete sheet layout, its exact title and separate
+Agree button, one focused application window, and unobstructed native bounds.
+The script repeats the observation and identity checks before input. Each sheet
+permits one dismissal attempt; an uncertain result is never replayed.
+
 ## Targeted stuck-screen cleanup
 
 `stuck_cleanup.py` is a separate one-off helper for devices confirmed stuck by

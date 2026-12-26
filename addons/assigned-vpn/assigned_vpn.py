@@ -2039,12 +2039,121 @@ class Cycle:
             return ("rating", w["focus_observation"]["token"])
         return None
 
+    def disclosure_close(self, w):
+        """Match the observed native disclosure sheet's separate top-left X."""
+        if self.optional_sheet(w) is None or self.optional_sheet(w)[0] != "disclosure":
+            return None
+        proof = w["focus_observation"]
+        geometry = proof.get("geometry")
+        windows, nodes = w.get("windows"), w.get("controls")
+        if (w.get("truncated") is not False or proof.get("basis") != "independent_wm_focus_pair"
+                or not isinstance(geometry, (list, tuple)) or len(geometry) != 3
+                or any(type(v) is not int for v in geometry) or min(geometry[:2]) <= 0 or geometry[2] != 0
+                or not isinstance(windows, list) or not isinstance(nodes, list)
+                or any(not isinstance(n, dict) for n in windows + nodes)
+                or any("webview" in n.get("class_name", "").lower() for n in nodes)):
+            return None
+        roots = [r for r in windows if r.get("window_type") == "TYPE_APPLICATION"]
+        if len(roots) != 1 or proof.get("application_windows") != 1:
+            return None
+        root = roots[0]
+        area = bounds({"bounds": root.get("window_bounds")})
+        if (root.get("root_package") != self.package or root.get("root_node_present_in_XML") is not True
+                or root.get("window_active") is not True or root.get("window_focused") is not True
+                or type(root.get("window_id")) is not int or root["window_id"] < 0
+                or type(root.get("window_layer")) is not int or root.get("display_id") != 0
+                or area != (0, 0, geometry[0], geometry[1])):
+            return None
+        fields = ("window_id", "window_layer", "window_type", "window_bounds", "display_id")
+        items = [n for n in nodes if n.get("package") == self.package and n.get("enabled") is True
+                 and n.get("visible", True) is True and n.get("window_active") is True
+                 and n.get("window_focused") is True and bounds(n)
+                 and all(n.get(k) == root.get(k) for k in fields)]
+        titles = {"data collection disclosure": "agree and continue",
+                  "شفافیت جمع آوری داده": "موافقم و ادامه می دهم"}
+        title = [n for n in items if len(labels(n)) == 1 and labels(n).issubset(titles)
+                 and n.get("class_name") in {"android.view.View", "android.widget.TextView"}
+                 and n.get("clickable") is False]
+        if len(title) != 1:
+            return None
+        title = title[0]
+        agree = [n for n in items if labels(n) == {titles[next(iter(labels(title)))]}
+                 and n.get("class_name") == "android.widget.Button" and n.get("clickable") is True]
+        if len(agree) != 1:
+            return None
+        title_box, agree_box = bounds(title), bounds(agree[0])
+        left, top, right, bottom = title_box
+        al, at, ar, ab = agree_box
+        width, height = geometry[:2]
+        if (not .8 * width <= right - left <= .96 * width or not 0 < bottom - top < .05 * height
+                or not .25 * height < top < .65 * height or abs(al - left) > 2 or abs(ar - right) > 2
+                or not bottom + .2 * height < at < ab < height
+                or not .03 * height < ab - at < .1 * height):
+            return None
+        sheets = [n for n in items if n.get("class_name") == "android.view.View"
+                  and not labels(n) and n.get("clickable") is False
+                  and (box := bounds(n))[0] == 0 and box[2] == width
+                  and .1 * height < box[1] < top and ab <= box[3] <= height]
+        if len(sheets) != 1:
+            return None
+        sheet = bounds(sheets[0])
+        candidates = []
+        for n in items:
+            if (n.get("class_name") != "android.widget.Button" or n.get("clickable") is not True
+                    or labels(n) or n.get("resource_id")):
+                continue
+            l, t, r, b = bounds(n)
+            size = r - l
+            if (.06 * width <= size <= .15 * width and .9 <= size / (b - t) <= 1.1
+                    and abs(l - left) <= 2 and r < width * .2
+                    and 0 <= t - sheet[1] <= size * .4
+                    and 1.5 * size <= top - t <= 4 * size and b < top):
+                candidates.append(n)
+        if len(candidates) != 1:
+            return None
+        button = candidates[0]
+        box = bounds(button)
+
+        def overlaps(rect):
+            return rect and rect[0] < box[2] and box[0] < rect[2] and rect[1] < box[3] and box[1] < rect[3]
+
+        for n in nodes:
+            if n is not button and n.get("clickable") is True:
+                rect = bounds(n)
+                if rect is None or overlaps(rect):
+                    return None
+        for other in windows:
+            if type(other.get("window_layer")) is not int:
+                return None
+            if other is not root and other["window_layer"] >= root["window_layer"]:
+                rect = bounds({"bounds": other.get("window_bounds")})
+                if rect is None or overlaps(rect):
+                    return None
+        return (proof["token"], tuple(geometry), root["window_layer"], sheet, title_box, agree_box, box), center(box)
+
     def dismiss_sheet(self, w, deadline):
         key = self.optional_sheet(w)
         if not key:
             return False
         if key in self.dismissed_sheets:
-            self.screen_hint(key[0]+" sheet still active after Back")
+            self.screen_hint(key[0]+" sheet still active after dismissal")
+            return True
+        close = self.disclosure_close(w) if key[0] == "disclosure" else None
+        if close:
+            self.verify_action_identity("disclosure-close", deadline)
+            fresh = self.observe()
+            observed = time.monotonic()
+            if (self.optional_sheet(fresh) == key and self.disclosure_close(fresh) == close
+                    and observed + 2 < deadline and self.has_focus(key[1], self.main, "disclosure-close")
+                    and time.monotonic() - observed + fresh["focus_observation"]["elapsed_seconds"] <= 5
+                    and time.monotonic() + 2 < deadline):
+                # Consume before dispatch: an unknown reply must never repeat the X.
+                self.dismissed_sheets.add(key)
+                try:
+                    self.send_overlay_input(close[1], old_token=key[1], deadline=deadline)
+                finally:
+                    self.last_action = time.monotonic()
+                self.log("Native Close requested on optional disclosure sheet")
             return True
         fresh = self.observe()
         if self.optional_sheet(fresh) == key and time.monotonic() + 2 < deadline:
