@@ -926,6 +926,7 @@ class Cycle:
         self.user = "current"
         self.last_action = float("-inf")
         self.vpn_setup = False
+        self.launch_requested = False
         self.vpn_pending = False
         self.vpn_consent_focus = None
         self.vpn_wait_reasons = set()
@@ -2694,6 +2695,7 @@ printf 'KEY_SENT\n'
         self.connect_count = count
         self.privacy_sent = declined
         self.device.app_open()
+        self.launch_requested = True
         self.vpn_setup = True
 
     def launcher_token(self, w):
@@ -2737,6 +2739,47 @@ printf 'KEY_SENT\n'
         self.reopen(deadline)
         self.log("VPN service exit: reopened app after verified process death")
         raise ResumeObservation()
+
+    def assigned_process_absent(self):
+        """Only an empty pidof result with exit 1 proves process absence."""
+        command = ("xenoid_pid_output=$(pidof " + self.package + " 2>&1); xenoid_pid_status=$?\n"
+                   'if [ "$xenoid_pid_status" -eq 1 ] && [ -z "$xenoid_pid_output" ]; then '
+                   "printf 'XENOID_PID_ABSENT\\n'; else printf 'XENOID_PID_UNPROVEN\\n'; fi")
+        try:
+            return self.check._shell(command) == "XENOID_PID_ABSENT"
+        except AssignedAppRequired:
+            raise
+        except (RuntimeError, TimeoutError):
+            return False
+
+    def fail_preconnect_exit(self, w, deadline):
+        """Retry outside this attempt if a requested launch has verifiably died."""
+        if (not self.launch_requested or not self.vpn_setup or self.sent or self.attempt is not None
+                or time.monotonic() + 13 >= deadline):
+            return
+        launcher = self.background_launcher_proof(w)
+        if not launcher:
+            return
+        self.verify_action_identity("preconnect-exit", deadline)
+        if (not self.default_launcher_matches() or not self.assigned_process_absent()
+                or not no_vpn(self.check._shell("dumpsys", "connectivity"))):
+            return
+        time.sleep(3)
+        fresh = self.observe()
+        if self.background_launcher_proof(fresh) != launcher:
+            return
+        checked_at = time.monotonic()
+        if self.check._identity() != self.check.identity:
+            raise AssignedAppRequired("Application identity changed")
+        if (not self.default_launcher_matches() or not self.assigned_process_absent()
+                or not no_vpn(self.check._shell("dumpsys", "connectivity"))
+                or not self.has_focus(launcher[0], LAUNCHER)
+                or time.monotonic() - checked_at > 5):
+            return
+        if time.monotonic() >= deadline:
+            expire_attempt(None, None)
+        self.log("Assigned app launch exited before Connect; process absence verified twice")
+        raise RuntimeError("Assigned app exited before Connect")
 
     def process(self, w, deadline):
         if self.missing_ad_key(w) is None:
@@ -2787,6 +2830,7 @@ printf 'KEY_SENT\n'
                 return
             if self.recover_store_return(w, deadline):
                 return
+            self.fail_preconnect_exit(w, deadline)
             self.recover_service_exit(w, deadline)
             return
         self.maybe_connect(w, deadline, prior)
@@ -3020,6 +3064,7 @@ printf 'KEY_SENT\n'
                         self.log("Assigned app already shows Connected; validating its existing VPN")
                     else:
                         self.device.app_open()
+                        self.launch_requested = True
                         self.log("App opened: " + self.package)
                     self.vpn_setup = True
                 if opened is None:
@@ -3158,6 +3203,7 @@ def main():
                         "VPN app confirmed disconnection after connection attempts",
                         "Android VPN consent required; requester could not be verified",
                         "VPN service exited without recovery budget",
+                        "Assigned app exited before Connect",
                         "Background VPN preservation could not be verified",
                         "Unknown Android navigation result", "ADB command failed"}:
             text = type(e).__name__ + " during VPN QA"
