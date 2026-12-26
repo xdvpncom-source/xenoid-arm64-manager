@@ -28,6 +28,7 @@ POLL_SECONDS = 2
 ACTION_COOLDOWN_SECONDS = 2
 
 EXISTING_CONNECTION_IDLE_SECONDS = 20
+FAILED_ATTEMPT_IDLE_SECONDS = 20
 BACKGROUND_VERIFIED_CONNECTIONS = False  # Enable only after background-service survival canaries.
 BACKGROUND_ROUTE_QUIET_SECONDS = 15
 STAGE_STALL_SECONDS = 120
@@ -3089,6 +3090,21 @@ class PilotDevice(Device):
     """Use the verified Android SDK controls on the assigned device."""
 
 
+def cooldown_failed_attempt(device, deadline):
+    """Reduce retry startup pressure without extending the original deadline."""
+    started = time.monotonic()
+    until = min(started + FAILED_ATTEMPT_IDLE_SECONDS, deadline - 1)
+    if until <= started:
+        return
+    device.log("Retry cooldown within the original attempt deadline")
+    while True:
+        remaining = until - time.monotonic()
+        if remaining <= 0:
+            break
+        # A stop or alarm must propagate immediately; never swallow it here.
+        time.sleep(min(1, remaining))
+
+
 def main():
     device = PilotDevice()
     old = signal.signal(signal.SIGALRM, expire_attempt)
@@ -3104,9 +3120,11 @@ def main():
                 time.sleep(idle)
     except FocusReadFailed:
         device.log("QA attempt failed: active window read could not be verified")
+        cooldown_failed_attempt(device, deadline)
         raise SystemExit(75) from None
     except IdentityReadFailed:
         device.log("QA attempt failed: assigned application identity read unavailable")
+        cooldown_failed_attempt(device, deadline)
         raise SystemExit(75) from None
     except PlayLicenseRequired:
         device.log("QA blocked: Google Play license check requires attention")
@@ -3139,6 +3157,7 @@ def main():
                         "Unknown Android navigation result", "ADB command failed"}:
             text = type(e).__name__ + " during VPN QA"
         device.log("QA attempt failed: " + text)
+        cooldown_failed_attempt(device, deadline)
         raise SystemExit(75) from None
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)

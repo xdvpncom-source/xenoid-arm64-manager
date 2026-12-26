@@ -309,6 +309,57 @@ class ContinuousExitTests(unittest.TestCase):
                     with self.assertRaises(SystemExit) as caught:
                         m.main()
                 self.assertEqual(caught.exception.code, code)
+                self.assertEqual(self.clock.now, 0)
+
+    def test_early_retryable_failure_waits_before_heavy_attempt_restart(self):
+        for error in (m.FocusReadFailed(), m.IdentityReadFailed(),
+                      RuntimeError("Android reported an unresponsive or crashed application")):
+            with self.subTest(error=type(error).__name__):
+                self.clock.now = 0
+                with patch.object(m, "Cycle") as cycle:
+                    cycle.return_value.run.side_effect = error
+                    with self.assertRaises(SystemExit) as caught:
+                        m.main()
+                self.assertEqual(caught.exception.code, 75)
+                self.assertEqual(self.clock.now, m.FAILED_ATTEMPT_IDLE_SECONDS)
+                self.assertEqual(self.device.closed, 0)
+
+    def test_near_deadline_failure_cooldown_cannot_extend_original_budget(self):
+        def late_failure(deadline):
+            self.clock.now = deadline - 5
+            raise RuntimeError("Android reported an unresponsive or crashed application")
+        sleeps = []
+        sleep = self.clock.sleep
+        def record_sleep(seconds):
+            sleeps.append(seconds)
+            sleep(seconds)
+        with patch.object(self.clock, "sleep", side_effect=record_sleep), patch.object(m, "Cycle") as cycle:
+            cycle.return_value.run.side_effect = late_failure
+            with self.assertRaises(SystemExit) as caught:
+                m.main()
+        self.assertEqual(caught.exception.code, 75)
+        self.assertEqual(self.clock.now, m.BUDGET - 1)
+        self.assertTrue(sleeps)
+        self.assertLessEqual(max(sleeps), 1)
+
+    def test_expired_attempt_has_no_additional_cooldown(self):
+        def expired(deadline):
+            self.clock.now = deadline
+            raise m.AttemptExpired()
+        with patch.object(m, "Cycle") as cycle:
+            cycle.return_value.run.side_effect = expired
+            with self.assertRaises(SystemExit) as caught:
+                m.main()
+        self.assertEqual(caught.exception.code, 75)
+        self.assertEqual(self.clock.now, m.BUDGET)
+        self.assertNotIn("Retry cooldown within the original attempt deadline", self.device.logs)
+
+    def test_stop_during_retry_cooldown_propagates_without_further_sleep(self):
+        with patch.object(self.clock, "sleep", side_effect=KeyboardInterrupt) as sleep, patch.object(m, "Cycle") as cycle:
+            cycle.return_value.run.side_effect = m.FocusReadFailed()
+            with self.assertRaises(KeyboardInterrupt):
+                m.main()
+        sleep.assert_called_once_with(1)
 
     def test_existing_connection_checks_have_a_bounded_idle_cooldown(self):
         with patch.object(m, "Cycle") as cycle:
