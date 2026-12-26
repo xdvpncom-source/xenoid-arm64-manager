@@ -2499,6 +2499,9 @@ printf 'KEY_SENT\n'
         first = self.visible_action(w, retry=retry)
         if not first or time.monotonic() - self.last_action < ACTION_COOLDOWN_SECONDS:
             return
+        if self.connect_count >= MAX_CONNECTS:
+            # A recovery reopens the app but retains the original Connect budget.
+            raise RuntimeError("VPN app confirmed disconnection after connection attempts")
         if retry:
             if (self.app_state(w) != "disconnected" or not self.check.permission_logged
                     or not no_vpn(self.check._shell("dumpsys", "connectivity"))):

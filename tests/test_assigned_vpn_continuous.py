@@ -197,6 +197,16 @@ class StationaryStageTests(unittest.TestCase):
         self.assertFalse(self.cycle.recover_stalled_home(self.device.before, 300))
         self.assertEqual(self.device.closed, 0)
 
+    def test_reopened_app_does_not_get_an_extra_connect_budget(self):
+        self.device.before = view("Disconnected", "Connect")
+        self.cycle.connect_count = m.MAX_CONNECTS
+        self.cycle.sent = False
+        self.cycle.reopened = True
+        with self.assertRaisesRegex(RuntimeError, "after connection attempts"):
+            self.cycle.maybe_connect(self.device.before, 300, None)
+        self.assertFalse(self.device.taps)
+        self.assertEqual(self.cycle.connect_count, m.MAX_CONNECTS)
+
     def test_stationary_owned_webview_can_recover_without_a_vpn(self):
         self.device.before["controls"].append({
             **self.device.before["controls"][0], "class_name": "android.webkit.WebView",
