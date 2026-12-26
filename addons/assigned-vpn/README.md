@@ -20,6 +20,14 @@ than replayed. Recoverable failures request another bounded attempt; assignment
 mismatches and license blocks remain explicit stops. Early retryable failures
 cool down for up to 20 seconds inside the original deadline.
 
+The observed native Disconnect confirmation sheet is a separate, one-shot
+step. Its own title, Disconnect and Cancel controls, sheet geometry and app
+identity must match before confirmation. A matching sheet already open when
+an attempt begins can be handled with fresh ownership and route proof. Other
+dialogs are not accepted as generic positive confirmations. The disconnect
+stage leaves time for advertisement recovery and two disconnected-state
+observations within the original attempt deadline.
+
 The script recognizes a Continue control in the foreground AdMob header as an
 intermediate navigation step. It supports a labelled native button and the
 observed layout with a Continue text label beside an unlabelled native button.
