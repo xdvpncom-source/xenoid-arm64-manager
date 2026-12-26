@@ -1394,8 +1394,25 @@ class Cycle:
                 or type(result.get("input_sent")) is not bool
                 or result["handled"] != result["input_sent"]):
             raise RuntimeError("Native unreadable-ad navigation response was not verified")
+        reason = result.get("reason", "")
+        reason = reason if isinstance(reason, str) and re.fullmatch(r"[a-z_]{1,96}", reason) else "unclassified"
+        if not result["handled"] and reason == "navigation_routing_changed_or_unproven":
+            # Some Android builds expose a different touch-routing dump. The
+            # broker explicitly sent no input. Android Back is a key action,
+            # independent of that unproven screen point; bind it afresh to the
+            # same assigned ad and never repeat an uncertain acknowledgement.
+            self.verify_action_identity("missing-ad-key-back", deadline)
+            checked_at = time.monotonic()
+            if (checked_at < deadline and self.has_focus(key[0], key[2], stage="missing-ad-key-back")
+                    and time.monotonic() - checked_at <= 5 and time.monotonic() < deadline):
+                try:
+                    self.send_overlay_input(old_token=key[0], deadline=deadline)
+                finally:
+                    self.last_action = time.monotonic()
+                self.log("Verified Android Back requested; awaiting fresh assigned app state")
+                return True
         self.log("Verified native Back sent; awaiting fresh assigned app state" if result["handled"]
-                 else "Native Back was not sent; unreadable-ad attempt consumed")
+                 else "Native Back was not sent; unreadable-ad attempt consumed reason=" + reason)
         return True
 
     def close_marker(self, w):

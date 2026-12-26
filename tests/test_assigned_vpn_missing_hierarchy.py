@@ -15,6 +15,8 @@ class Device(support.Device):
     def __init__(self, clock):
         super().__init__(clock)
         self.navigation = []
+        self.backs = []
+        self.back_failure = None
         self.result = {"handled": True, "input_sent": True, "action": "back", "official_backend": "xenoid_native"}
 
     def click_window_action(self, offer, action):
@@ -22,6 +24,11 @@ class Device(support.Device):
         if self.failure:
             raise RuntimeError(self.failure)
         return self.result.copy()
+
+    def back(self):
+        self.backs.append(self.clock.now)
+        if self.back_failure:
+            raise RuntimeError(self.back_failure)
 
 
 class MissingHierarchyTests(unittest.TestCase):
@@ -43,6 +50,8 @@ class MissingHierarchyTests(unittest.TestCase):
         self.cycle.verify_action_identity = lambda *a: self.checks.append(a)
         self.fresh = copy.deepcopy(WINDOW)
         self.cycle.observe = lambda: copy.deepcopy(self.fresh)
+        self.focus_ok = True
+        self.cycle.has_focus = lambda *a, **kw: self.focus_ok
 
     def window(self):
         return copy.deepcopy(WINDOW)
@@ -215,6 +224,38 @@ class MissingHierarchyTests(unittest.TestCase):
         self.cycle.recover_missing_ad_hierarchy(self.window(), 90)
         self.assertEqual(len(self.device.navigation), 1)
         self.assertIsNone(self.cycle.pending_return)
+
+    def test_explicit_unsent_touch_routing_failure_uses_one_reverified_key_back(self):
+        self.prepare()
+        self.device.result.update(handled=False, input_sent=False, reason="navigation_routing_changed_or_unproven")
+        self.cycle.recover_missing_ad_hierarchy(self.window(), 90)
+        self.assertEqual(len(self.device.navigation), 1)
+        self.assertEqual(len(self.device.backs), 1)
+        self.assertFalse(self.device.taps)
+        self.assertIsNone(self.cycle.pending_return)
+        self.cycle.recover_missing_ad_hierarchy(self.window(), 90)
+        self.assertEqual(len(self.device.backs), 1)
+
+    def test_key_back_never_follows_changed_focus_or_other_rejection(self):
+        self.prepare(); self.focus_ok = False
+        self.device.result.update(handled=False, input_sent=False, reason="navigation_routing_changed_or_unproven")
+        self.cycle.recover_missing_ad_hierarchy(self.window(), 90)
+        self.assertFalse(self.device.backs)
+        for reason in ("navigation_focus_changed", "navigation_native_mapping_changed", "unknown"):
+            self.cycle.missing_ad_back_sent.clear(); self.cycle.last_action = float("-inf")
+            self.focus_ok = True; self.device.result["reason"] = reason
+            self.cycle.recover_missing_ad_hierarchy(self.window(), 90)
+        self.assertFalse(self.device.backs)
+
+    def test_uncertain_key_back_is_never_replayed(self):
+        self.prepare()
+        self.device.result.update(handled=False, input_sent=False, reason="navigation_routing_changed_or_unproven")
+        self.device.back_failure = "test key reply lost"
+        with self.assertRaises(RuntimeError):
+            self.cycle.recover_missing_ad_hierarchy(self.window(), 90)
+        self.device.back_failure = None
+        self.cycle.recover_missing_ad_hierarchy(self.window(), 90)
+        self.assertEqual(len(self.device.backs), 1)
 
     def test_expired_deadline_sends_no_navigation(self):
         self.prepare()

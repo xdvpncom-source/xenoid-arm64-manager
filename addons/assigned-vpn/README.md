@@ -24,6 +24,9 @@ Back action through the native SDK. The SDK rechecks its one-shot navigation
 offer before input. A missing, changed or covered Back control is rejected;
 uncertain delivery is never replayed. Returning from this action still requires
 fresh application and VPN verification before the attempt can succeed.
+If the native broker explicitly rejects touch routing before sending any input,
+the script rechecks the assigned APK and exact focused ad, then can send one
+standard SDK Android Back key. It never uses the unproven screen coordinates.
 
 Paste this file into the shared-script editor. Saving an enabled shared script
 can start it automatically on assigned devices, according to the panel's current
