@@ -13,9 +13,11 @@ CONFIRM_DELAYS = (0, 1, 2, 4, 8)
 RECOVERY_DELAYS = (0, 1, 2, 4, 8, 15, 30)
 NATIVE_TIMEOUT = 180
 PACKAGE = re.compile(r'[a-zA-Z_][a-zA-Z_0-9]*(?:\.[a-zA-Z_][a-zA-Z_0-9]*)+')
+INSTALLER = re.compile(r'[a-zA-Z_][a-zA-Z_0-9]*(?:\.[a-zA-Z_][a-zA-Z_0-9]*)*')
 UUID = re.compile(r'[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}')
 SHA = re.compile(r'[0-9a-f]{64}')
 TAG = re.compile(r'[0-9a-f]{12}')
+INSTALLER_PACKAGE = 'com.android.vending'
 
 
 class DeviceChanged(RemoteError):
@@ -78,18 +80,22 @@ def probe(ssh, request):
             raise DeviceChanged('Native APK runtime changed')
         raise RemoteError('Native APK state is unconfirmed')
     if (set(response) != {'ok', 'device_id', 'binding', 'package', 'sha256', 'result',
-                         'path', 'actual_sha256', 'update_time', 'runtime_pid', 'busy', 'system'}
+                         'path', 'actual_sha256', 'update_time', 'runtime_pid', 'busy', 'system',
+                         'installer'}
             or type(response['device_id']) is not int
             or any(response[k] != request[k] for k in ('device_id', 'binding', 'package', 'sha256'))
             or type(response['runtime_pid']) is not int or response['runtime_pid'] <= 0
             or type(response['busy']) is not bool or type(response['system']) is not bool
+            or response['installer'] is not None and (type(response['installer']) is not str
+                                                       or not INSTALLER.fullmatch(response['installer']))
             or request['runtime_pid'] is not None and response['runtime_pid'] != request['runtime_pid']
             or response['update_time'] is not None and (type(response['update_time']) is not str
                                                        or len(response['update_time']) > 100)):
         raise DeviceChanged('Native APK probe identity changed')
     state, path, actual = response['result'], response['path'], response['actual_sha256']
     if state == 'absent':
-        if path is not None or actual is not None or response['update_time'] is not None:
+        if (path is not None or actual is not None or response['update_time'] is not None
+                or response['installer'] is not None):
             raise RemoteError('Invalid absent APK response')
     elif state in ('installed', 'mismatch'):
         package = request['package']
@@ -165,7 +171,8 @@ def install(jobs, ssh, host_id, device_id, identity, previous, old_apk, new_apk,
                 raise
             except (RemoteError, OSError):
                 continue
-            if observed['result'] == state and not observed['busy']:
+            if (observed['result'] == state and not observed['busy']
+                    and (state != 'installed' or observed['installer'] == INSTALLER_PACKAGE)):
                 return observed
         raise RemoteError(f'Native APK {operation} remains unconfirmed; automatic replay was not attempted')
 
@@ -216,6 +223,6 @@ def install(jobs, ssh, host_id, device_id, identity, previous, old_apk, new_apk,
             raise error from uncertain
         raise
     if uncertain:
-        log.write(f'phone-{device_id}: native APK late completion verified by fresh installation and SHA-256\n',
+        log.write(f'phone-{device_id}: native APK late completion verified by fresh installation, SHA-256 and installer package\n',
                   force=True)
     return proof, False

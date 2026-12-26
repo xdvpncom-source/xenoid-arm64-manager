@@ -35,6 +35,7 @@ def recover(guest, request, sleep=time.sleep):
                 and actual and actual != request["sha256"]):
             return False
         require(actual == request["sha256"], "other_package_version")
+        guest.verify_installer(target)
         guest.guard()
         return True
 
@@ -67,6 +68,7 @@ def recover(guest, request, sleep=time.sleep):
 PACKAGE = re.compile(r"[a-zA-Z_][a-zA-Z_0-9]*(?:\.[a-zA-Z_][a-zA-Z_0-9]*)*")
 STAGE = re.compile(r"/tmp/xenoid-fleet-apk\.[a-zA-Z0-9]{10}/package\.apk")
 TEMP = re.compile(r"/data/local/tmp/xenoid-recovery\.[a-zA-Z0-9]{10}")
+INSTALLER = "com.android.vending"
 
 
 class Guest:
@@ -162,6 +164,15 @@ class Guest:
         require(len(output) == 2 and output[1] == path, "invalid_digest")
         return output[0]
 
+    def verify_installer(self, package):
+        listing = self.android("pm", "list", "packages", "-i", "--user", "0", package)
+        # The package filter is a substring search. Accept exactly one record
+        # for the requested package, never a similarly named application.
+        records = [fields for line in listing.splitlines()
+                   if (fields := line.split()) and fields[0] == "package:" + package]
+        require(records == [["package:" + package, "installer=" + INSTALLER]],
+                "installer_mismatch")
+
     def active(self):
         listing = self.android("dumpsys", "package", "installs")
         _, sep, tail = listing.partition("Active install sessions:")
@@ -215,7 +226,8 @@ class Guest:
                     require(old not in packages, "previous_package_appeared")
                 self.guard()
                 try:
-                    output = self.android("pm", "install", flag, "--user", "0", temp, timeout=120)
+                    output = self.android("pm", "install", flag, "-i", INSTALLER,
+                                          "--user", "0", temp, timeout=120)
                 except subprocess.TimeoutExpired as exc:
                     raise TimeoutError("pm_timeout") from exc
                 require(output == "Success", "package_manager_failed")

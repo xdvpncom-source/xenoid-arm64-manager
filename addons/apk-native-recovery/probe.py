@@ -80,6 +80,16 @@ class Probe:
         require('android' in names, 'incomplete_system_listing')
         return package in names
 
+    def installer(self, package):
+        listing = self.android('pm', 'list', 'packages', '-i', '--user', '0', package)
+        records = [fields for line in listing.splitlines() if (fields := line.split())
+                   and fields[0] == 'package:' + package]
+        require(len(records) == 1 and len(records[0]) == 2
+                and records[0][1].startswith('installer='), 'invalid_installer_response')
+        value = records[0][1].removeprefix('installer=')
+        require(value == 'null' or LIST_PACKAGE.fullmatch(value), 'invalid_installer_response')
+        return None if value == 'null' else value
+
     def inspect(self):
         self.guard()
         require(self.android('getprop', 'sys.boot_completed') == '1'
@@ -98,7 +108,7 @@ class Probe:
         package = self.request['package']
         system = self.system(package)
         busy = self.active()
-        path, actual, update = None, None, None
+        path, actual, update, installer = None, None, None, None
         if package not in packages:
             result = 'absent'
         else:
@@ -117,11 +127,13 @@ class Probe:
             details = self.android('dumpsys', 'package', package)
             updates = re.findall(r'(?m)^\s*lastUpdateTime=([^\r\n]{1,100})$', details)
             update = updates[0] if len(updates) == 1 else None
+            installer = self.installer(package)
         busy = self.active() or busy
         self.guard()
         return {key: self.request[key] for key in ('device_id', 'binding', 'package', 'sha256')} | {
             'ok': True, 'result': result, 'path': path, 'actual_sha256': actual,
-            'update_time': update, 'runtime_pid': self.pid, 'busy': busy, 'system': system}
+            'update_time': update, 'runtime_pid': self.pid, 'busy': busy, 'system': system,
+            'installer': installer}
 
 
 def run(request):

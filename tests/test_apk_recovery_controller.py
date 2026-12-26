@@ -248,10 +248,10 @@ class Transport(unittest.TestCase):
 
     def test_scoped_temp_and_fresh_install(self):
         self.stage("fresh", False, self.sha)
-        self.assertEqual(self.calls[1], ("pm", "install", "-R", "--user", "0", self.temp))
+        self.assertEqual(self.calls[1], ("pm", "install", "-R", "-i", "com.android.vending", "--user", "0", self.temp))
         self.assertEqual(self.calls[-1], ("rm", "-f", self.temp))
         self.stage("pending", True, self.sha)
-        self.assertEqual(self.calls[1], ("pm", "install", "-r", "--user", "0", self.temp))
+        self.assertEqual(self.calls[1], ("pm", "install", "-r", "-i", "com.android.vending", "--user", "0", self.temp))
 
     def test_no_replace_after_unexpected_package_or_bad_transfer(self):
         for installed, digest in [(True, self.sha), (False, "c" * 64)]:

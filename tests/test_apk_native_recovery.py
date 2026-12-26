@@ -48,12 +48,13 @@ PATH = '/data/app/~~opaque/org.example.qa-first/base.apk'
 NEW_PATH = '/data/app/~~opaque/org.example.qa-second/base.apk'
 
 
-def response(state='installed', path=PATH, pid=123, busy=False, system=False):
+def response(state='installed', path=PATH, pid=123, busy=False, system=False,
+             installer='com.android.vending'):
     return {'ok': True, 'device_id': 5, 'binding': dict(IDENTITY), 'package': PACKAGE,
             'sha256': SHA, 'result': state, 'path': None if state == 'absent' else path,
             'actual_sha256': None if state == 'absent' else ('c' * 64 if state == 'mismatch' else SHA),
             'update_time': None if state == 'absent' else '2026-12-19 01:00:00', 'runtime_pid': pid,
-            'busy': busy, 'system': system}
+            'busy': busy, 'system': system, 'installer': None if state == 'absent' else installer}
 
 
 def request(pid=None):
@@ -241,6 +242,53 @@ class NativeController(unittest.TestCase):
         self.assert_native_calls()
         self.ssh.root.assert_called_once()
         self.assertEqual(self.probe.call_args.args[1]['runtime_pid'], 123)
+
+    def test_hash_match_without_original_installer_is_not_success_in_either_mode(self):
+        native = self.native
+        def incorrect_installer(*args, **kwargs):
+            native(*args, **kwargs)
+            if args[1][-2] == 'install':
+                self.state['installer'] = installer
+        self.jobs._fleet.side_effect = incorrect_installer
+        for allow in (True, False):
+            for installer in (None, 'com.android.shell', 'org.other.store'):
+                with self.subTest(allow=allow, installer=installer):
+                    self.state = response('absent')
+                    self.jobs._fleet.reset_mock()
+                    self.parameters = {'allow_recovery': allow}
+                    with self.assertRaisesRegex(RemoteError, 'installation remains unconfirmed'):
+                        self.call()
+                    self.assert_native_calls(('install',))
+
+    def test_late_completion_with_wrong_installer_is_not_accepted_or_replayed(self):
+        native = self.native
+        def incorrect_installer(*args, **kwargs):
+            native(*args, **kwargs)
+            if args[1][-2] == 'install':
+                self.state['installer'] = 'com.android.shell'
+        self.native = incorrect_installer
+        self.timeout()
+        with self.assertRaisesRegex(RemoteError, 'installation remains unconfirmed'):
+            self.call()
+        self.assert_native_calls()
+        self.ssh.root.assert_called_once()
+
+    def test_late_installer_metadata_is_observed_without_another_install(self):
+        self.timeout()
+        observed = self.observe
+        install_reads = []
+        def staged_read(*args):
+            value = observed(*args)
+            if value['path'] == NEW_PATH:
+                install_reads.append(value)
+                if len(install_reads) == 1:
+                    value['installer'] = None
+            return value
+        self.probe.side_effect = staged_read
+        self.assertEqual(self.call(), (self.proof, False))
+        self.assertEqual(len(install_reads), 2)
+        self.assert_native_calls()
+        self.ssh.root.assert_called_once()
 
     def test_uninstall_timeout_confirms_absence_then_installs_once(self):
         self.timeout('uninstall')
@@ -451,7 +499,9 @@ class ProbeResponse(unittest.TestCase):
                 ('sha256', 'd' * 64), ('actual_sha256', 'c' * 64),
                 ('path', '/data/app/org.example.qa-x/../base.apk'), ('path', '/data/app/other/base.apk'),
                 ('path', '/data/app/ org.example.qa-x/base.apk'), ('result', 'unknown'),
-                ('busy', 0), ('busy', 'false'), ('system', 1), ('system', None)):
+                ('busy', 0), ('busy', 'false'), ('system', 1), ('system', None),
+                ('installer', 0), ('installer', ''), ('installer', 'not a package'),
+                ('installer', ['com.android.vending'])):
             with self.subTest(key=key, bad=bad):
                 obj = response()
                 obj[key] = bad
@@ -460,12 +510,27 @@ class ProbeResponse(unittest.TestCase):
                     ctl.probe(self.ssh, request(123))
 
     def test_absent_response_cannot_hide_a_path_or_hash(self):
-        for key, bad in (('path', PATH), ('actual_sha256', SHA), ('update_time', 'now')):
+        for key, bad in (('path', PATH), ('actual_sha256', SHA), ('update_time', 'now'),
+                         ('installer', 'com.android.vending')):
             obj = response('absent')
             obj[key] = bad
             self.ssh.root.return_value.stdout = json.dumps(obj).encode()
             with self.subTest(key=key), self.assertRaises(RemoteError):
                 ctl.probe(self.ssh, request())
+
+    def test_missing_installer_field_cannot_confirm_installation(self):
+        obj = response()
+        del obj['installer']
+        self.ssh.root.return_value.stdout = json.dumps(obj).encode()
+        with self.assertRaises(RemoteError):
+            ctl.probe(self.ssh, request())
+
+    def test_previous_installer_is_valid_metadata_for_replacement(self):
+        for installer in (None, 'android', 'com.android.shell'):
+            obj = response(installer=installer)
+            self.ssh.root.return_value.stdout = json.dumps(obj).encode()
+            with self.subTest(installer=installer):
+                self.assertEqual(ctl.probe(self.ssh, request()), obj)
 
     def test_malformed_or_failed_probe_result_never_acknowledges(self):
         for code, raw in ((1, json.dumps(response()).encode()), (0, b'not-json'),
@@ -498,6 +563,8 @@ class ReadOnlyGuestProbe(unittest.TestCase):
             ('pm', 'path', '--user', '0', PACKAGE): 'package:' + PATH,
             ('sha256sum', PATH): SHA + '  ' + PATH,
             ('dumpsys', 'package', PACKAGE): '    lastUpdateTime=2026-12-19 01:00:00\n',
+            ('pm', 'list', 'packages', '-i', '--user', '0', PACKAGE):
+                'package:' + PACKAGE + ' installer=com.android.vending',
             ('pm', 'list', 'packages', '-s', '-u', '--user', '0'): 'package:android',
             ('dumpsys', 'package', 'installs'): 'Active install sessions:\n\nFinalized install sessions:\n',
         }
@@ -518,11 +585,40 @@ class ReadOnlyGuestProbe(unittest.TestCase):
         self.assertEqual(self.manager._owned_container_record.call_count, 2)
         self.assertNotIn(('pm', 'install'), self.calls)
 
+    def test_installer_query_matches_full_package_and_normalizes_whitespace(self):
+        field = ('pm', 'list', 'packages', '-i', '--user', '0', PACKAGE)
+        self.answer[field] = (f'package:{PACKAGE}.debug installer=com.android.shell\n'
+                              f'  package:{PACKAGE}\tinstaller=com.android.vending\n')
+        self.assertEqual(probe.Probe(self.manager, request()).inspect()['installer'],
+                         'com.android.vending')
+
+    def test_installer_query_rejects_missing_ambiguous_or_malformed_target(self):
+        field = ('pm', 'list', 'packages', '-i', '--user', '0', PACKAGE)
+        correct = f'package:{PACKAGE} installer=com.android.vending'
+        for value in ('', correct + '\n' + correct,
+                      f'package:{PACKAGE}.debug installer=com.android.vending',
+                      f'package:{PACKAGE} installer=', correct + ' extra=field',
+                      f'package:{PACKAGE} installer=bad/name'):
+            with self.subTest(value=value):
+                self.answer[field] = value
+                with self.assertRaisesRegex(RuntimeError, 'invalid_installer_response'):
+                    probe.Probe(self.manager, request()).inspect()
+
+    def test_unset_and_other_installers_remain_visible_to_controller(self):
+        field = ('pm', 'list', 'packages', '-i', '--user', '0', PACKAGE)
+        for reported, expected in (('null', None), ('com.android.shell', 'com.android.shell')):
+            with self.subTest(reported=reported):
+                self.answer[field] = f'package:{PACKAGE} installer={reported}'
+                result = probe.Probe(self.manager, request()).inspect()
+                self.assertEqual(result['installer'], expected)
+                self.assertEqual(result['result'], 'installed')
+
     def test_absent_probe_requires_complete_package_listing(self):
         self.answer[('pm', 'list', 'packages', '-f', '-u', '--user', '0')] = \
             'package:/system/framework/framework-res.apk=android'
         self.assertEqual(probe.Probe(self.manager, request()).inspect(), response('absent'))
         self.assertFalse(any(c[0] == 'sha256sum' or c == ('dumpsys', 'package', PACKAGE)
+                             or c == ('pm', 'list', 'packages', '-i', '--user', '0', PACKAGE)
                              for c in self.calls))
         self.answer[('pm', 'list', 'packages', '-f', '-u', '--user', '0')] = ''
         with self.assertRaisesRegex(RuntimeError, 'incomplete_package_listing'):

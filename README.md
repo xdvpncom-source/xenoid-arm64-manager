@@ -33,6 +33,13 @@ the fallback installation path with native installation and verified readback
 of late results. It removes the incoming package's previous app and data before
 each installation. Uncertain native commands are never replayed automatically.
 
+The [installer consistency update](addons/apk-installer-consistency/README.md)
+keeps `com.android.vending` attribution across installation and recovery. It
+verifies the selected APK and its installer, identifies stale sessions by their
+staged APK, and permits one targeted device restart and a bounded native retry
+after verified session release. The update targets the documented official
+controller revisions and preserves application data in that installation path.
+
 The [QA recovery companion](addons/loop-recovery/README.md) runs on an
 existing controller. It rechecks interrupted location reads and reader
 shutdowns before queuing the same assignment. A verified Play Store ANR

@@ -2,6 +2,7 @@
 import importlib.util
 from pathlib import Path
 import unittest
+from unittest.mock import Mock
 
 
 SOURCE = Path(__file__).resolve().parents[1] / "addons" / "apk-recovery" / "device.py"
@@ -25,6 +26,7 @@ class Guest:
         self.outcome = "success"
         self.waits = []
         self.on_wait = None
+        self.installer = device.INSTALLER
 
     def guard(self):
         self.events.append("guard")
@@ -46,6 +48,13 @@ class Guest:
     def active(self):
         self.events.append("active")
         return self.busy
+
+    def verify_installer(self, package):
+        self.events.append("installer")
+        if package != PACKAGE:
+            raise AssertionError("unexpected package")
+        if self.installer != device.INSTALLER:
+            raise RuntimeError("installer_mismatch")
 
     def install(self):
         self.events.append("install")
@@ -83,6 +92,7 @@ class TestDeviceRecovery(unittest.TestCase):
         self.assertIn("packages", guest.events[:index])
         self.assertIn("guard", guest.events[index + 1:])
         self.assertIn("hash", guest.events[index + 1:])
+        self.assertIn("installer", guest.events[index + 1:])
 
     def test_guard_rejects_before_or_after_install(self):
         for unsafe in (True, False):
@@ -101,6 +111,7 @@ class TestDeviceRecovery(unittest.TestCase):
                 guest.files[PACKAGE] = APK
                 self.assertEqual(self.attempt(guest, mode, OLD), "already_installed")
                 self.assertIn("hash", guest.events)
+                self.assertIn("installer", guest.events)
                 self.assertNotIn("install", guest.events)
 
     def test_verify_never_installs_a_missing_package(self):
@@ -168,6 +179,42 @@ class TestDeviceRecovery(unittest.TestCase):
         self.assertIn(self.attempt(guest), ("installed", "already_installed"))
         self.assertEqual(guest.events.count("install"), 1)
         self.assertIn("hash", guest.events[guest.events.index("install") + 1:])
+        self.assertIn("installer", guest.events[guest.events.index("install") + 1:])
+
+    def test_existing_bytes_with_wrong_installer_are_not_accepted_or_reinstalled(self):
+        for mode in ("fresh", "pending", "timeout", "verify"):
+            for installer in (None, "null", "com.android.shell", "org.example.other"):
+                with self.subTest(mode=mode, installer=installer):
+                    guest = Guest()
+                    guest.files[PACKAGE] = APK
+                    guest.installer = installer
+                    with self.assertRaisesRegex(RuntimeError, "installer_mismatch"):
+                        self.attempt(guest, mode)
+                    self.assertNotIn("install", guest.events)
+
+    def test_completed_install_with_wrong_installer_is_not_success(self):
+        for outcome in ("success", "lost_reply"):
+            with self.subTest(outcome=outcome):
+                guest = Guest()
+                guest.installer = "com.android.shell"
+                guest.outcome = outcome
+                with self.assertRaisesRegex(RuntimeError, "installer_mismatch"):
+                    self.attempt(guest)
+                self.assertEqual(guest.events.count("install"), 1)
+
+    def test_timed_out_install_that_commits_later_must_have_expected_installer(self):
+        for installer in (device.INSTALLER, "com.android.shell"):
+            with self.subTest(installer=installer):
+                guest = Guest()
+                guest.outcome = "timeout"
+                guest.installer = installer
+                guest.on_wait = lambda: guest.files.update({PACKAGE: APK})
+                if installer == device.INSTALLER:
+                    self.assertEqual(self.attempt(guest), "installed")
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "installer_mismatch"):
+                        self.attempt(guest)
+                self.assertEqual(guest.events.count("install"), 1)
 
     def test_failed_or_unverified_install_is_never_repeated(self):
         for outcome, digest in (("timeout", DIGEST), ("rejected", DIGEST),
@@ -181,6 +228,37 @@ class TestDeviceRecovery(unittest.TestCase):
                     self.attempt(guest)
                 self.assertEqual(guest.events.count("install"), 1)
 
+
+class TestInstallerReadback(unittest.TestCase):
+    def test_exact_package_record_is_required(self):
+        guest = object.__new__(device.Guest)
+        wanted = "package:" + PACKAGE + " installer=" + device.INSTALLER
+        unrelated = "package:" + PACKAGE + ".debug installer=com.android.shell"
+        for listing in (wanted, unrelated + "\n" + wanted, wanted.replace(" ", "\t")):
+            with self.subTest(listing=listing):
+                guest.android = Mock(return_value=listing)
+                guest.verify_installer(PACKAGE)
+                guest.android.assert_called_once_with("pm", "list", "packages", "-i",
+                                                      "--user", "0", PACKAGE)
+
+    def test_missing_duplicate_wrong_and_malformed_installer_records_fail(self):
+        guest = object.__new__(device.Guest)
+        wanted = "package:" + PACKAGE + " installer=" + device.INSTALLER
+        for listing in ("", wanted + "\n" + wanted,
+                        wanted.replace(PACKAGE + " ", PACKAGE + ".debug "),
+                        wanted.replace(device.INSTALLER, "null"),
+                        wanted.replace(device.INSTALLER, "com.android.shell"),
+                        "package:" + PACKAGE, wanted + " extra", "unreadable"):
+            with self.subTest(listing=listing):
+                guest.android = Mock(return_value=listing)
+                with self.assertRaisesRegex(RuntimeError, "installer_mismatch"):
+                    guest.verify_installer(PACKAGE)
+
+    def test_read_error_propagates(self):
+        guest = object.__new__(device.Guest)
+        guest.android = Mock(side_effect=RuntimeError("android_command_failed"))
+        with self.assertRaisesRegex(RuntimeError, "android_command_failed"):
+            guest.verify_installer(PACKAGE)
 
 if __name__ == "__main__":
     unittest.main()
