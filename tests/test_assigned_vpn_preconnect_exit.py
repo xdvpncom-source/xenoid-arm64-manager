@@ -33,7 +33,8 @@ def scope_fixture(package=support.PACKAGE, main=support.MAIN, uid=support.UID,
     activities = ('ACTIVITY MANAGER ACTIVITIES (dumpsys activity activities)\n'
                   'Display #0 (activities from top to bottom):\n'
                   '  * Task{def #301 type=home I=' + m.LAUNCHER + ' U=0}\n'
-                  '    * Hist #0: ActivityRecord{aaa u0 ' + m.LAUNCHER + ' t301}\n')
+                  '    * Hist #0: ActivityRecord{aaa u0 ' + m.LAUNCHER + ' t301}\n'
+                  '  mCurTaskIdForUser={0=380}\n  VisibleActivityProcess:[ ProcessRecord{aaa 123:com.android.launcher3/u0a63}]\n')
     return info, recents, activities
 
 
@@ -50,7 +51,11 @@ class DisappearedAndroid(support.Android):
         self.fresh_commands = []
         self.fresh_reply = 'FRESH_TASK_REQUESTED'
         self.on_fresh = lambda: None
+        self.backs = 0
         self.scope_info, self.scope_recents, self.scope_activities = scope_fixture()
+
+    def back(self):
+        self.backs += 1
 
     def adb(self, args, timeout=None):
         if args == m.CRASH_FOCUS_COMMAND:
@@ -223,6 +228,21 @@ class PreconnectExitTests(unittest.TestCase):
         self.assertEqual(len(self.device.fresh_commands), 1)
         self.assertNotIn('QA cycle completed successfully', self.device.logs)
 
+    def test_new_process_can_present_a_new_notification_request(self):
+        self.requested()
+        self.cycle.notify_handled = True
+        self.cycle.privacy_sent = True
+        with self.assertRaises(m.ResumeObservation):
+            self.check_exit()
+        key = (m.NOTICE_WINDOW, 'bbb')
+        with patch.object(self.cycle, 'optional_notice', return_value=key), \
+                patch.object(self.cycle, 'has_focus', return_value=True), \
+                patch.object(m, 'notice_request_matches', return_value=True):
+            self.cycle.leave_notice({}, 100)
+        self.assertEqual(self.device.backs, 1)
+        self.assertTrue(self.cycle.notify_handled)
+        self.assertTrue(self.cycle.privacy_sent)
+
     def test_fresh_launch_must_materialize_process_and_normal_ui_before_success(self):
         def appeared():
             self.device.absence_replies = ['XENOID_PID_UNPROVEN']
@@ -355,6 +375,18 @@ class FreshTaskScopeTests(unittest.TestCase):
             with self.subTest(extra=extra):
                 self.activities = original + extra
                 self.assertFalse(self.valid())
+
+    def test_truncated_or_unrecognized_task_enumeration_is_not_absence(self):
+        original = self.activities
+        for value in ('ACTIVITY MANAGER ACTIVITIES\nDisplay #0 (activities from top to bottom):\n',
+                      original.split('  mCurTaskIdForUser=')[0],
+                      original.replace('  * Task{def #301 type=home I=' + m.LAUNCHER + ' U=0}\n', '')):
+            with self.subTest(value=value):
+                self.activities = value
+                self.assertFalse(self.valid())
+        self.activities = original
+        self.recents = self.recents.split('  Visible recent tasks')[0]
+        self.assertFalse(self.valid())
 
 
 if __name__ == '__main__':

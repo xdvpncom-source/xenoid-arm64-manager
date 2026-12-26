@@ -32,6 +32,10 @@ class HomeAndroid(support.Android):
         self.home_reads = 0
         self.after_home_pid = '2417'
         self.default_home = m.LAUNCHER
+        self.pid_absent = False
+        self.lose_pid_on_home = False
+        self.absence_reply = None
+        self.absent_raw_pid_reads = 0
 
     def inspect_window(self, **kwargs):
         return copy.deepcopy(self.launcher if self.home else super().inspect_window(**kwargs))
@@ -41,17 +45,29 @@ class HomeAndroid(support.Android):
         self.home_calls += 1
         if self.deliver_home:
             self.home = True
+            self.pid_absent = self.lose_pid_on_home
         if self.home_error:
             raise self.home_error
         return ''  # Official SDK keyevent returns the shell's output, not True.
 
+    def app_open(self):
+        super().app_open()
+        if self.home and self.pid_absent:
+            self.home = False
+            self.pid_absent = False
+
     def adb(self, args, timeout=None):
+        if args[:1] == ['shell'] and len(args) == 2 and args[1].startswith('xenoid_pid_output='):
+            return self.absence_reply or ('XENOID_PID_ABSENT' if self.pid_absent else 'XENOID_PID_UNPROVEN')
         if args == m.CRASH_FOCUS_COMMAND and self.home:
             return f'mCurrentFocus=Window{{a22f u0 {m.LAUNCHER}}}'
         if args == ['shell', 'cmd', 'package', 'resolve-activity', '--brief', '--user', '0',
                     '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.HOME']:
             return self.default_home
         if args == ['shell', 'pidof', support.PACKAGE] and self.home:
+            if self.pid_absent:
+                self.absent_raw_pid_reads += 1
+                raise RuntimeError('ADB command failed')  # SDK raises on pidof exit 1.
             return self.after_home_pid
         if args == ['shell', 'dumpsys', 'connectivity'] and self.home and self.home_routes is not None:
             record = self.home_routes[min(self.home_reads, len(self.home_routes) - 1)]
@@ -99,6 +115,33 @@ class BackgroundTests(unittest.TestCase):
         self.assertIn('Background connection check completed successfully', device.logs)
         self.assertNotIn('QA cycle completed successfully', device.logs)
         self.assertNotIn('Existing connection check completed successfully', device.logs)
+
+    def test_absent_pid_on_launcher_falls_through_to_normal_app_launch(self):
+        device = HomeAndroid(initially_home=True)
+        device.pid_absent = True
+        self.assertEqual(self.run_cycle(device), 'connected')
+        self.assertEqual(device.opened, 1)
+        self.assertEqual(device.absent_raw_pid_reads, 0)
+        self.assertIn('QA cycle completed successfully', device.logs)
+        self.assertNotIn('Background connection check completed successfully', device.logs)
+
+    def test_unknown_absence_probe_does_not_hide_raw_pid_failure(self):
+        device = HomeAndroid(initially_home=True)
+        device.pid_absent = True
+        device.absence_reply = 'XENOID_PID_UNPROVEN'
+        with self.assertRaisesRegex(RuntimeError, 'ADB command failed'):
+            self.run_cycle(device)
+        self.assertEqual(device.opened, 0)
+        self.assertEqual(device.absent_raw_pid_reads, 1)
+
+    def test_process_disappearing_after_home_never_counts_as_success(self):
+        device = HomeAndroid()
+        device.lose_pid_on_home = True
+        with self.assertRaisesRegex(RuntimeError, 'Background VPN preservation'):
+            self.run_cycle(device)
+        self.assertEqual(device.home_calls, 1)
+        self.assertEqual(device.absent_raw_pid_reads, 0)
+        self.assertNotIn('QA cycle completed successfully', device.logs)
 
     def test_unknown_home_ack_requires_observed_launcher_and_route(self):
         device = HomeAndroid()

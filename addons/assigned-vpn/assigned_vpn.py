@@ -614,9 +614,14 @@ def fresh_task_scope_matches(info, recents, activities, package, main, identity)
         return False
     if (not recents.startswith("ACTIVITY MANAGER RECENT TASKS")
             or not activities.startswith("ACTIVITY MANAGER ACTIVITIES")
-            or not re.search(r"(?m)^Display #0 \(activities from top to bottom\):$", activities)):
+            or not re.search(r"(?m)^Display #0 \(activities from top to bottom\):$", activities)
+            or not re.search(r"(?m)^\s*mCurTaskIdForUser=\{[^\n]*\}\s*$", activities)
+            or not re.search(r"(?m)^\s*VisibleActivityProcess:\[[^\n]*\]\s*$", activities)):
         return False
-    primary = recents.split("  Visible recent tasks", 1)[0]
+    recent_sections = re.split(r"(?m)^\s*Visible recent tasks \(most recent first\):\s*$", recents)
+    if len(recent_sections) != 2:
+        return False
+    primary = recent_sections[0]
     rows = re.split(r"(?m)^\s*\* Recent #\d+: (Task\{[^\n]+\})\s*$", primary)
     if len(rows) < 3:
         return False
@@ -645,7 +650,11 @@ def fresh_task_scope_matches(info, recents, activities, package, main, identity)
         return False
     # This root-cause repair is only for a stale empty recent task. Any active
     # assigned/shared task remains outside its scope, even with no live PID.
-    for header in re.findall(r"(?m)^\s*\* Task\{[^\n]+\}", activities):
+    active_headers = re.findall(r"(?m)^\s*\* Task\{[^\n]+\}", activities)
+    if not any(Cycle.canonical_component(component) == LAUNCHER
+               for header in active_headers for component in re.findall(r"\bI=([\w.$]+/[\w.$]+)", header)):
+        return False
+    for header in active_headers:
         if (re.search(r"#" + candidates[0] + r"\b", header)
                 or re.search(r"\bI=" + re.escape(package) + r"/", header)
                 or re.search(r"\bA=\d+:" + re.escape(package) + r"(?:\s|})", header)):
@@ -2853,6 +2862,10 @@ printf 'FRESH_TASK_REQUESTED\n'
         # no second stop, data reset, connection budget or replay is allowed.
         self.fresh_task_requested = True
         self.reopened = True
+        # The old process and its permission activity are gone. A new process
+        # must be allowed to present a new request; retain privacy decisions.
+        self.notify_handled = False
+        self.notice_missing = self.privacy_notice = None
         self.check.previous = self.retry_observation = None
         self.check.next_read = float("-inf")
         try:
@@ -3050,6 +3063,8 @@ printf 'FRESH_TASK_REQUESTED\n'
             return False
         self.verify_action_identity("background-connection", deadline)
         if not self.default_launcher_matches():
+            return False
+        if self.assigned_process_absent():
             return False
         pid = self.check._shell("pidof", self.package)
         started = time.monotonic()
