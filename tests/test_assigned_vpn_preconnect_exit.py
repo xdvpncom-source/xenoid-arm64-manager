@@ -1,6 +1,7 @@
 """A dead requested launch is a retryable failure, never an extra restart."""
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -8,9 +9,32 @@ from unittest.mock import patch
 
 import test_assigned_vpn_connection as support
 from test_assigned_vpn_background import launcher
+from test_assigned_vpn_continuous import view
 
 m = support.vpn
 NO_VPN = support.networks(owner=1000).replace('VPN', 'WIFI').replace('tun0', 'wlan0')
+
+
+def scope_fixture(package=support.PACKAGE, main=support.MAIN, uid=support.UID,
+                  path=None, version='732'):
+    path = path or '/data/app/~~Kk==/' + package + '-1==/base.apk'
+    info = ('priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false\n'
+            'ActivityInfo:\n  name=' + main.partition('/')[2] + '\n  packageName=' + package + '\n'
+            '  taskAffinity=null targetActivity=null persistableMode=PERSIST_ROOT_ONLY\n'
+            '  launchMode=LAUNCH_SINGLE_TOP\n  ApplicationInfo:\n    packageName=' + package + '\n'
+            '    taskAffinity=' + package + '\n    uid=' + str(uid) + '\n    sourceDir=' + path + '\n'
+            '    enabled=true versionCode=' + version + '\n')
+    recents = ('ACTIVITY MANAGER RECENT TASKS (dumpsys activity recents)\n  Recent tasks:\n'
+               '  * Recent #1: Task{abc #380 type=standard I=' + main + '}\n'
+               '    userId=0 effectiveUid=u0a' + str(uid - 10000) + '\n'
+               '    intent={flg=0x10000000 cmp=' + main + '}\n    mActivityComponent=' + main + '\n'
+               '    Activities=[]\n    taskId=380 rootTaskId=380\n'
+               '  Visible recent tasks (most recent first):\n')
+    activities = ('ACTIVITY MANAGER ACTIVITIES (dumpsys activity activities)\n'
+                  'Display #0 (activities from top to bottom):\n'
+                  '  * Task{def #301 type=home I=' + m.LAUNCHER + ' U=0}\n'
+                  '    * Hist #0: ActivityRecord{aaa u0 ' + m.LAUNCHER + ' t301}\n')
+    return info, recents, activities
 
 
 class DisappearedAndroid(support.Android):
@@ -23,10 +47,20 @@ class DisappearedAndroid(support.Android):
         self.absence_replies = ['XENOID_PID_ABSENT']
         self.absence_commands = []
         self.default_home = m.LAUNCHER
+        self.fresh_commands = []
+        self.fresh_reply = 'FRESH_TASK_REQUESTED'
+        self.on_fresh = lambda: None
+        self.scope_info, self.scope_recents, self.scope_activities = scope_fixture()
 
     def adb(self, args, timeout=None):
         if args == m.CRASH_FOCUS_COMMAND:
             return f'mCurrentFocus=Window{{a22f u0 {self.focus}}}'
+        if args[:1] == ['shell'] and len(args) == 2 and 'xenoid-fresh-task' in args[1]:
+            self.fresh_commands.append(shlex.split(args[1]))
+            self.on_fresh()
+            if isinstance(self.fresh_reply, Exception):
+                raise self.fresh_reply
+            return self.fresh_reply
         if args[:1] == ['shell'] and len(args) == 2 and args[1].startswith('xenoid_pid_output='):
             self.absence_commands.append(args[1])
             value = self.absence_replies[min(len(self.absence_commands) - 1, len(self.absence_replies) - 1)]
@@ -36,6 +70,13 @@ class DisappearedAndroid(support.Android):
         if args == ['shell', 'cmd', 'package', 'resolve-activity', '--brief', '--user', '0',
                     '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.HOME']:
             return self.default_home
+        if args == ['shell', 'cmd', 'package', 'resolve-activity', '--user', '0',
+                    '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-p', support.PACKAGE]:
+            return self.scope_info
+        if args == ['shell', 'dumpsys', 'activity', 'recents']:
+            return self.scope_recents
+        if args == ['shell', 'dumpsys', 'activity', '-a', 'activities']:
+            return self.scope_activities
         return super().adb(args, timeout)
 
 
@@ -57,6 +98,7 @@ class PreconnectExitTests(unittest.TestCase):
     def test_dead_requested_launch_fails_early_without_reopen_or_budget_reset(self):
         self.requested()
         self.cycle.reopened = True
+        self.cycle.fresh_task_requested = True
         self.cycle.connect_count = 2
         with self.assertRaisesRegex(RuntimeError, '^Assigned app exited before Connect$'):
             self.check_exit()
@@ -70,8 +112,9 @@ class PreconnectExitTests(unittest.TestCase):
             self.cycle.run(100)
         self.assertEqual((self.device.opened, self.device.closed), (1, 0))
         self.assertTrue(self.cycle.launch_requested)
-        self.assertLess(self.clock.now, 10)
+        self.assertLess(self.clock.now, 30)
         self.assertEqual(self.cycle.connect_count, 0)
+        self.assertEqual(len(self.device.fresh_commands), 1)
 
     def test_not_requested_or_already_connecting_never_claims_launch_exit(self):
         for condition in ('not-requested', 'not-opened', 'sent', 'attempt'):
@@ -154,6 +197,100 @@ class PreconnectExitTests(unittest.TestCase):
         self.assertEqual(self.clock.now, m.FAILED_ATTEMPT_IDLE_SECONDS)
         self.assertIn('QA attempt failed: Assigned app exited before Connect', self.device.logs)
 
+    def test_fresh_task_is_once_only_and_preserves_connection_and_restart_budgets(self):
+        self.requested()
+        self.cycle.reopened = True
+        self.cycle.connect_count = 2
+        with self.assertRaises(m.ResumeObservation):
+            self.check_exit()
+        self.assertEqual(len(self.device.fresh_commands), 1)
+        self.assertEqual((self.device.opened, self.device.closed, self.cycle.connect_count), (0, 0, 2))
+        self.assertTrue(self.cycle.reopened)
+        self.assertIsNone(self.check_exit())  # Asynchronous startup grace.
+        self.clock.now = self.cycle.preconnect_launch_grace_until
+        with self.assertRaisesRegex(RuntimeError, '^Assigned app exited before Connect$'):
+            self.check_exit()
+        self.assertEqual(len(self.device.fresh_commands), 1)
+
+    def test_unknown_fresh_launch_ack_is_not_replayed(self):
+        self.requested()
+        self.device.fresh_reply = RuntimeError('reply missing after dispatch')
+        with self.assertRaises(m.ResumeObservation):
+            self.check_exit()
+        self.clock.now = self.cycle.preconnect_launch_grace_until
+        with self.assertRaisesRegex(RuntimeError, '^Assigned app exited before Connect$'):
+            self.check_exit()
+        self.assertEqual(len(self.device.fresh_commands), 1)
+        self.assertNotIn('QA cycle completed successfully', self.device.logs)
+
+    def test_fresh_launch_must_materialize_process_and_normal_ui_before_success(self):
+        def appeared():
+            self.device.absence_replies = ['XENOID_PID_UNPROVEN']
+            self.device.before = view('Disconnected', 'Connect')
+            self.device.after = view()
+            self.device.focus = support.MAIN
+            self.device.routes = [support.networks()]
+        self.device.on_fresh = appeared
+        self.assertEqual(self.cycle.run(100), 'connected')
+        self.assertEqual(len(self.device.fresh_commands), 1)
+        self.assertEqual(self.device.closed, 0)
+        self.assertEqual(self.device.taps, [(540, 840)])
+        self.assertIn('QA cycle completed successfully', self.device.logs)
+
+    def test_fresh_task_is_not_dispatched_without_original_recovery_headroom(self):
+        self.requested()
+        with self.assertRaisesRegex(RuntimeError, '^Assigned app exited before Connect$'):
+            self.cycle.fail_preconnect_exit(self.device.before, 70)
+        self.assertEqual(self.device.fresh_commands, [])
+
+    def test_foreign_task_scope_falls_back_to_retry_without_clear_task(self):
+        self.requested()
+        self.device.scope_info = self.device.scope_info.replace('taskAffinity=null', 'taskAffinity=org.shared')
+        with self.assertRaisesRegex(RuntimeError, '^Assigned app exited before Connect$'):
+            self.check_exit()
+        self.assertEqual(self.device.fresh_commands, [])
+
+    def test_fresh_task_shell_targets_only_verified_component_after_live_guards(self):
+        self.requested()
+        with self.assertRaises(m.ResumeObservation):
+            self.check_exit()
+        command = self.device.fresh_commands[0]
+        self.assertEqual(command[:6], ['timeout', '-s', 'KILL', '10', 'sh', '-c'])
+        self.assertEqual(command[7:], ['xenoid-fresh-task', 'Window{a22f u0 ' + m.LAUNCHER + '}',
+                                       support.PACKAGE, support.MAIN])
+        body, *arguments = command[6:]
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            scripts = {
+                'am': '#!/bin/sh\nif [ "$1" = get-current-user ]; then printf "%s\\n" "$TEST_USER"; '
+                      'else printf "%s\\n" "$*" >> "$TEST_ACTIONS"; fi\n',
+                'pidof': '#!/bin/sh\nprintf "%s" "$TEST_PID_OUTPUT"\nexit "$TEST_PID_STATUS"\n',
+                'dumpsys': '#!/bin/sh\nprintf "%s\\n" "$TEST_FOCUS"\n',
+            }
+            for name, source in scripts.items():
+                path = directory / name
+                path.write_text(source)
+                path.chmod(0o755)
+            focus = 'mCurrentFocus=Window{a22f u0 ' + m.LAUNCHER + '}'
+            for change in ('none', 'user', 'pid', 'read-error', 'focus', 'multiple'):
+                with self.subTest(change=change):
+                    actions = directory / 'actions'
+                    actions.unlink(missing_ok=True)
+                    env = dict(os.environ, PATH=str(directory) + os.pathsep + os.environ['PATH'],
+                               TEST_USER='10' if change == 'user' else '0', TEST_ACTIONS=str(actions),
+                               TEST_PID_STATUS='0' if change == 'pid' else '127' if change == 'read-error' else '1',
+                               TEST_PID_OUTPUT='1234' if change == 'pid' else '',
+                               TEST_FOCUS=focus.replace('a22f', 'b33e') if change == 'focus'
+                               else focus + ('\n' + focus if change == 'multiple' else ''))
+                    result = subprocess.run(['/bin/sh', '-c', body, *arguments], env=env,
+                                            capture_output=True, text=True, timeout=3, check=True)
+                    self.assertEqual(result.stdout.strip(), 'FRESH_TASK_REQUESTED' if change == 'none'
+                                     else 'FRESH_TASK_SKIPPED')
+                    expected = ('start --user 0 -W -a android.intent.action.MAIN '
+                                '-c android.intent.category.LAUNCHER -f 0x10008000 -n ' + support.MAIN)
+                    self.assertEqual(actions.read_text().strip() if actions.exists() else '',
+                                     expected if change == 'none' else '')
+
     def test_absence_shell_requires_exit_one_and_empty_output(self):
         self.requested()
         self.cycle.assigned_process_absent()
@@ -172,6 +309,52 @@ class PreconnectExitTests(unittest.TestCase):
                                             text=True, timeout=3, check=True)
                     self.assertEqual(result.stdout.strip(), 'XENOID_PID_ABSENT' if (status, output) == ('1', '')
                                      else 'XENOID_PID_UNPROVEN')
+
+
+class FreshTaskScopeTests(unittest.TestCase):
+    def setUp(self):
+        self.info, self.recents, self.activities = scope_fixture()
+        self.identity = ('/data/app/~~Kk==/' + support.PACKAGE + '-1==/base.apk', support.UID, '732')
+
+    def valid(self):
+        return m.fresh_task_scope_matches(self.info, self.recents, self.activities,
+                                          support.PACKAGE, support.MAIN, self.identity)
+
+    def test_observed_single_top_null_affinity_empty_owned_recent_task_is_eligible(self):
+        self.assertTrue(self.valid())
+
+    def test_foreign_affinity_alias_uid_or_apk_rejects_clear_task(self):
+        original = self.info
+        for before, after in (('taskAffinity=null', 'taskAffinity=org.shared'),
+                              ('taskAffinity=' + support.PACKAGE, 'taskAffinity=org.foreign'),
+                              ('targetActivity=null', 'targetActivity=org.foreign.Main'),
+                              ('uid=' + str(support.UID), 'uid=10099'),
+                              ('versionCode=732', 'versionCode=733')):
+            with self.subTest(after=after):
+                self.info = original.replace(before, after)
+                self.assertFalse(self.valid())
+
+    def test_nonempty_foreign_or_ambiguous_recent_task_rejects_clear_task(self):
+        original = self.recents
+        for before, after in (('Activities=[]', 'Activities=[ActivityRecord{abc u0 org.foreign/.Home t380}]'),
+                              ('effectiveUid=u0a123', 'effectiveUid=u0a99'),
+                              ('userId=0', 'userId=10'),
+                              ('mActivityComponent=' + support.MAIN, 'mActivityComponent=org.foreign/.Home')):
+            with self.subTest(after=after):
+                self.recents = original.replace(before, after)
+                self.assertFalse(self.valid())
+        self.recents = original.replace('  Visible recent tasks', original.split('  Visible recent tasks')[0] + '  Visible recent tasks')
+        self.assertFalse(self.valid())
+
+    def test_active_target_or_shared_task_rejects_clear_task(self):
+        original = self.activities
+        for extra in ('  * Task{abc #380 type=standard U=0}\n',
+                      '  * Task{abc #500 type=standard A=10123:' + support.PACKAGE + ' U=0}\n',
+                      '  * Task{abc #500 type=standard I=' + support.MAIN + ' U=0}\n',
+                      '    * Hist #0: ActivityRecord{abc u0 ' + support.MAIN + ' t500}\n'):
+            with self.subTest(extra=extra):
+                self.activities = original + extra
+                self.assertFalse(self.valid())
 
 
 if __name__ == '__main__':

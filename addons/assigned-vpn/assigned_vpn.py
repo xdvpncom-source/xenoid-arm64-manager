@@ -592,6 +592,69 @@ ANR_PREFIX = "Application Not Responding: "
 ANR_STORE = "com.android.vending"
 
 
+def fresh_task_scope_matches(info, recents, activities, package, main, identity):
+    """Only a dormant, empty task belonging to the exact assigned main is clearable."""
+    sections = re.split(r"(?m)^\s*ActivityInfo:\s*$", info)
+    if len(sections) != 2:
+        return False
+    parts = re.split(r"(?m)^\s*ApplicationInfo:\s*$", sections[1])
+    if len(parts) != 2:
+        return False
+    activity, app = parts
+    def field(body, name):
+        found = re.findall(r"(?:^|\s)" + name + r"=([^\s]+)", body)
+        return found[0] if len(found) == 1 else None
+    if (field(activity, "packageName") != package or field(app, "packageName") != package
+            or Cycle.canonical_component(package + "/" + (field(activity, "name") or "")) != main
+            or field(activity, "taskAffinity") not in {"null", package}
+            or field(activity, "targetActivity") != "null"
+            or field(app, "taskAffinity") not in {"null", package}
+            or field(app, "uid") != str(identity[1]) or field(app, "sourceDir") != identity[0]
+            or field(app, "versionCode") != identity[2]):
+        return False
+    if (not recents.startswith("ACTIVITY MANAGER RECENT TASKS")
+            or not activities.startswith("ACTIVITY MANAGER ACTIVITIES")
+            or not re.search(r"(?m)^Display #0 \(activities from top to bottom\):$", activities)):
+        return False
+    primary = recents.split("  Visible recent tasks", 1)[0]
+    rows = re.split(r"(?m)^\s*\* Recent #\d+: (Task\{[^\n]+\})\s*$", primary)
+    if len(rows) < 3:
+        return False
+    candidates = []
+    for header, body in zip(rows[1::2], rows[2::2]):
+        intent = re.findall(r"\bI=([\w.$]+/[\w.$]+)", header)
+        component = field(body, "mActivityComponent")
+        affinities = re.findall(r"\bA=\d+:([^\s}]+)", header) + re.findall(r"(?m)^\s*affinity=\d+:([^\s]+)", body)
+        if not (any(value.partition("/")[0] == package for value in intent + [component or ""])
+                or package in affinities):
+            continue
+        task_ids = re.findall(r"#(\d+)\b", header)
+        launch_intents = re.findall(r"(?m)^\s*intent=\{[^\n}]*\bcmp=([\w.$]+/[\w.$]+)", body)
+        uid = field(body, "effectiveUid")
+        expected_uids = {str(identity[1]), "u0a" + str(identity[1] - 10000)}
+        if (len(task_ids) != 1 or field(body, "taskId") != task_ids[0]
+                or field(body, "userId") != "0" or uid not in expected_uids
+                or len(intent) != 1 or Cycle.canonical_component(intent[0]) != main
+                or len(launch_intents) != 1 or Cycle.canonical_component(launch_intents[0]) != main
+                or not component or Cycle.canonical_component(component) != main
+                or any(value != package for value in affinities)
+                or re.findall(r"(?m)^\s*Activities=(.*)$", body) != ["[]"]):
+            return False
+        candidates.append(task_ids[0])
+    if len(candidates) != 1:
+        return False
+    # This root-cause repair is only for a stale empty recent task. Any active
+    # assigned/shared task remains outside its scope, even with no live PID.
+    for header in re.findall(r"(?m)^\s*\* Task\{[^\n]+\}", activities):
+        if (re.search(r"#" + candidates[0] + r"\b", header)
+                or re.search(r"\bI=" + re.escape(package) + r"/", header)
+                or re.search(r"\bA=\d+:" + re.escape(package) + r"(?:\s|})", header)):
+            return False
+    if re.search(r"ActivityRecord\{[^\n}]*\bu\d+ " + re.escape(package) + r"/", activities):
+        return False
+    return True
+
+
 def _anr_focus(focus, package, *, allow_permission_underlay=False):
     """Only live, single-display WM focus, never history or a process suffix."""
     lines = [line.strip() for line in focus.splitlines() if line.strip()]
@@ -2752,9 +2815,63 @@ printf 'KEY_SENT\n'
         except (RuntimeError, TimeoutError):
             return False
 
+    def start_fresh_assigned_task(self, launcher, deadline):
+        """Repair one dead stale-task launch, without stopping a live process."""
+        if (getattr(self, "fresh_task_requested", False)
+                or time.monotonic() + RETRY_RESERVE + 25 >= deadline):
+            return False
+        self.verify_action_identity("fresh-task-launch", deadline)
+        info = self.check._shell("cmd", "package", "resolve-activity", "--user", "0",
+                                 "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
+                                 "-p", self.package)
+        recents = self.check._shell("dumpsys", "activity", "recents")
+        activities = self.check._shell("dumpsys", "activity", "-a", "activities")
+        if not fresh_task_scope_matches(info, recents, activities, self.package, self.main, self.check.identity):
+            return False
+        fresh = self.observe()
+        checked_at = time.monotonic()
+        if (self.background_launcher_proof(fresh) != launcher or not self.default_launcher_matches()
+                or self.check.launcher() != self.main or self.device.app_package() != self.package
+                or not no_vpn(self.check._shell("dumpsys", "connectivity"))
+                or not self.has_focus(launcher[0], LAUNCHER)
+                or time.monotonic() - checked_at > 5
+                or time.monotonic() + RETRY_RESERVE + 25 >= deadline):
+            return False
+        expected = "Window{" + launcher[0] + " u0 " + LAUNCHER + "}"
+        body = r'''user=$(am get-current-user) || exit 71
+if [ "$user" != 0 ]; then printf 'FRESH_TASK_SKIPPED\n'; exit 0; fi
+focus=$(dumpsys window displays | sed -n 's/^[[:space:]]*mCurrentFocus=//p' | sed 's/[[:space:]]*$//') || exit 72
+if [ "$focus" != "$1" ]; then printf 'FRESH_TASK_SKIPPED\n'; exit 0; fi
+output=$(pidof "$2" 2>&1); status=$?
+if [ "$status" -ne 1 ] || [ -n "$output" ]; then printf 'FRESH_TASK_SKIPPED\n'; exit 0; fi
+am start --user 0 -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10008000 -n "$3" >/dev/null 2>&1 || exit 73
+printf 'FRESH_TASK_REQUESTED\n'
+'''
+        command = shlex.join(["timeout", "-s", "KILL", "10", "sh", "-c", body,
+                              "xenoid-fresh-task", expected, self.package, self.main])
+        # Consume before dispatch. This repairs an already requested launch;
+        # no second stop, data reset, connection budget or replay is allowed.
+        self.fresh_task_requested = True
+        self.reopened = True
+        self.check.previous = self.retry_observation = None
+        self.check.next_read = float("-inf")
+        try:
+            reply = self.device.adb(["shell", command], timeout=13)
+        except (RuntimeError, TimeoutError):
+            reply = None
+        self.preconnect_launch_grace_until = min(deadline, time.monotonic() + 15)
+        if isinstance(reply, str) and reply.strip() == "FRESH_TASK_REQUESTED":
+            self.log("Fresh assigned task launch requested; awaiting process and normal UI verification")
+        elif isinstance(reply, str) and reply.strip() == "FRESH_TASK_SKIPPED":
+            self.log("Fresh task launch guard changed; no start sent")
+        else:
+            self.log("Fresh task launch result unconfirmed; observing without replay")
+        return True
+
     def fail_preconnect_exit(self, w, deadline):
-        """Retry outside this attempt if a requested launch has verifiably died."""
+        """Repair one dead requested launch, then fail early if it stays absent."""
         if (not self.launch_requested or not self.vpn_setup or self.sent or self.attempt is not None
+                or time.monotonic() < getattr(self, "preconnect_launch_grace_until", float("-inf"))
                 or time.monotonic() + 13 >= deadline):
             return
         launcher = self.background_launcher_proof(w)
@@ -2778,6 +2895,8 @@ printf 'KEY_SENT\n'
             return
         if time.monotonic() >= deadline:
             expire_attempt(None, None)
+        if self.start_fresh_assigned_task(launcher, deadline):
+            raise ResumeObservation()
         self.log("Assigned app launch exited before Connect; process absence verified twice")
         raise RuntimeError("Assigned app exited before Connect")
 
