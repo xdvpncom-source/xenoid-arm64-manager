@@ -164,8 +164,8 @@ class ConnectionTests(unittest.TestCase):
         self.assertGreaterEqual(len(self.device.reads), 3)
         self.assertGreaterEqual(self.clock.now, vpn.CONNECTED_QUIET_SECONDS)
         self.assertEqual(self.device.taps, [(540, 840)])
-        self.assertEqual((self.device.opened, self.device.closed), (1, 0))
-        self.assertIn("Verified app home; app and assigned VPN left running", self.device.logs)
+        self.assertEqual((self.device.opened, self.device.closed), (1, 1))
+        self.assertIn("App closed without clearing data", self.device.logs)
         self.assertIn("QA cycle completed successfully", self.device.logs)
 
     def test_persian_labels_work_in_the_assigned_app(self):
@@ -173,7 +173,7 @@ class ConnectionTests(unittest.TestCase):
         self.device.before = snapshot(status="متصل نیستید", action="اتصال")
         self.device.after = snapshot(status="متصل", action="قطع اتصال")
         self.run_cycle()
-        self.assertEqual(self.device.closed, 0)
+        self.assertEqual(self.device.closed, 1)
 
     def test_only_assigned_validated_default_route_is_accepted(self):
         for reason, record in {

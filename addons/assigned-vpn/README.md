@@ -3,30 +3,26 @@
 `assigned_vpn.py` is the shared panel script for the APK assigned to each device.
 It resolves the package and launcher from that assignment, verifies the exact
 installed APK, and checks the application's Android VPN route and visible state.
-It runs indefinitely inside the assigned app, with a ten-second interval
-between bounded attempts. Each attempt retains its 360-second deadline and at
-most three Connect requests. A connected app starts the next round through its
-verified native Disconnect control. The script requires two fresh observations
-of the same app showing Disconnected with no Android VPN before it can request
-Connect again. It then processes the app's advertisements and dialogs and
-verifies the new connection. An existing or background connection by itself
-does not complete a round.
+It runs indefinitely, with a ten-second interval between bounded attempts.
+Each attempt retains its 360-second deadline and at most three Connect requests.
+The normal cycle opens the assigned app, requests Connect, processes observed
+advertisements and dialogs, and verifies the new connection against Android's
+assigned UID route, the same process, and the app's visible state. It then closes
+the app through the official SDK without clearing data. The next attempt opens
+it again after the panel's ten-second interval; a new successful connection has
+no additional idle delay.
 
-Successful rounds keep the same app open in the foreground and wait another
-20 seconds before the next iteration. They do not send Home or force-stop the
-app. Disconnect input is consumed before dispatch and bound to the exact app,
-process, focused window and display; an uncertain result is observed rather
-than replayed. Recoverable failures request another bounded attempt; assignment
-mismatches and license blocks remain explicit stops. Early retryable failures
-cool down for up to 20 seconds inside the original deadline.
+As in the earlier cycle, an app already showing Connected when an attempt starts
+is a separate case. The script verifies that existing connection without opening,
+closing or reconnecting it, then pauses for up to 20 seconds before the panel's
+next interval. This is logged as an existing-connection check, not a new successful
+Connect cycle. Normal cycles do not send Home or tap Disconnect. The alternate
+foreground-Disconnect and background-preservation modes remain disabled by default.
 
-The observed native Disconnect confirmation sheet is a separate, one-shot
-step. Its own title, Disconnect and Cancel controls, sheet geometry and app
-identity must match before confirmation. A matching sheet already open when
-an attempt begins can be handled with fresh ownership and route proof. Other
-dialogs are not accepted as generic positive confirmations. The disconnect
-stage leaves time for advertisement recovery and two disconnected-state
-observations within the original attempt deadline.
+Recoverable failures request another bounded attempt; assignment mismatches and
+license blocks remain explicit stops. Early retryable failures cool down for up
+to 20 seconds inside the original deadline. Advertisement and dialog recovery
+retain the same ownership, focus, process and one-shot input checks.
 
 The script recognizes a Continue control in the foreground AdMob header as an
 intermediate navigation step. It supports a labelled native button and the

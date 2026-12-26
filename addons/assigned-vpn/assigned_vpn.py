@@ -29,7 +29,7 @@ ACTION_COOLDOWN_SECONDS = 2
 
 EXISTING_CONNECTION_IDLE_SECONDS = 20
 FAILED_ATTEMPT_IDLE_SECONDS = 20
-FOREGROUND_REPEAT_ROUNDS = True
+FOREGROUND_REPEAT_ROUNDS = False
 BACKGROUND_VERIFIED_CONNECTIONS = False
 BACKGROUND_ROUTE_QUIET_SECONDS = 15
 ROUND_DISCONNECT_SECONDS = 90
@@ -3607,9 +3607,15 @@ printf 'FRESH_TASK_REQUESTED\n'
                         continue
                     if time.monotonic() >= deadline:
                         expire_attempt(None,None)
-                    self.park_verified_connection(fresh, deadline, self.attempt[0], record)
-                    self.log("VPN app final connection verified for current attempt")
-                    self.log("Verified app home; app and assigned VPN left running")
+                    if FOREGROUND_REPEAT_ROUNDS or BACKGROUND_VERIFIED_CONNECTIONS:
+                        self.park_verified_connection(fresh, deadline, self.attempt[0], record)
+                        self.log("VPN app final connection verified for current attempt")
+                        self.log("Verified app home; app and assigned VPN left running")
+                    else:
+                        self.log("VPN app final connection verified for current attempt")
+                        self.log("Verified app home before cleanup")
+                        self.device.app_close()
+                        self.log("App closed without clearing data")
                     self.log("QA cycle completed successfully")
                     return "connected"
                 if self.check.previous is not None:
@@ -3664,7 +3670,9 @@ def main():
         signal.setitimer(signal.ITIMER_REAL, BUDGET)
         device.log("QA app deadline armed for 360s")
         outcome = Cycle(device).run(deadline)
-        if outcome in {"already_connected", "connected", "background_connected"}:
+        if (outcome == "already_connected"
+                or (FOREGROUND_REPEAT_ROUNDS or BACKGROUND_VERIFIED_CONNECTIONS)
+                and outcome in {"connected", "background_connected"}):
             idle = min(EXISTING_CONNECTION_IDLE_SECONDS, max(0, deadline - time.monotonic() - 1))
             if idle:
                 device.log("Foreground round completed; pausing inside the app before the next round"

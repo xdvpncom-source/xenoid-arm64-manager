@@ -151,8 +151,8 @@ class ForegroundRoundTests(unittest.TestCase):
         return self.cycle.begin_round_disconnect(self.device.inspect_window(), 300,
                                                   '2417', self.cycle.check._read())
 
-    def test_default_is_foreground_rounds_without_background_parking(self):
-        self.assertTrue(DEFAULT_FOREGROUND)
+    def test_foreground_rounds_and_background_parking_are_opt_in(self):
+        self.assertFalse(DEFAULT_FOREGROUND)
         self.assertFalse(DEFAULT_BACKGROUND)
 
     def test_foreground_start_ignores_false_or_slow_legacy_health_poll(self):

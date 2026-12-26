@@ -256,7 +256,7 @@ class PreconnectExitTests(unittest.TestCase):
         self.device.on_fresh = appeared
         self.assertEqual(self.cycle.run(100), 'connected')
         self.assertEqual(len(self.device.fresh_commands), 1)
-        self.assertEqual(self.device.closed, 0)
+        self.assertEqual(self.device.closed, 1)
         self.assertEqual(self.device.taps, [(540, 840)])
         self.assertIn('QA cycle completed successfully', self.device.logs)
 
