@@ -84,14 +84,15 @@ class BackgroundTests(unittest.TestCase):
     def setUp(self):
         self.clock = support.Clock()
         self.enterContext(patch.object(m, 'time', self.clock))
+        self.enterContext(patch.object(m, 'FOREGROUND_REPEAT_ROUNDS', False))
         self.enterContext(patch.object(m, 'BACKGROUND_VERIFIED_CONNECTIONS', True))
 
     def run_cycle(self, device):
         self.cycle = m.Cycle(device)
         return self.cycle.run(100)
 
-    def test_feature_starts_enabled_after_canary_approval(self):
-        self.assertTrue(BACKGROUND_DEFAULT)
+    def test_background_parking_is_not_the_default_foreground_loop(self):
+        self.assertFalse(BACKGROUND_DEFAULT)
 
     def test_new_success_stays_backgrounded_with_stable_route_and_pid(self):
         device = HomeAndroid()

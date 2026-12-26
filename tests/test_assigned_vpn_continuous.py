@@ -50,6 +50,7 @@ class ExistingAndroid(support.Android):
 
 class ExistingConnectionTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(m, "FOREGROUND_REPEAT_ROUNDS", False))
         self.clock = support.Clock()
         self.enterContext(patch.object(m, "time", self.clock))
         self.device = ExistingAndroid()
@@ -124,6 +125,7 @@ class ExistingConnectionTests(unittest.TestCase):
 
 class StationaryStageTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(m, "FOREGROUND_REPEAT_ROUNDS", False))
         self.clock = support.Clock()
         self.enterContext(patch.object(m, "time", self.clock))
         self.device = support.Android()
@@ -279,6 +281,7 @@ class StationaryStageTests(unittest.TestCase):
 
 class ContinuousExitTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(m, "FOREGROUND_REPEAT_ROUNDS", False))
         self.clock = support.Clock()
         self.enterContext(patch.object(m, "time", self.clock))
         self.enterContext(patch.object(m.signal, "signal"))

@@ -141,6 +141,7 @@ class Android:
 
 class ConnectionTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(vpn, "FOREGROUND_REPEAT_ROUNDS", False))
         self.device = Android()
         self.clock = Clock()
         self.enterContext(patch.object(vpn, "time", self.clock))

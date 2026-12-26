@@ -87,6 +87,7 @@ class DisappearedAndroid(support.Android):
 
 class PreconnectExitTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(m, 'FOREGROUND_REPEAT_ROUNDS', False))
         self.clock = support.Clock()
         self.enterContext(patch.object(m, 'time', self.clock))
         self.device = DisappearedAndroid()

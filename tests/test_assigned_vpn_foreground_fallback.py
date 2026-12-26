@@ -33,6 +33,8 @@ class FallbackAndroid(background.HomeAndroid):
 
 class ForegroundFallbackTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(m, 'FOREGROUND_REPEAT_ROUNDS', False))
+        self.enterContext(patch.object(m, 'BACKGROUND_VERIFIED_CONNECTIONS', True))
         self.clock = support.Clock()
         self.enterContext(patch.object(m, 'time', self.clock))
         self.device = FallbackAndroid()

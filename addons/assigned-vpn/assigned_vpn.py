@@ -29,8 +29,10 @@ ACTION_COOLDOWN_SECONDS = 2
 
 EXISTING_CONNECTION_IDLE_SECONDS = 20
 FAILED_ATTEMPT_IDLE_SECONDS = 20
-BACKGROUND_VERIFIED_CONNECTIONS = True  # Enable only after background-service survival canaries.
+FOREGROUND_REPEAT_ROUNDS = True
+BACKGROUND_VERIFIED_CONNECTIONS = False
 BACKGROUND_ROUTE_QUIET_SECONDS = 15
+ROUND_DISCONNECT_SECONDS = 45
 STAGE_STALL_SECONDS = 120
 AD_STALL_SECONDS = 45
 RECOVERY_SETTLE_SECONDS = 12
@@ -42,6 +44,7 @@ MISSING_AD_HIERARCHY_GRACE_SECONDS = 30
 PLAY_LICENSE_ACTIVITY = "com.pairip.licensecheck.LicenseActivity"
 
 CONNECT_WORDS = {"connect", "اتصال", "وصل شدن"}
+DISCONNECT_WORDS = {"disconnect", "قطع اتصال"}
 
 NOTIFICATION_PACKAGES = {"com.android.permissioncontroller", "com.google.android.permissioncontroller",
                          "com.android.packageinstaller", "com.google.android.packageinstaller"}
@@ -1025,6 +1028,11 @@ class Cycle:
         self.connect_count = 0
         self.attempt = None
         self.existing_connection = None
+        self.round_ready = not FOREGROUND_REPEAT_ROUNDS
+        self.round_disconnect_sent = False
+        self.round_disconnect_pid = None
+        self.round_disconnect_until = None
+        self.round_off_observation = None
         self.stage_watch = None
         self.retry_observation = None
         self.check = AssignedVpnCheck(self)
@@ -1145,7 +1153,9 @@ class Cycle:
         self.last_action = time.monotonic()
         self.log("Input sent: " + reason)
 
-    def visible_action(self, w, *, retry=False):
+    def visible_action(self, w, *, retry=False, action="connect"):
+        if action not in {"connect", "disconnect"}:
+            return None
         if not w or self.vpn_return_focus(w) != (0, 0):
             return None
         p = w["focus_observation"]
@@ -1154,13 +1164,16 @@ class Cycle:
         owner = w.get("package")
         component = self.canonical_component(w["component"])
         if owner == self.package and component == self.main and (not self.sent or retry):
+            if action == "disconnect" and self.app_state(w) != "connected":
+                return None
             if text_contains(w, {"data collection disclosure", "شفافیت جمع آوری داده", "agree and continue"}):
                 return None
             if any("webview" in c.get("class_name", "").lower() for c in w.get("controls", ())):
                 return None
-            kind = "Connect button"
+            kind = "Connect button" if action == "connect" else "Disconnect button"
+            wanted = CONNECT_WORDS if action == "connect" else DISCONNECT_WORDS
             nodes = [c for c in controls(w) if c.get("package") == self.package]
-            names = [c for c in nodes if labels(c) and labels(c).issubset(CONNECT_WORDS)]
+            names = [c for c in nodes if labels(c) and labels(c).issubset(wanted)]
             if len(names) != 1:
                 return None
             name = names[0]
@@ -1168,8 +1181,10 @@ class Cycle:
             # Flutter exposes the connection label and its inner circular button
             # as separate nodes. Require the exact labelled parent and state.
             if not matches and name.get("class_name") == "android.widget.Button":
+                state_words = (r"(?<!\w)(?:disconnected|not connected|متصل نیستید|قطع)(?!\w)"
+                               if action == "connect" else r"(?<!\w)(?:connected|متصل)(?!\w)")
                 if not any(n.get("package")==self.package and n.get("window_id")==name.get("window_id")
-                           and any(re.search(r"(?<!\w)(?:disconnected|not connected|متصل نیستید|قطع)(?!\w)", line)
+                           and any(re.search(state_words, line)
                                    for line in labels(n)) for n in w.get("controls", ())):
                     return None
                 if name.get("window_active") is not True or name.get("window_focused") is not True:
@@ -2715,7 +2730,132 @@ printf 'KEY_SENT\n'
             return "disconnected"
         return "unknown"
 
+    def guarded_round_disconnect(self, w, target, pid):
+        """Check identity and logical display focus inside the same Android tap command."""
+        proof = w["focus_observation"]
+        geometry = proof.get("geometry")
+        if (not isinstance(geometry, (list, tuple)) or len(geometry) != 3
+                or any(type(v) is not int for v in geometry) or min(geometry[:2]) <= 0
+                or geometry[2] not in range(4)):
+            raise RuntimeError("Foreground round display could not be verified")
+        x, y = center(bounds(target))
+        expected = "Window{" + proof["token"] + " u0 " + self.main + "}"
+        path, uid, version = self.check.identity
+        row = f"package:{self.package} versionCode:{version} uid:{uid}"
+        frame = f"w={geometry[0]} h={geometry[1]} r={geometry[2]}"
+        body = r'''skip() { printf 'ROUND_DISCONNECT_SKIPPED\n'; exit 0; }
+user=$(am get-current-user) || exit 71
+[ "$user" = 0 ] || skip
+path=$(cmd package path --user 0 "$3") || exit 72
+[ "$path" = "package:$4" ] || skip
+row=$(cmd package list packages -U --show-versioncode --user 0 "$3" | grep -F -x -- "$5") || skip
+[ "$row" = "$5" ] || skip
+pid=$(pidof "$3") || skip
+[ "$pid" = "$2" ] || skip
+dump=$(dumpsys window displays) || exit 73
+focus=$(printf '%s\n' "$dump" | sed -n 's/^[[:space:]]*mCurrentFocus=//p' | sed 's/[[:space:]]*$//')
+frame=$(printf '%s\n' "$dump" | sed -n 's/^[[:space:]]*DisplayFrames \(w=[0-9][0-9]* h=[0-9][0-9]* r=[0-3]\)[[:space:]]*$/\1/p')
+[ "$focus" = "$1" ] && [ "$frame" = "$6" ] || skip
+input tap "$7" "$8" || exit 74
+printf 'ROUND_DISCONNECT_SENT\n'
+'''
+        command = shlex.join(["timeout", "-s", "KILL", "5", "sh", "-c", body,
+                              "xenoid-round-disconnect", expected, pid, self.package,
+                              path, row, frame, str(x), str(y)])
+        return self.device.adb(["shell", command], timeout=8)
+
+    def begin_round_disconnect(self, w, deadline, pid, record):
+        if (self.round_disconnect_sent or self.sent or self.round_ready
+                or time.monotonic() + ROUND_DISCONNECT_SECONDS + RETRY_RESERVE + 10 >= deadline):
+            return False
+        first = self.visible_action(w, action="disconnect")
+        if not first:
+            self.screen_hint("Awaiting the assigned app's verified Disconnect control")
+            return False
+        self.verify_action_identity("round-disconnect", deadline)
+        if self.device.app_package() != self.package:
+            raise AssignedAppRequired("Application assignment changed before Disconnect")
+        if self.check._shell("pidof", self.package) != pid or self.check._read() != record:
+            return False
+        fresh = self.observe()
+        checked_at = time.monotonic()
+        target = self.visible_action(fresh, action="disconnect")
+        if (not target or target[0] != first[0]
+                or fresh["focus_observation"].get("geometry") != w["focus_observation"].get("geometry")
+                or not self.has_focus(target[0][2], self.main)
+                or fresh["focus_observation"]["elapsed_seconds"] + time.monotonic() - checked_at > 5
+                or time.monotonic() + ROUND_DISCONNECT_SECONDS + RETRY_RESERVE + 10 >= deadline):
+            return False
+        self.round_disconnect_sent = True
+        self.round_disconnect_pid = pid
+        self.round_disconnect_until = min(deadline - RETRY_RESERVE,
+                                          time.monotonic() + ROUND_DISCONNECT_SECONDS)
+        self.round_off_observation = None
+        self.check.previous = None
+        self.check.next_read = float("-inf")
+        try:
+            reply = self.guarded_round_disconnect(fresh, target[1], pid)
+        except (RuntimeError, TimeoutError):
+            reply = None
+        if isinstance(reply, str) and reply.strip() == "ROUND_DISCONNECT_SENT":
+            self.log("Foreground round: Disconnect sent; awaiting Disconnected and no VPN")
+        elif isinstance(reply, str) and reply.strip() == "ROUND_DISCONNECT_SKIPPED":
+            self.log("Foreground round: Disconnect guard changed; observing without replay")
+        else:
+            self.log("Foreground round: Disconnect result unconfirmed; observing without replay")
+        self.last_action = time.monotonic()
+        return True
+
+    def prepare_foreground_round(self, w, deadline):
+        if not FOREGROUND_REPEAT_ROUNDS or self.round_ready or self.sent:
+            return
+        if (self.round_disconnect_sent and self.round_disconnect_until is not None
+                and time.monotonic() >= self.round_disconnect_until):
+            raise RuntimeError("Foreground round Disconnect did not settle")
+        if self.app_state(w) != "disconnected" or not self.confirmed_home(w):
+            self.round_off_observation = None
+            return
+        self.verify_action_identity("round-disconnected", deadline)
+        pid = self.check._shell("pidof", self.package)
+        if not re.fullmatch(r"[1-9][0-9]{0,8}", pid):
+            self.round_off_observation = None
+            return
+        if self.round_disconnect_pid is not None and pid != self.round_disconnect_pid:
+            raise RuntimeError("Foreground round process changed before Disconnect settled")
+        if not no_vpn(self.check._shell("dumpsys", "connectivity")):
+            self.round_off_observation = None
+            return
+        fresh = self.observe()
+        checked_at = time.monotonic()
+        if self.app_state(fresh) != "disconnected" or not self.confirmed_home(fresh):
+            self.round_off_observation = None
+            return
+        proof = fresh["focus_observation"]
+        geometry = proof.get("geometry")
+        if (not isinstance(geometry, (tuple, list)) or len(geometry) != 3
+                or any(type(value) is not int for value in geometry) or min(geometry[:2]) <= 0
+                or geometry[2] not in range(4)
+                or self.check._shell("pidof", self.package) != pid
+                or not no_vpn(self.check._shell("dumpsys", "connectivity"))
+                or not self.has_focus(proof["token"], self.main)
+                or proof["elapsed_seconds"] + time.monotonic() - checked_at > 5
+                or time.monotonic() + RETRY_RESERVE >= deadline):
+            self.round_off_observation = None
+            return
+        key = pid, proof["token"], tuple(geometry)
+        previous = self.round_off_observation
+        if previous is None or previous[0] != key:
+            self.round_off_observation = key, time.monotonic()
+            self.log("Foreground round: Disconnected and no VPN observed (1/2)")
+            return
+        if time.monotonic() - previous[1] < RETRY_QUIET:
+            return
+        self.round_ready = True
+        self.log("Foreground round: Disconnected and no VPN confirmed (2/2); ready for Connect")
+
     def maybe_connect(self, w, deadline, prior):
+        if FOREGROUND_REPEAT_ROUNDS and not self.round_ready:
+            return
         retry = self.sent
         first = self.visible_action(w, retry=retry)
         if not first or time.monotonic() - self.last_action < ACTION_COOLDOWN_SECONDS:
@@ -2741,6 +2881,14 @@ printf 'KEY_SENT\n'
         pid = self.check._shell("pidof", self.package)
         if not re.fullmatch("[1-9][0-9]{0,8}", pid):
             return
+        if FOREGROUND_REPEAT_ROUNDS:
+            if (self.connect_count == 0 and (self.round_off_observation is None
+                    or pid != self.round_off_observation[0][0])):
+                raise RuntimeError("Foreground round process changed before Connect")
+            if not no_vpn(self.check._shell("dumpsys", "connectivity")):
+                self.round_ready = False
+                self.round_off_observation = None
+                return
         fresh_window = self.observe()
         fresh = self.visible_action(fresh_window, retry=retry)
         if not fresh or fresh[0] != first[0]:
@@ -2762,6 +2910,8 @@ printf 'KEY_SENT\n'
         """Keep the original budgets and invalidate all process-specific state."""
         count, declined = self.connect_count, self.privacy_sent
         notice_back_sent = self.notice_back_sent.copy()
+        round_state = (self.round_ready, self.round_disconnect_sent,
+                       self.round_disconnect_pid, self.round_disconnect_until)
         retries, rechecks = self.focus_retries, self.overlay_rechecks
         privacy_rechecks = self.privacy_rechecks
         expected = self.package, self.main, self.check.identity
@@ -2776,6 +2926,8 @@ printf 'KEY_SENT\n'
         self.connect_count = count
         self.privacy_sent = declined
         self.notice_back_sent = notice_back_sent
+        (self.round_ready, self.round_disconnect_sent,
+         self.round_disconnect_pid, self.round_disconnect_until) = round_state
         self.device.app_open()
         self.launch_requested = True
         self.vpn_setup = True
@@ -2987,7 +3139,8 @@ printf 'FRESH_TASK_REQUESTED\n'
 
     def existing_connection_ready(self, w, deadline):
         """Verify an already-connected app without inventing a Connect attempt."""
-        if self.sent or self.attempt or self.connect_count:
+        if (self.sent or self.attempt or self.connect_count
+                or FOREGROUND_REPEAT_ROUNDS and (self.round_ready or self.round_disconnect_sent)):
             return False
 
         def reset():
@@ -3029,6 +3182,9 @@ printf 'FRESH_TASK_REQUESTED\n'
             return reset()
         if time.monotonic() >= deadline:
             expire_attempt(None, None)
+        if FOREGROUND_REPEAT_ROUNDS:
+            self.begin_round_disconnect(fresh, deadline, pid, record)
+            return False
         self.park_verified_connection(fresh, deadline, pid, record)
         self.log("Existing assigned VPN connection verified; app left running")
         self.log("Existing connection check completed successfully")
@@ -3065,7 +3221,7 @@ printf 'FRESH_TASK_REQUESTED\n'
 
     def background_connection_ready(self, w, deadline, *, expected=None):
         """Verify native UID-owned VPN state while leaving the app backgrounded."""
-        if not BACKGROUND_VERIFIED_CONNECTIONS:
+        if FOREGROUND_REPEAT_ROUNDS or not BACKGROUND_VERIFIED_CONNECTIONS:
             return False
         launcher = self.background_launcher_proof(w)
         if not launcher or time.monotonic() + BACKGROUND_ROUTE_QUIET_SECONDS + 10 >= deadline:
@@ -3114,7 +3270,7 @@ printf 'FRESH_TASK_REQUESTED\n'
 
     def park_verified_connection(self, w, deadline, pid, record):
         """Park once when safe, otherwise reverify the untouched foreground VPN."""
-        if not BACKGROUND_VERIFIED_CONNECTIONS:
+        if FOREGROUND_REPEAT_ROUNDS or not BACKGROUND_VERIFIED_CONNECTIONS:
             return
         def defer():
             if not self.retain_verified_foreground_connection(w, deadline, pid, record):
@@ -3297,6 +3453,7 @@ printf 'FRESH_TASK_REQUESTED\n'
             w = self.observe()
             if not self.sent and self.existing_connection_ready(w, deadline):
                 return "already_connected"
+            self.prepare_foreground_round(w, deadline)
             self.recover_stalled_home(w, deadline)
             self.process(w, deadline)
             if not self.sent and not self.vpn_consent_focus and time.monotonic()-opened > 210:
@@ -3343,7 +3500,9 @@ def main():
         if outcome in {"already_connected", "connected", "background_connected"}:
             idle = min(EXISTING_CONNECTION_IDLE_SECONDS, max(0, deadline - time.monotonic() - 1))
             if idle:
-                device.log("Assigned connection preserved; pausing before the next check")
+                device.log("Foreground round completed; pausing inside the app before the next round"
+                           if FOREGROUND_REPEAT_ROUNDS else
+                           "Assigned connection preserved; pausing before the next check")
                 time.sleep(idle)
     except FocusReadFailed:
         device.log("QA attempt failed: active window read could not be verified")
@@ -3378,6 +3537,9 @@ def main():
                         "Play Store remained after bounded Back recovery",
                         "Play Store recovery limit reached",
                         "Notification recovery limit reached",
+                        "Foreground round Disconnect did not settle",
+                        "Foreground round process changed before Disconnect settled",
+                        "Foreground round process changed before Connect",
                         "VPN app confirmed disconnection after connection attempts",
                         "Android VPN consent required; requester could not be verified",
                         "VPN service exited without recovery budget",
