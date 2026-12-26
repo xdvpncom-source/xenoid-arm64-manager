@@ -7,6 +7,7 @@ launcher independently and verifies Android's VPN owner and the app's UI.
 import math
 import re
 import signal
+import shlex
 import time
 from xenoid_device import Device
 
@@ -28,6 +29,9 @@ ACTION_COOLDOWN_SECONDS = 2
 
 EXISTING_CONNECTION_IDLE_SECONDS = 20
 STAGE_STALL_SECONDS = 120
+AD_STALL_SECONDS = 45
+RECOVERY_SETTLE_SECONDS = 12
+STORE_GRACE_SECONDS = 3
 
 MISSING_AD_HIERARCHY_GRACE_SECONDS = 30
 
@@ -893,6 +897,12 @@ class Cycle:
         self.retry_observation = None
         self.check = AssignedVpnCheck(self)
         self.main = self.check.launcher()
+        self.stalled_ad_observation = None
+        self.stalled_ad_back_sent = {}
+        self.store_observation = None
+        self.store_back_sent = {}
+        self.store_return_pending = None
+        self.store_reopened = False
         self.log(f"Assigned APK verified: {self.package} versionCode={self.check.identity[2]}")
 
     def log(self, message):
@@ -1238,6 +1248,162 @@ class Cycle:
         self.log("Continue step requested; waiting for the next observed overlay or app window")
         return True
 
+    def guarded_recovery_back(self, key):
+        """Use Android's Back key only while the exact observed window owns focus."""
+        token, geometry, component, user, display = key
+        if (type(user) is not int or user != 0 or type(display) is not int or display != 0
+                or not isinstance(token, str) or not re.fullmatch(r"[a-fA-F0-9]{1,32}", token)
+                or not isinstance(component, str)
+                or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+/"
+                                    r"\.?[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*", component)
+                or not (component == self.package + "/com.google.android.gms.ads.AdActivity"
+                        or component.startswith("com.android.vending/"))
+                or not isinstance(geometry, (tuple, list)) or len(geometry) != 3
+                or any(type(v) is not int for v in geometry) or min(geometry[:2]) <= 0
+                or geometry[2] not in range(4)):
+            raise RuntimeError("Invalid recovery foreground")
+        expected = "Window{" + token + " u0 " + component + "}"
+        body = r'''user=$(am get-current-user) || exit 71
+if [ "$user" != 0 ]; then printf 'KEY_SKIPPED\n'; exit 0; fi
+focus=$(dumpsys window displays | sed -n 's/^[[:space:]]*mCurrentFocus=//p' | sed 's/[[:space:]]*$//') || exit 72
+if [ "$focus" != "$1" ]; then printf 'KEY_SKIPPED\n'; exit 0; fi
+input keyevent 4 || exit 73
+printf 'KEY_SENT\n'
+'''
+        command = shlex.join(["timeout", "-s", "KILL", "5", "sh", "-c", body,
+                              "xenoid-window-recovery", expected])
+        try:
+            reply = self.device.adb(["shell", command], timeout=8)
+        except Exception:
+            # The key may have reached Android even when its reply is lost.
+            raise RuntimeError("Recovery Back result was not confirmed") from None
+        if not isinstance(reply, str) or reply.strip() not in {"KEY_SENT", "KEY_SKIPPED"}:
+            raise RuntimeError("Recovery Back result was not confirmed")
+        return reply.strip()
+
+    def recover_stalled_ad(self, w, deadline):
+        """Bound a fixed ad window even when its complete hierarchy has no usable X."""
+        key = self.ad_focus_key(w)
+        if key is None:
+            self.stalled_ad_observation = None
+            return False
+        now = time.monotonic()
+        previous = getattr(self, "stalled_ad_observation", None)
+        if previous is None or previous[0] != key:
+            self.stalled_ad_observation = key, now
+            return False
+        if now - previous[1] < AD_STALL_SECONDS:
+            return False
+        sent = getattr(self, "stalled_ad_back_sent", None)
+        if sent is None:
+            sent = self.stalled_ad_back_sent = {}
+        if key[0] in sent:
+            if now - sent[key[0]] >= RECOVERY_SETTLE_SECONDS:
+                self.log("Advertisement stayed after bounded Back; retrying the app cycle")
+                raise RuntimeError("Advertisement remained after bounded Back recovery")
+            return True
+        if (key[0] in self.missing_ad_back_sent or len(self.back_sent.get(key[0], [])) >= 2
+                or len(sent) >= 3):
+            self.log("Advertisement recovery limit reached; retrying the app cycle")
+            raise RuntimeError("Advertisement recovery limit reached")
+        if now - self.last_action < ACTION_COOLDOWN_SECONDS or now + 10 >= deadline:
+            return True
+        self.verify_action_identity("stalled-ad-back", deadline)
+        fresh = self.observe()
+        if self.ad_focus_key(fresh) != key:
+            self.stalled_ad_observation = None
+            return True
+        if time.monotonic() + 8 >= deadline:
+            return True
+        # Consume before the bounded command. No unknown result can be replayed.
+        sent[key[0]] = time.monotonic()
+        try:
+            answer = self.guarded_recovery_back(key)
+        finally:
+            self.last_action = time.monotonic()
+        self.log("Stalled advertisement Back requested; awaiting a fresh window"
+                 if answer == "KEY_SENT" else "Stalled advertisement changed before Back; no input sent")
+        return True
+
+    def store_focus_key(self, w):
+        if (not getattr(self, "vpn_setup", False) or not isinstance(w, dict)
+                or w.get("package") != "com.android.vending" or w.get("truncated") is not False
+                or not (w.get("component") or "").startswith("com.android.vending/")):
+            return None
+        proof = self.paired_focus(w)
+        if (not proof or proof.get("basis") != "independent_wm_focus_pair"
+                or proof.get("user") != 0 or proof.get("display_id") != 0
+                or proof["elapsed_seconds"] > 60):
+            return None
+        geometry = proof.get("geometry")
+        if (not isinstance(geometry, (list, tuple)) or len(geometry) != 3
+                or any(type(v) is not int for v in geometry) or min(geometry[:2]) <= 0
+                or geometry[2] not in range(4)):
+            return None
+        return proof["token"], tuple(geometry), w["component"], proof["user"], proof["display_id"]
+
+    def recover_store(self, w, deadline):
+        """Leave a verified Store redirect without clicking its contents or installing anything."""
+        key = self.store_focus_key(w)
+        if key is None:
+            return
+        now = time.monotonic()
+        previous = getattr(self, "store_observation", None)
+        if previous is None or previous[0] != key:
+            self.store_observation = key, now
+            self.screen_hint("Play Store redirect observed; verifying return navigation")
+            return
+        sent = getattr(self, "store_back_sent", None)
+        if sent is None:
+            sent = self.store_back_sent = {}
+        if key[0] in sent:
+            if now - sent[key[0]] >= RECOVERY_SETTLE_SECONDS:
+                self.log("Play Store stayed after Back; retrying the app cycle")
+                raise RuntimeError("Play Store remained after bounded Back recovery")
+            return
+        if len(sent) >= 2:
+            self.log("Repeated Play Store redirects; retrying the app cycle")
+            raise RuntimeError("Play Store recovery limit reached")
+        if (now - previous[1] < STORE_GRACE_SECONDS or now - self.last_action < ACTION_COOLDOWN_SECONDS
+                or now + 10 >= deadline):
+            return
+        self.verify_action_identity("store-back", deadline)
+        fresh = self.observe()
+        if self.store_focus_key(fresh) != key or time.monotonic() + 8 >= deadline:
+            self.store_observation = None
+            return
+        sent[key[0]] = time.monotonic()
+        try:
+            answer = self.guarded_recovery_back(key)
+        finally:
+            self.last_action = time.monotonic()
+        self.store_return_pending = key[0] if answer == "KEY_SENT" else None
+        self.log("Play Store Back requested; awaiting the assigned app"
+                 if answer == "KEY_SENT" else "Play Store changed before Back; no input sent")
+
+    def recover_store_return(self, w, deadline):
+        """A Store that returns to the launcher may reopen only the verified assigned app."""
+        if not getattr(self, "store_return_pending", None):
+            return False
+        token = self.launcher_token(w)
+        if token is None:
+            return False
+        if getattr(self, "store_reopened", False):
+            self.log("Repeated Store return to launcher; retrying the app cycle")
+            raise RuntimeError("Play Store recovery limit reached")
+        if time.monotonic() + 10 >= deadline:
+            return True
+        self.verify_action_identity("store-launcher-return", deadline)
+        fresh = self.observe()
+        if self.launcher_token(fresh) != token or not self.has_focus(token, LAUNCHER, "store-launcher-return"):
+            return True
+        self.store_reopened = True
+        self.store_return_pending = None
+        self.device.app_open()
+        self.last_action = time.monotonic()
+        self.log("Assigned app reopened after verified Play Store return to launcher")
+        return True
+
     def ad_focus_key(self, w):
         """Identify the same verified assigned advertisement, independent of UI availability."""
         if (not isinstance(w, dict) or w.get("package") != self.package
@@ -1435,7 +1601,7 @@ class Cycle:
         return True
 
     def close_marker(self, w):
-        """Only a uniquely labelled, enabled foreground dismissal is eligible."""
+        """Prefer one verified native dismissal; retain all nodes for occlusion checks."""
         if (not w or w.get("package") != self.package
                 or w.get("component") != self.package + "/com.google.android.gms.ads.AdActivity"
                 or self.vpn_return_focus(w) != (0, 0)):
@@ -1466,6 +1632,20 @@ class Cycle:
             if not area or not (area[0] <= x < area[2] and area[1] <= y < area[3]):
                 continue
             found.append(c)
+        # An SDK X and a lower Close caption can both be exposed. Only the
+        # uniquely proven native button may disambiguate them. native_close
+        # still sees the entire snapshot, including every overlapping CTA.
+        if len(found) > 1:
+            native = []
+            for candidate in found:
+                marker = (p["token"], tuple(p.get("geometry") or ()), bounds(candidate),
+                          tuple(sorted(labels(candidate))), ())
+                if self.native_close(w, marker) is not None:
+                    native.append(marker)
+            if len(native) == 1:
+                return native[0]
+            if len(native) > 1:
+                return None
         if len(found)==2:
             # One accessible View and its nested, non-clickable text can
             # describe a single dismissal.
@@ -1836,6 +2016,8 @@ class Cycle:
 
     def dismiss_overlay(self, w, deadline):
         self.screen("VPN app overlay")
+        if self.recover_stalled_ad(w, deadline):
+            return
         if self.missing_ad_key(w) is None:
             self.missing_ad_observation = None
         marker = self.close_marker(w)
@@ -2416,10 +2598,16 @@ class Cycle:
     def process(self, w, deadline):
         if self.missing_ad_key(w) is None:
             self.missing_ad_observation = None
+        if self.ad_focus_key(w) is None:
+            self.stalled_ad_observation = None
         prior, self.retry_observation = self.retry_observation, None
         if not w:
             return
         owner = w.get("package")
+        if owner != "com.android.vending":
+            self.store_observation = None
+        if owner == self.package and self.canonical_component(w.get("component") or "") == self.main:
+            self.store_return_pending = None
         if owner != NOTICE_PACKAGE or w.get("component") != NOTICE_WINDOW or is_notification(w):
             self.notice_missing = None
         if (self.pending_return is not None and self.vpn_return_focus(w) == (0,0)
@@ -2445,11 +2633,14 @@ class Cycle:
             return
         elif owner == "com.android.vending":
             self.screen("store")
+            self.recover_store(w, deadline)
             return
         else:
             self.screen("other window")
             if owner == NOTICE_PACKAGE:
                 self.refresh_detached_notice(w, deadline)
+                return
+            if self.recover_store_return(w, deadline):
                 return
             self.recover_service_exit(w, deadline)
             return
