@@ -1,0 +1,30 @@
+# Assigned VPN application checks
+
+`assigned_vpn.py` is the shared panel script for the APK assigned to each device.
+It resolves the package and launcher from that assignment, verifies the exact
+installed APK, and checks the application's Android VPN route and visible state.
+It runs three attempts with a ten-second interval. A successful attempt closes
+the app without clearing its data.
+
+The script recognizes a Continue control in the foreground AdMob header as an
+intermediate navigation step. It supports a labelled native button and the
+observed layout with a Continue text label beside an unlabelled native button.
+It checks the assigned package, focused window, header geometry, target bounds,
+and lack of overlapping controls, then repeats the observation before input.
+Each WindowManager token permits only one Continue attempt, including an
+unconfirmed input result. Continue does not count as a closed advertisement or
+a successful application check; the final Close and clear app view must still
+be observed. Generic Continue text, consent forms, countdowns and advertisement
+call-to-action buttons are not accepted as this header control.
+
+Paste this file into the shared-script editor. Saving an enabled shared script
+can start it automatically on assigned devices, according to the panel's current
+settings. Preserve the current settings when updating an existing installation.
+No controller restart or APK reinstallation is required.
+
+The fixture for Continue is a redacted native UI observation. Regression tests
+do not open an app or send input to a device.
+
+```sh
+python3 -B -m unittest discover -s tests -p 'test_assigned_vpn*.py'
+```

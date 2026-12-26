@@ -44,6 +44,10 @@ The [lightweight screenshot update](addons/light-preview/README.md) reduces grid
 previews to 320 pixels and individual screenshots to 480 pixels, with lower
 refresh frequency and bounded capture concurrency.
 
+The [assigned VPN check script](addons/assigned-vpn/README.md) resolves the current
+APK assignment and handles verified Continue navigation in advertisement headers
+before observing the final Close and the application's connection state.
+
 The [QA recovery companion](addons/loop-recovery/README.md) runs on an
 existing controller. It rechecks interrupted location reads and reader
 shutdowns before queuing the same assignment. A verified Play Store ANR
