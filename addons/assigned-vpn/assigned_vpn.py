@@ -4,6 +4,7 @@ The controller owns APK selection, including percentage rollout. The SDK
 matches the installed file to the assigned archive. Each round resolves its
 launcher independently and verifies Android's VPN owner and the app's UI.
 """
+import hashlib
 import math
 import os
 import re
@@ -296,6 +297,17 @@ def no_vpn(dump):
                 return False
             seen = True
     return seen
+
+
+def no_vpn_evidence(dump):
+    """Bind a later native read to these complete, already validated records."""
+    if not no_vpn(dump):
+        return None
+    current = re.split(r"(?m)^Current Networks:[ \t]*\r?$", dump)[1]
+    boundary = re.search(r"(?m)^\S[^\r\n]*", current)
+    lines = [line.strip() for line in current[:boundary.start()].splitlines()
+             if line.strip().startswith("NetworkAgentInfo")]
+    return hashlib.sha256(("\n".join(lines) + "\n").encode()).hexdigest()
 
 
 def vpn_snapshot(dump, uid):
@@ -1095,6 +1107,7 @@ class Cycle:
         self.existing_connection_cleanup_requested = False
         self.close_unconfirmed = False
         self.failure_cleanup_requested = False
+        self.reader_recovery_blocked = False
         self.round_ready = not FOREGROUND_REPEAT_ROUNDS
         self.round_disconnect_sent = False
         self.round_disconnect_pid = None
@@ -1129,6 +1142,8 @@ class Cycle:
         """One fixed-package close inside the original round's recovery reserve."""
         if self.failure_cleanup_requested or self.close_unconfirmed:
             return "unconfirmed"
+        if getattr(self, "reader_recovery_blocked", False):
+            return "unverified"
         identity = getattr(self.check, "cleanup_identity", None)
         if identity is None or self.check.identity != identity[:3]:
             return "unverified"
@@ -1324,6 +1339,11 @@ printf 'CLEANUP_CLOSED\n'
             if reason in ("runtime_changed", "stopped"):
                 self.log(f"Focus read failed stage=window reason={reason}")
                 raise FocusReadFailed() from None
+            if (not FOREGROUND_REPEAT_ROUNDS and not BACKGROUND_VERIFIED_CONNECTIONS
+                    and not self.sent and self.connect_count == 0 and self.attempt is None
+                    and str(exc).startswith("Android UI inspection failed: ")):
+                self.recover_unreadable_ad()
+                raise FocusReadFailed() from None
             self.screen("reader waiting")
             return None
         if not isinstance(w, dict):
@@ -1331,6 +1351,179 @@ printf 'CLEANUP_CLOSED\n'
         if is_play_license(w):
             raise PlayLicenseRequired()
         return w
+
+    def passive_ad_after_reader_error(self, deadline):
+        """Read only Android state; never infer a hierarchy after reader failure."""
+        expected = getattr(self.check, "cleanup_identity", None)
+        if not expected:
+            return None
+        if expected[:3] != self.check.identity:
+            raise AssignedAppRequired("Application identity changed during reader recovery")
+        path, uid, version, checksum = expected
+
+        def shell(*args):
+            left = min(6, int(deadline - time.monotonic()))
+            if left < 1:
+                raise FocusReadFailed()
+            return self.device.adb(["shell", *args], timeout=left).strip()
+
+        user = shell("am", "get-current-user")
+        if not re.fullmatch(r"[0-9]+", user):
+            return None
+        if user != "0":
+            raise AssignedAppRequired("Android user changed during reader recovery")
+        installed = shell("cmd", "package", "path", "--user", "0", self.package)
+        if not re.fullmatch(r"package:/data/app/[-a-zA-Z0-9._+=~/]+/base\.apk", installed):
+            return None
+        if installed != "package:" + path:
+            raise AssignedAppRequired("Application path changed during reader recovery")
+        listing = shell("cmd", "package", "list", "packages", "-U", "--show-versioncode", "--user", "0", self.package)
+        rows = [line.strip() for line in listing.splitlines() if line.split()[:1] == ["package:" + self.package]]
+        if len(rows) != 1 or not re.fullmatch(re.escape("package:" + self.package) + r" versionCode:[0-9]+ uid:[0-9]+", rows[0]):
+            return None
+        if rows != [f"package:{self.package} versionCode:{version} uid:{uid}"]:
+            raise AssignedAppRequired("Application UID or version changed during reader recovery")
+        actual = shell("sha256sum", path).split()
+        if len(actual) != 2 or not re.fullmatch(r"[a-f0-9]{64}", actual[0]) or actual[1] != path:
+            return None
+        if actual[0] != checksum:
+            raise AssignedAppRequired("Application bytes changed during reader recovery")
+        pid = shell("pidof", self.package)
+        if (not re.fullmatch(r"[1-9][0-9]{0,8}", pid)
+                or self.attempt and self.attempt[0] != pid):
+            return None
+        network = no_vpn_evidence(shell("dumpsys", "connectivity"))
+        if network is None:
+            return None
+        focus = shell("dumpsys", "window", "displays")
+        if license_in_focus(focus):
+            raise PlayLicenseRequired()
+        component = self.package + "/com.google.android.gms.ads.AdActivity"
+        current = re.findall(r"(?m)^\s*mCurrentFocus=(.+?)\s*$", focus)
+        focused = re.findall(r"(?m)^\s*mFocusedApp=(.+?)\s*$", focus)
+        hit = re.fullmatch(r"Window\{([a-fA-F0-9]{1,32}) u0 " + re.escape(component) + r"\}", current[0]) if len(current) == 1 else None
+        if (not hit or len(focused) != 1 or not re.fullmatch(
+                r"ActivityRecord\{[a-fA-F0-9]+ u0 " + re.escape(component) + r" t[0-9]+(?: [^}]*)?\}", focused[0])):
+            return None
+        return hit[1], pid, network
+
+    def guarded_unreadable_ad_close(self, proof, deadline):
+        """One fixed Android force-stop after final token/PID/network checks."""
+        token, pid, network = proof
+        path, uid, version, checksum = self.check.cleanup_identity
+        expected = f"Window{{{token} u0 {self.package}/com.google.android.gms.ads.AdActivity}}"
+        seconds = min(12, int(deadline - time.monotonic()) - 2)
+        if seconds < 4:
+            return "AD_SKIPPED"
+        uptime = self.device.adb(["shell", "cat", "/proc/uptime"], timeout=2).split()
+        if len(uptime) != 2 or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", uptime[0]):
+            return "AD_SKIPPED"
+        until = int(float(uptime[0])) + int(deadline - time.monotonic()) - 2
+        seconds = min(seconds, int(deadline - time.monotonic()) - 2)
+        if seconds < 4:
+            return "AD_SKIPPED"
+        body = r'''set -f
+skip() { printf 'AD_SKIPPED\n'; exit 0; }
+changed() { printf 'AD_CHANGED\n'; exit 0; }
+alive() { read uptime rest < /proc/uptime || return 1; [ "${uptime%%.*}" -lt "$9" ]; }
+identity() {
+ user=$(am get-current-user) || return 2
+ case "$user" in ''|*[!0-9]*) return 2;; esac
+ [ "$user" = 0 ] || return 1
+ path=$(cmd package path --user 0 "$1") || return 2
+ case "$path" in package:/*) ;; *) return 2;; esac
+ case "$path" in *'
+'*) return 2;; esac
+ [ "$path" = "package:$2" ] || return 1
+ listing=$(cmd package list packages -U --show-versioncode --user 0 "$1") || return 2
+ row=$(printf '%s\n' "$listing" | awk -v p="package:$1" '$1==p {print}') || return 2
+ valid=$(printf '%s\n' "$row" | awk -v p="package:$1" '$1==p && NF==3 && $2~/^versionCode:[0-9]+$/ && $3~/^uid:[0-9]+$/ {print "VALID"}') || return 2
+ [ "$valid" = VALID ] || return 2
+ [ "$row" = "package:$1 versionCode:$4 uid:$3" ] || return 1
+ actual=$(sha256sum "$2") || return 2
+ actual_hash=${actual%% *}; actual_name=${actual#* }; actual_name=${actual_name# }
+ case "$actual_hash" in ''|*[!0-9a-f]*) return 2;; esac
+ [ "${#actual_hash}" -eq 64 ] && [ "$actual_name" = "$2" ] || return 2
+ [ "$actual_hash" = "$5" ] || return 1
+ return 0
+}
+check_identity() {
+ identity "$@"; state=$?
+ case "$state" in 0) ;; 1) changed;; *) skip;; esac
+}
+alive "$@" || skip
+check_identity "$@"
+pid=$(pidof "$1") || skip
+[ "$pid" = "$6" ] || skip
+check_identity "$@"
+dump=$(dumpsys connectivity) || skip
+records=$(printf '%s\n' "$dump" | awk '
+ /^Current Networks:[ \t]*\r?$/ {sections++; current=1; next}
+ current && /^[^ \t]/ {if ($0 !~ /^[^:{}]+:([ \t].*)?$/) bad=1; ended=1; current=0}
+ current && /^[ \t]*NetworkAgentInfo/ {sub(/^[ \t]+/, ""); sub(/[ \t\r]+$/, ""); print; count++}
+ END {if (sections!=1 || !ended || !count || bad) exit 1}') || skip
+digest=$(printf '%s\n' "$records" | sha256sum) || skip
+[ "${digest%% *}" = "$8" ] || skip
+focus=$(dumpsys window displays) || skip
+case "$focus" in *com.pairip.licensecheck.LicenseActivity*) printf 'AD_LICENSE\n'; exit 0;; esac
+current=$(printf '%s\n' "$focus" | sed -n 's/^[[:space:]]*mCurrentFocus=//p' | sed 's/[[:space:]]*$//') || skip
+[ "$current" = "$7" ] || skip
+pid=$(pidof "$1") || skip
+[ "$pid" = "$6" ] || skip
+alive "$@" || skip
+am force-stop --user 0 "$1" || { printf 'AD_UNCONFIRMED\n'; exit 0; }
+p=$(pidof "$1" 2>&1); status=$?
+[ "$status" -eq 1 ] && [ -z "$p" ] || { printf 'AD_UNCONFIRMED\n'; exit 0; }
+printf 'AD_CLOSED\n'
+'''
+        command = shlex.join(["timeout", "-s", "KILL", str(seconds - 2), "sh", "-c", body,
+                              "xenoid-unreadable-ad-close", self.package, path, str(uid), str(version),
+                              checksum, pid, expected, network, str(until)])
+        self.reopened = True
+        self.close_unconfirmed = True
+        try:
+            return self.device.adb(["shell", command], timeout=seconds).strip()
+        except (RuntimeError, TimeoutError):
+            return "AD_UNCONFIRMED"
+
+    def recover_unreadable_ad(self):
+        """Recover only after an explicit server-side UI read failure returned."""
+        self.reader_recovery_blocked = True
+        if (self.reopened or self.close_unconfirmed or self.failure_cleanup_requested
+                or self.connect_count >= MAX_CONNECTS
+                or time.monotonic() + RETRY_RESERVE + 25 >= self.deadline):
+            return
+        self.log("UI inspection failed; checking the assigned advertisement without a hierarchy")
+        until = min(self.deadline - RETRY_RESERVE, time.monotonic() + 50)
+        try:
+            first = self.passive_ad_after_reader_error(until - 12)
+            if first is None:
+                return
+            time.sleep(1)
+            second = self.passive_ad_after_reader_error(until - 12)
+            if second != first or time.monotonic() + 12 >= until:
+                return
+            answer = self.guarded_unreadable_ad_close(second, until)
+        except (AssignedAppRequired, PlayLicenseRequired):
+            raise
+        except (RuntimeError, TimeoutError):
+            return
+        if answer == "AD_LICENSE":
+            raise PlayLicenseRequired()
+        if answer == "AD_CHANGED":
+            raise AssignedAppRequired("Application identity changed before reader recovery close")
+        if answer != "AD_CLOSED":
+            self.log("Unreadable advertisement recovery not confirmed; no close replay")
+            return
+        self.close_unconfirmed = False
+        self.log("Unreadable assigned advertisement closed without clearing data")
+        try:
+            self.reopen(self.deadline)
+        except BaseException:
+            self.reader_recovery_blocked = True
+            raise
+        self.log("Assigned app reopened after returned UI inspection failure")
+        raise ResumeObservation()
 
     def tap(self, control, reason):
         self.device.tap(*center(bounds(control)))

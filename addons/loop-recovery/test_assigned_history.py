@@ -18,6 +18,7 @@ class AssignedHistory(unittest.TestCase):
         self.source = "reviewed assigned-workflow fixture"
         self.pin = hashlib.sha256(self.source.encode()).hexdigest()
         self.config = {"source": self.source, "interval": 10}
+        self.original_profiles = dict(host.ASSIGNED_WORKFLOWS)
         override = patch.dict(host.ASSIGNED_WORKFLOWS, {self.pin: "previous"}, clear=True)
         override.start()
         self.addCleanup(override.stop)
@@ -46,8 +47,32 @@ class AssignedHistory(unittest.TestCase):
         self.assertIn(host.ASSIGNED_PREVIOUS_WORKFLOW, compatibility.WORKFLOWS)
         self.assertEqual(host.ASSIGNED_WORKFLOW, compatibility.ASSIGNED_WORKFLOW)
         self.assertIn(host.ASSIGNED_WORKFLOW, compatibility.WORKFLOWS)
+        self.assertEqual(host.ASSIGNED_BOUNDED_PREVIOUS_WORKFLOW, compatibility.ASSIGNED_BOUNDED_PREVIOUS_WORKFLOW)
+        self.assertIn(host.ASSIGNED_BOUNDED_PREVIOUS_WORKFLOW, compatibility.WORKFLOWS)
+        self.assertEqual(self.original_profiles[host.ASSIGNED_BOUNDED_PREVIOUS_WORKFLOW], 'bounded300')
+        self.assertEqual(self.original_profiles[host.ASSIGNED_WORKFLOW], 'bounded300')
+        self.assertEqual(host.ASSIGNED_READER_PREVIOUS_WORKFLOW, compatibility.ASSIGNED_READER_PREVIOUS_WORKFLOW)
+        self.assertIn(host.ASSIGNED_READER_PREVIOUS_WORKFLOW, compatibility.WORKFLOWS)
+        self.assertEqual(self.original_profiles, {
+            host.ASSIGNED_PREVIOUS_WORKFLOW: 'previous',
+            host.ASSIGNED_BOUNDED_PREVIOUS_WORKFLOW: 'bounded300',
+            host.ASSIGNED_READER_PREVIOUS_WORKFLOW: 'bounded300',
+            host.ASSIGNED_WORKFLOW: 'bounded300'})
         source = (Path(__file__).parents[1] / 'assigned-vpn' / 'assigned_vpn.py').read_bytes()
         self.assertEqual(hashlib.sha256(source).hexdigest(), host.ASSIGNED_WORKFLOW)
+
+    def test_returned_reader_error_messages_do_not_replace_terminal_handoff(self):
+        messages = ('UI inspection failed; checking the assigned advertisement without a hierarchy',
+                    'Unreadable advertisement recovery not confirmed; no close replay',
+                    'Unreadable assigned advertisement closed without clearing data',
+                    'Assigned app reopened after returned UI inspection failure')
+        with patch.dict(host.ASSIGNED_WORKFLOWS, {self.pin: 'bounded300'}, clear=True):
+            for message in messages:
+                with self.subTest(message=message):
+                    self.db.execute('DELETE FROM events')
+                    self.events(('output', message), ('error', host.READER))
+                    with self.assertRaisesRegex(host.Blocked, 'not_retry_exit'):
+                        host.check_event(self.db, self.row(), host.READER)
 
     def test_changed_source_does_not_inherit_v105_retry_rules(self):
         self.terminal()

@@ -44,6 +44,15 @@ The SDK retains responsibility for assigned-archive verification and can cache
 that proof. The cleanup hash proves continuity of the installed bytes captured
 in this round; it does not claim another authoritative archive verification.
 
+A returned SDK UI-inspection failure before any Connect request has a separate
+recovery path before another UI read. Two passive Android observations must agree on the assigned ad activity,
+user, process, APK bytes and absence of a VPN. One bounded close then reopens the
+app inside the original round budget. Final dispatch rechecks the exact activity,
+process and complete network records. Unknown delivery is never replayed; a
+changed or unavailable guard ends the attempt without fabricating a UI snapshot
+or bypassing the rejected guard through ordinary failure cleanup. Successful
+normal cycles use the same flow as before.
+
 An assigned-app ANR can appear over a known Play Store activity. Its exact ANR
 owner, user and assigned process are checked before the same bounded recovery;
 the Store underlay does not authorize input to Play Store or another app.
