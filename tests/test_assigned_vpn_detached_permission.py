@@ -109,6 +109,7 @@ class Device:
         self.closed += 1
         if self.close_error:
             raise self.close_error
+        return True
 
     def app_open(self):
         self.opened += 1

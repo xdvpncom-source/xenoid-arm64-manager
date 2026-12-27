@@ -5,6 +5,7 @@ matches the installed file to the assigned archive. Each round resolves its
 launcher independently and verifies Android's VPN owner and the app's UI.
 """
 import math
+import os
 import re
 import signal
 import shlex
@@ -14,7 +15,9 @@ from xenoid_device import Device
 RUN_SETTINGS = {"repeat_count": 0, "interval": 10, "initial_delay": 0, "timeout": 400,
                 "command_timeout": 60, "verify_apk": True, "package": None}
 APP_ID = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+")
-BUDGET = 360
+BUDGET = 300
+RECOVERY_BUDGET = 30
+WORK_BUDGET = BUDGET - RECOVERY_BUDGET
 MAX_CONNECTS = 3
 RETRY_QUIET = 6
 RETRY_RESERVE = 55
@@ -143,10 +146,55 @@ class AttemptExpired(BaseException):
     """Leave nested SDK and UI retry handlers without replaying an action."""
 
 def expire_attempt(signum, frame):
-    # The monotonic guard may win just before SIGALRM. Cancel the competing
-    # alarm before unwinding so it cannot interrupt the retry exit/logging.
-    signal.setitimer(signal.ITIMER_REAL, 0)
     raise AttemptExpired()
+
+
+class HardRoundExpired(BaseException):
+    """Leave all cleanup/RPC handlers at the original 300-second round limit."""
+
+
+def terminal_marker(message):
+    """Never wait on an SDK request or a full output pipe at a terminal fence."""
+    try:
+        blocking = os.get_blocking(1)
+        os.set_blocking(1, False)
+        try:
+            os.write(1, (message + "\n").encode())
+        finally:
+            os.set_blocking(1, blocking)
+    except OSError:
+        pass
+
+
+class RoundBudget:
+    def __init__(self):
+        self.started = time.monotonic()
+        self.work_deadline = self.started + WORK_BUDGET
+        self.deadline = self.started + BUDGET
+        self.recovery_deadline = self.deadline
+        self.recovering = False
+
+    def arm(self):
+        until = self.recovery_deadline if self.recovering else self.work_deadline
+        remaining = until - time.monotonic()
+        if remaining <= 0:
+            self.expire(None, None)
+        signal.setitimer(signal.ITIMER_REAL, remaining)
+
+    def recovery(self):
+        if not self.recovering:
+            self.recovery_deadline = min(self.deadline, time.monotonic() + RECOVERY_BUDGET)
+        self.recovering = True
+        self.arm()
+
+    def expire(self, signum, frame):
+        if self.recovering or time.monotonic() >= self.deadline:
+            terminal_marker("QA attempt failed: hard round deadline reached after 300s"
+                            if time.monotonic() >= self.deadline else
+                            "QA attempt failed: bounded recovery deadline reached within 300s round limit")
+            raise HardRoundExpired()
+        self.recovery()
+        raise AttemptExpired()
 
 """Passive observations from Android dumpsys connectivity, without network probes."""
 
@@ -359,12 +407,23 @@ class AssignedVpnCheck:
         self.identity = self._identity()
         if self.identity is None:
             raise AssignedAppRequired("Cannot identify the assigned APK on Android user 0")
-        # Discovery used the current user. Pin the verified user explicitly
-        # for all following operations. This changes the broker cache key,
-        # forcing a fresh match against the assigned file's SHA-256.
+        # Pin the assigned app to Android user 0 for following operations.
+        # The broker owns assignment verification and may cache that proof.
         cycle.device.configure_run(android_user=0, package=cycle.package, verify_apk=True)
         if cycle.device.app_package() != cycle.package or self._identity() != self.identity:
             raise AssignedAppRequired("The installed application changed during verification")
+        self.cleanup_identity = None
+        try:
+            checksum = self._shell("sha256sum", self.identity[0]).split()
+        except (RuntimeError, TimeoutError):
+            checksum = []
+        if (len(checksum) == 2 and re.fullmatch(r"[a-f0-9]{64}", checksum[0])
+                and checksum[1] == self.identity[0]):
+            # Capture byte identity for this round's bounded cleanup. This is
+            # continuity of the SDK-verified assignment, not a new archive proof.
+            if self._identity() != self.identity:
+                raise AssignedAppRequired("Application identity changed during checksum verification")
+            self.cleanup_identity = (*self.identity, checksum[0])
 
     def _shell(self, *args):
         return self.cycle.device.adb(["shell", *args], timeout=10).strip()
@@ -668,7 +727,7 @@ def fresh_task_scope_matches(info, recents, activities, package, main, identity)
     return True
 
 
-def _anr_focus(focus, package, *, allow_permission_underlay=False):
+def _anr_focus(focus, package, *, allow_permission_underlay=False, allow_store_underlay=False):
     """Only live, single-display WM focus, never history or a process suffix."""
     lines = [line.strip() for line in focus.splitlines() if line.strip()]
     current = [line for line in lines if line.startswith("mCurrentFocus=")]
@@ -689,7 +748,11 @@ def _anr_focus(focus, package, *, allow_permission_underlay=False):
         permission = allow_permission_underlay and any(
             component == owner + "/" + owner + ".permission.ui.GrantPermissionsActivity"
             for owner in NOTIFICATION_PACKAGES)
-        if not own and not permission:
+        store = allow_store_underlay and component in {
+            "com.android.vending/com.google.android.finsky.unauthenticated.activity.UnauthenticatedMainActivity",
+            "com.android.vending/com.google.android.finsky.activities.MainActivity",
+        }
+        if not own and not permission and not store:
             return None
     hit = re.fullmatch(r"mCurrentFocus=Window\{([a-fA-F0-9]{1,32}) u0 " + re.escape(ANR_PREFIX + package) + r"\}", current[0])
     return hit[1] if hit else None
@@ -700,7 +763,8 @@ def recover_anr(cycle, deadline):
     check, device = cycle.check, cycle.device
 
     def focus():
-        return _anr_focus(cycle.read_focus("anr"), cycle.package, allow_permission_underlay=True)
+        return _anr_focus(cycle.read_focus("anr"), cycle.package,
+                          allow_permission_underlay=True, allow_store_underlay=True)
 
     token = focus()
     if (not token or time.monotonic() + RETRY_RESERVE + 3 >= deadline
@@ -729,7 +793,7 @@ def recover_anr(cycle, deadline):
     check.previous = cycle.retry_observation = None
     check.next_read = float("-inf")
     cycle.log("Android ANR: persistent assigned app ANR, restarting once without clearing data")
-    device.app_close()
+    Cycle.close_assigned_app(cycle)
     cycle.reopen(deadline)
     cycle.log("Android ANR: relaunched assigned app; connection requires fresh verification")
     return True
@@ -1029,6 +1093,8 @@ class Cycle:
         self.attempt = None
         self.existing_connection = None
         self.existing_connection_cleanup_requested = False
+        self.close_unconfirmed = False
+        self.failure_cleanup_requested = False
         self.round_ready = not FOREGROUND_REPEAT_ROUNDS
         self.round_disconnect_sent = False
         self.round_disconnect_pid = None
@@ -1050,6 +1116,121 @@ class Cycle:
 
     def log(self, message):
         self.device.log(message)
+
+    def close_assigned_app(self):
+        self.close_unconfirmed = True
+        result = self.device.app_close()
+        if result is not True:
+            raise RuntimeError("Assigned app close result was not confirmed")
+        self.close_unconfirmed = False
+        return result
+
+    def cleanup_failed_attempt(self, deadline):
+        """One fixed-package close inside the original round's recovery reserve."""
+        if self.failure_cleanup_requested or self.close_unconfirmed:
+            return "unconfirmed"
+        identity = getattr(self.check, "cleanup_identity", None)
+        if identity is None or self.check.identity != identity[:3]:
+            return "unverified"
+        path, uid, version, checksum = identity
+        if (not APP_ID.fullmatch(self.package) or not re.fullmatch(r"/data/app/[-a-zA-Z0-9._+=~/]+/base\.apk", path)
+                or ".." in path or not re.fullmatch(r"1[0-9]{4}", str(uid))
+                or not re.fullmatch(r"[0-9]+", str(version)) or not re.fullmatch(r"[a-f0-9]{64}", checksum)):
+            return "unverified"
+        seconds = min(20, int(deadline - time.monotonic()) - 2)
+        if seconds < 3:
+            return "budget"
+        try:
+            observed = self.device.adb(["shell", "cat", "/proc/uptime"], timeout=min(3, seconds - 2)).split()
+            if len(observed) != 2 or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", observed[0]):
+                return "unverified"
+            guest_deadline = int(float(observed[0])) + int(deadline - time.monotonic()) - 2
+        except Exception:
+            return "unverified"
+        seconds = min(seconds, int(deadline - time.monotonic()) - 2)
+        if seconds < 3:
+            return "budget"
+        expected_pid = self.attempt[0] if self.attempt else ""
+        body = r'''set -f
+until=$7
+changed() { printf 'CLEANUP_CHANGED\n'; exit 0; }
+skipped() { printf 'CLEANUP_SKIPPED\n'; exit 0; }
+alive() { read uptime rest < /proc/uptime || return 1; [ "${uptime%%.*}" -lt "$until" ]; }
+pid_read() {
+ p=$(pidof "$1" 2>&1); status=$?
+ if [ "$status" -eq 1 ] && [ -z "$p" ]; then printf ABSENT
+ elif [ "$status" -eq 0 ] && [ -n "$p" ]; then case "$p" in 0*|*[!0-9]*) return 1;; *) printf '%s' "$p";; esac
+ else return 1; fi
+}
+identity() {
+ u=$(am get-current-user) || return 2
+ case "$u" in ''|*[!0-9]*) return 2;; esac
+ [ "$u" = 0 ] || return 1
+ p=$(cmd package path --user 0 "$1") || return 2
+ case "$p" in package:/*) ;; *) return 2;; esac
+ case "$p" in *'
+'*) return 2;; esac
+ [ "$p" = "package:$2" ] || return 1
+ listing=$(cmd package list packages -U --show-versioncode --user 0 "$1") || return 2
+ row=$(printf '%s\n' "$listing" | awk -v p="package:$1" '$1==p {print}') || return 2
+ valid=$(printf '%s\n' "$row" | awk -v p="package:$1" '$1==p && NF==3 && $2~/^versionCode:[0-9]+$/ && $3~/^uid:[0-9]+$/ {print "VALID"}') || return 2
+ [ "$valid" = VALID ] || return 2
+ [ "$row" = "package:$1 versionCode:$4 uid:$3" ] || return 1
+ return 0
+}
+check_identity() {
+ identity "$@"; state=$?
+ case "$state" in 0) ;; 1) changed;; *) skipped;; esac
+}
+alive || skipped
+check_identity "$@"
+pid=$(pid_read "$1") || skipped
+[ -z "$6" ] || [ "$pid" = ABSENT ] || [ "$pid" = "$6" ] || skipped
+dump=$(dumpsys window displays) || skipped
+case "$dump" in *com.pairip.licensecheck.LicenseActivity*) printf 'CLEANUP_LICENSE\n'; exit 0;; esac
+focus=$(printf '%s\n' "$dump" | sed -n 's/^[[:space:]]*mCurrentFocus=//p' | sed 's/[[:space:]]*$//') || skipped
+case "$focus" in "Window{"*" u0 $1/"*"}"|"Window{"*" u0 Application Not Responding: $1}") ;; *) skipped;; esac
+token=${focus#Window\{}; token=${token%% *}
+case "$token" in ''|*[!0-9a-fA-F]*) skipped;; esac
+[ "${#token}" -le 32 ] || skipped
+case "$focus" in *'
+'*) skipped;; esac
+actual=$(sha256sum "$2") || skipped
+actual_hash=${actual%% *}
+case "$actual_hash" in ''|*[!0-9a-f]*) skipped;; esac
+[ "${#actual_hash}" -eq 64 ] || skipped
+actual_name=${actual#* }; actual_name=${actual_name# }
+[ "$actual_name" = "$2" ] || skipped
+[ "$actual_hash" = "$5" ] || changed
+check_identity "$@"
+[ "$(pid_read "$1")" = "$pid" ] || skipped
+dump=$(dumpsys window displays) || skipped
+case "$dump" in *com.pairip.licensecheck.LicenseActivity*) printf 'CLEANUP_LICENSE\n'; exit 0;; esac
+fresh=$(printf '%s\n' "$dump" | sed -n 's/^[[:space:]]*mCurrentFocus=//p' | sed 's/[[:space:]]*$//') || skipped
+[ "$fresh" = "$focus" ] || skipped
+alive || skipped
+am force-stop --user 0 "$1" || { printf 'CLEANUP_UNCONFIRMED\n'; exit 0; }
+[ "$(pid_read "$1")" = ABSENT ] || { printf 'CLEANUP_UNCONFIRMED\n'; exit 0; }
+printf 'CLEANUP_CLOSED\n'
+'''
+        command = shlex.join(["timeout", "-s", "KILL", str(seconds - 2), "sh", "-c", body,
+                              "xenoid-failed-attempt-close", self.package, path, str(uid), str(version), checksum,
+                              expected_pid, str(guest_deadline)])
+        self.failure_cleanup_requested = True
+        self.close_unconfirmed = True
+        try:
+            result = self.device.adb(["shell", command], timeout=seconds)
+        except Exception:
+            return "unconfirmed"
+        if result == "CLEANUP_LICENSE":
+            raise PlayLicenseRequired()
+        if result == "CLEANUP_CHANGED":
+            raise AssignedAppRequired("Application identity changed during failed-attempt cleanup")
+        if result == "CLEANUP_CLOSED":
+            self.close_unconfirmed = False
+            self.log("Failed attempt app closed without clearing data")
+            return "closed"
+        return "unconfirmed" if result == "CLEANUP_UNCONFIRMED" else "unverified"
 
     def screen(self, kind):
         if self.last_screen != kind:
@@ -1128,7 +1309,7 @@ class Cycle:
         if license_in_focus(focus):
             raise PlayLicenseRequired()
         if any(s in normalized(focus) for s in CRASH_FOCUS_HINTS):
-            if (_anr_focus(focus, self.package, allow_permission_underlay=True)
+            if (_anr_focus(focus, self.package, allow_permission_underlay=True, allow_store_underlay=True)
                     and recover_anr(self, self.deadline)):
                 raise ResumeObservation()
             if _anr_focus(focus, ANR_STORE) and recover_store_anr(self, self.deadline):
@@ -1431,7 +1612,7 @@ class Cycle:
         # cause another restart within this attempt, including ANR recovery.
         self.reopened = True
         self.log("Restarting the assigned app after persistent " + label)
-        self.device.app_close()
+        self.close_assigned_app()
         self.reopen(deadline)
         self.log("Assigned app restarted without clearing data after " + label)
         raise ResumeObservation()
@@ -2649,7 +2830,7 @@ printf 'KEY_SENT\n'
             return True
         self.reopened = True
         self.log("Restarting the assigned app to cancel its unroutable permission request")
-        self.device.app_close()
+        self.close_assigned_app()
         self.reopen(deadline)
         self.log("Assigned app restarted without clearing data after detached permission window")
         raise ResumeObservation()
@@ -3066,6 +3247,7 @@ printf 'ROUND_DISCONNECT_SENT\n'
     def reopen(self, deadline):
         """Keep the original budgets and invalidate all process-specific state."""
         count, declined = self.connect_count, self.privacy_sent
+        close_unconfirmed = self.close_unconfirmed
         notice_back_sent = self.notice_back_sent.copy()
         round_state = (self.round_ready, self.round_disconnect_sent,
                        self.round_disconnect_pid, self.round_disconnect_until,
@@ -3078,6 +3260,7 @@ printf 'ROUND_DISCONNECT_SENT\n'
             raise AssignedAppRequired("Application identity changed during recovery")
         self.deadline = deadline
         self.reopened = True
+        self.close_unconfirmed = close_unconfirmed
         self.focus_retries = retries
         self.overlay_rechecks = rechecks
         self.privacy_rechecks = privacy_rechecks
@@ -3358,7 +3541,7 @@ printf 'FRESH_TASK_REQUESTED\n'
             # cleanup before dispatch so an uncertain result cannot be replayed
             # or turned into a health-only success on every following loop.
             self.existing_connection_cleanup_requested = True
-            if self.device.app_close() is not True:
+            if self.close_assigned_app() is not True:
                 raise RuntimeError("Residual connection cleanup result was not confirmed")
             self.log("Residual assigned VPN connection closed without clearing data")
             return True
@@ -3554,7 +3737,7 @@ printf 'FRESH_TASK_REQUESTED\n'
                 or time.monotonic() + RETRY_RESERVE >= deadline):
             return False
         self.log("Stationary app stage verified without a VPN; restarting assigned app once")
-        self.device.app_close()
+        self.close_assigned_app()
         self.reopen(deadline)
         raise ResumeObservation()
 
@@ -3626,7 +3809,7 @@ printf 'FRESH_TASK_REQUESTED\n'
                     else:
                         self.log("VPN app final connection verified for current attempt")
                         self.log("Verified app home before cleanup")
-                        self.device.app_close()
+                        self.close_assigned_app()
                         self.log("App closed without clearing data")
                     self.log("QA cycle completed successfully")
                     return "connected"
@@ -3675,51 +3858,62 @@ def cooldown_failed_attempt(device, deadline):
         return
 
 
+def retry_failure(device, cycle, budget, message, *, cooldown=True):
+    budget.recovery()
+    device.log("QA attempt failed: " + message)
+    status = "unverified"
+    if cycle is not None:
+        status = cycle.cleanup_failed_attempt(budget.recovery_deadline)
+        if status not in {"closed", "unconfirmed", "unverified", "budget"}:
+            status = "unverified"
+    if cooldown:
+        cooldown_failed_attempt(device, budget.recovery_deadline)
+    terminal_marker("QA retry cleanup status: " + status)
+    terminal_marker("QA retry ready after bounded round cleanup")
+    raise SystemExit(75)
+
+
 def main():
-    device = PilotDevice()
-    old = signal.signal(signal.SIGALRM, expire_attempt)
-    deadline = time.monotonic() + BUDGET
+    budget = RoundBudget()
+    old = signal.signal(signal.SIGALRM, budget.expire)
+    device = cycle = None
     try:
-        signal.setitimer(signal.ITIMER_REAL, BUDGET)
-        device.log("QA app deadline armed for 360s")
-        outcome = Cycle(device).run(deadline)
-        if (outcome in {"already_connected", "residual_connection_closed"}
-                or (FOREGROUND_REPEAT_ROUNDS or BACKGROUND_VERIFIED_CONNECTIONS)
-                and outcome in {"connected", "background_connected"}):
-            idle = min(EXISTING_CONNECTION_IDLE_SECONDS, max(0, deadline - time.monotonic() - 1))
-            if idle:
-                device.log("Residual connection cleanup finished; pausing before a fresh app cycle"
-                           if outcome == "residual_connection_closed" else
-                           "Foreground round completed; pausing inside the app before the next round"
-                           if FOREGROUND_REPEAT_ROUNDS else
-                           "Assigned connection preserved; pausing before the next check")
-                time.sleep(idle)
-    except FocusReadFailed:
-        device.log("QA attempt failed: active window read could not be verified")
-        cooldown_failed_attempt(device, deadline)
-        raise SystemExit(75) from None
-    except IdentityReadFailed:
-        device.log("QA attempt failed: assigned application identity read unavailable")
-        cooldown_failed_attempt(device, deadline)
-        raise SystemExit(75) from None
-    except PlayLicenseRequired:
-        device.log("QA blocked: Google Play license check requires attention")
-        raise SystemExit(78) from None
-    except AssignedAppRequired as e:
-        device.log("QA stopped before any further attempt. " + str(e))
-        raise SystemExit(1) from None
-    except AttemptExpired:
-        device.log("QA attempt failed: app deadline reached after 360s")
-        raise SystemExit(75) from None
-    except Exception as e:
-        text = str(e)
-        if text in {"The APK installed through the panel was not found on this Android device",
-                    "The selected APK is not installed for the selected Android user",
-                    "The installed app differs from the uploaded APK selected for this test",
-                    "APK verification requires an assigned APK"}:
-            device.log("QA stopped: " + text)
-            raise SystemExit(1) from None
-        if text not in {"Android reported an unresponsive or crashed application",
+        budget.arm()
+        device = PilotDevice()
+        try:
+            device.log("QA round budget armed for 300s: 270s app work, 30s recovery reserve")
+            cycle = Cycle(device)
+            outcome = cycle.run(budget.work_deadline)
+            if (outcome in {"already_connected", "residual_connection_closed"}
+                    or (FOREGROUND_REPEAT_ROUNDS or BACKGROUND_VERIFIED_CONNECTIONS)
+                    and outcome in {"connected", "background_connected"}):
+                idle = min(EXISTING_CONNECTION_IDLE_SECONDS, max(0, budget.work_deadline - time.monotonic() - 1))
+                if idle:
+                    device.log("Residual connection cleanup finished; pausing before a fresh app cycle"
+                               if outcome == "residual_connection_closed" else
+                               "Foreground round completed; pausing inside the app before the next round"
+                               if FOREGROUND_REPEAT_ROUNDS else
+                               "Assigned connection preserved; pausing before the next check")
+                    time.sleep(idle)
+            terminal_marker("QA round handoff: completed")
+        except FocusReadFailed:
+            retry_failure(device, cycle, budget, "active window read could not be verified")
+        except IdentityReadFailed:
+            retry_failure(device, cycle, budget, "assigned application identity read unavailable")
+        except AttemptExpired:
+            retry_failure(device, cycle, budget,
+                          "app work deadline reached after 270s (300s round limit)", cooldown=False)
+        except (PlayLicenseRequired, AssignedAppRequired):
+            raise
+        except Exception as e:
+            text = str(e)
+            if text in {"The APK installed through the panel was not found on this Android device",
+                        "The selected APK is not installed for the selected Android user",
+                        "The installed app differs from the uploaded APK selected for this test",
+                        "APK verification requires an assigned APK"}:
+                raise AssignedAppRequired(text) from None
+            if text not in {"Android reported an unresponsive or crashed application",
+                        "Assigned app close result was not confirmed",
                         "Connect unavailable in the verified foreground",
                         "Recovery Back result was not confirmed",
                         "Advertisement remained after bounded Back recovery",
@@ -3737,9 +3931,21 @@ def main():
                         "Assigned app exited before Connect",
                         "Background VPN preservation could not be verified",
                         "Unknown Android navigation result", "ADB command failed"}:
-            text = type(e).__name__ + " during VPN QA"
-        device.log("QA attempt failed: " + text)
-        cooldown_failed_attempt(device, deadline)
+                text = type(e).__name__ + " during VPN QA"
+            retry_failure(device, cycle, budget, text)
+    except PlayLicenseRequired:
+        terminal_marker("QA blocked: Google Play license check requires attention")
+        raise SystemExit(78) from None
+    except AssignedAppRequired as e:
+        terminal_marker("QA stopped before any further attempt. " + str(e))
+        raise SystemExit(1) from None
+    except AttemptExpired:
+        budget.recovery()
+        terminal_marker("QA attempt failed: app work deadline reached after 270s (300s round limit)")
+        terminal_marker("QA retry cleanup status: unverified")
+        terminal_marker("QA retry ready after bounded round cleanup")
+        raise SystemExit(75) from None
+    except HardRoundExpired:
         raise SystemExit(75) from None
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)

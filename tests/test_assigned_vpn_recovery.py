@@ -73,6 +73,7 @@ class Device(support.Device):
         self.closes += 1
         if self.close_error:
             raise self.close_error
+        return True
 
 
 class RecoveryTests(unittest.TestCase):

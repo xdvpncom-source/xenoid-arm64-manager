@@ -123,6 +123,8 @@ class Android:
             return "0"
         if cmd[:3] == ["cmd", "package", "path"] and cmd[-1] == PACKAGE:
             return "package:/data/app/~~Kk==/" + PACKAGE + "-1==/base.apk"
+        if cmd[:1] == ["sha256sum"]:
+            return "a" * 64 + "  " + cmd[1]
         if cmd[:4] == ["cmd", "package", "list", "packages"] and cmd[-1] == PACKAGE:
             return f"package:{PACKAGE} versionCode:732 uid:{UID}"
         if cmd[:3] == ["cmd", "package", "resolve-activity"] and PACKAGE in cmd:

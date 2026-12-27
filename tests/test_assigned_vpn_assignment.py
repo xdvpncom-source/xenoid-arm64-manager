@@ -39,6 +39,7 @@ class FixtureDevice:
         self.settings = dict(package="org.stale.debug", verify_apk=False, android_user=10)
         self.resolutions = []
         self.logs = []
+        self.digest = "a" * 64
 
     def log(self, message):
         self.logs.append(message)
@@ -57,6 +58,8 @@ class FixtureDevice:
             return self.user
         if args == ["shell", "cmd", "package", "path", "--user", "0", package]:
             return "package:" + self.path
+        if args == ["shell", "sha256sum", self.path]:
+            return self.digest + "  " + self.path
         if args == ["shell", "cmd", "package", "list", "packages", "-U", "--show-versioncode",
                     "--user", "0", package]:
             return self.listing
@@ -201,6 +204,7 @@ class AssignmentTests(unittest.TestCase):
 class BrokerTests(unittest.TestCase):
     def make_device(self, package, digest, installed_digest=None, *, found=True):
         d = FixtureDevice(package)
+        d.digest = digest
         paths = {name: apk_path(name) for name in ("org.alpha.debug", "org.beta")}
         d.settings.update(shared_app=True, assigned_apk_size=123, assigned_apk={"id": 5, "sha256": digest})
         broker = Broker(None, d.log, config=d.settings)
@@ -221,7 +225,8 @@ class BrokerTests(unittest.TestCase):
             if args == ["shell", "pm", "path", "--user", "0", package]:
                 return "package:" + paths[package]
             if args == ["shell", "sha256sum", paths[package]]:
-                return f"{installed_digest or digest}  {paths[package]}"
+                actual = installed_digest() if callable(installed_digest) else installed_digest or digest
+                return f"{actual}  {paths[package]}"
             raise AssertionError(f"Unexpected host command {args!r}")
 
         broker.adb = sdk_adb
@@ -239,6 +244,17 @@ class BrokerTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             vpn.Cycle(d)
         self.assertIn(["shell", "sha256sum", d.path], d.reads)
+
+    def test_cleanup_digest_is_round_continuity_without_extra_user_toggles(self):
+        d = FixtureDevice('org.beta')
+        calls=[];configure=d.configure_run
+        def capture_settings(**changes):
+            calls.append(changes.copy())
+            return configure(**changes)
+        d.configure_run=capture_settings
+        cycle=vpn.Cycle(d)
+        self.assertEqual(cycle.check.cleanup_identity,(*cycle.check.identity,d.digest))
+        self.assertEqual([x.get('android_user') for x in calls],[None,0])
 
     def test_two_digests_same_package_and_version_use_per_device_assignment(self):
         for expected in ("c" * 64, "d" * 64):

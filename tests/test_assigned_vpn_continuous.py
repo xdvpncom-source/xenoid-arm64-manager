@@ -380,7 +380,7 @@ class ContinuousExitTests(unittest.TestCase):
             with self.assertRaises(SystemExit) as caught:
                 m.main()
         self.assertEqual(caught.exception.code, 75)
-        self.assertEqual(self.clock.now, m.BUDGET - 1)
+        self.assertEqual(self.clock.now, m.WORK_BUDGET - 5 + m.FAILED_ATTEMPT_IDLE_SECONDS)
         self.assertTrue(sleeps)
         self.assertLessEqual(max(sleeps), 1)
 
@@ -393,7 +393,7 @@ class ContinuousExitTests(unittest.TestCase):
             with self.assertRaises(SystemExit) as caught:
                 m.main()
         self.assertEqual(caught.exception.code, 75)
-        self.assertEqual(self.clock.now, m.BUDGET)
+        self.assertEqual(self.clock.now, m.WORK_BUDGET)
         self.assertNotIn("Retry cooldown within the original attempt deadline", self.device.logs)
 
     def test_stop_during_retry_cooldown_propagates_without_further_sleep(self):

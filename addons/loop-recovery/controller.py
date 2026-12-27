@@ -44,12 +44,15 @@ def same_assignment(old, new):
     return all(old[k] == new[k] for k in SAME)
 
 
-def assignment(db, panel, row):
+def assignment(db, panel, row, *, debug=False):
     revision = panel._shared(db)
     if not (revision and revision["enabled"] and revision["version"] == row["version"]
-            and revision["script_id"] == row["script_id"]
-            and hashlib.sha256(panel.storage.vault.decrypt(revision["source"])).hexdigest()
-            in compatibility.WORKFLOWS):
+            and revision["script_id"] == row["script_id"]):
+        return None
+    digest = hashlib.sha256(panel.storage.vault.decrypt(revision["source"])).hexdigest()
+    # Preserve the installed separation between the legacy finite debug helper
+    # and this repeating-run companion. Normal recovery never admits that path.
+    if digest not in compatibility.WORKFLOWS or debug != (digest == compatibility.DEBUG_WORKFLOW):
         return None
     h = db.execute("SELECT devices,host_key_fingerprint FROM hosts WHERE installed=1 AND id=?",
                    (row["host_id"],)).fetchone()
@@ -59,7 +62,8 @@ def assignment(db, panel, row):
     if len(devices) != 1 or not panel._eligible_runtime(devices[0]):
         return None
     d = devices[0]
-    if (d["container_id"] != row["identity_container_id"]
+    expected = row["startup_container_id"] if debug else row["identity_container_id"]
+    if (d["container_id"] != expected
             or any(d[k] != row[k] for k in ("instance_id", "resource_tag"))):
         return None
     return revision, d

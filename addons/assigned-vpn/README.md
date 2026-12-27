@@ -4,7 +4,12 @@
 It resolves the package and launcher from that assignment, verifies the exact
 installed APK, and checks the application's Android VPN route and visible state.
 It runs indefinitely, with a ten-second interval between bounded attempts.
-Each attempt retains its 360-second deadline and at most three Connect requests.
+Each script invocation has a hard 300-second budget for setup, app work and
+failure cleanup: 270 seconds for app work and up to 30 seconds reserved for
+bounded cleanup. Native worker, request and UI-reader teardown, plus scheduling
+the next invocation, happen outside this script-side budget and can add time
+before the next round starts.
+Each attempt permits at most three Connect requests.
 The normal cycle opens the assigned app, requests Connect, processes observed
 advertisements and dialogs, and verifies the new connection against Android's
 assigned UID route, the same process, and the app's visible state. It then closes
@@ -26,6 +31,22 @@ Recoverable failures request another bounded attempt; assignment mismatches and
 license blocks remain explicit stops. Early retryable failures cool down for up
 to 20 seconds inside the original deadline. Advertisement and dialog recovery
 retain the same ownership, focus, process and one-shot input checks.
+
+A failed or timed-out attempt can close only the verified assigned app, without
+clearing its data. A bounded SDK command rechecks user 0, the captured APK
+hash/path/UID/version, the process, and the same owned
+window before the official Android force-stop. A guest monotonic deadline also
+prevents delayed dispatch after the cleanup budget. Unknown close delivery is
+consumed without replay; a fresh outer attempt recreates execution state. The
+hard deadline does not wait on logging or another SDK call. Timeout logs distinguish
+the 270-second app-work limit from the complete 300-second round limit.
+The SDK retains responsibility for assigned-archive verification and can cache
+that proof. The cleanup hash proves continuity of the installed bytes captured
+in this round; it does not claim another authoritative archive verification.
+
+An assigned-app ANR can appear over a known Play Store activity. Its exact ANR
+owner, user and assigned process are checked before the same bounded recovery;
+the Store underlay does not authorize input to Play Store or another app.
 
 The script recognizes a Continue control in the foreground AdMob header as an
 intermediate navigation step. It supports a labelled native button and the

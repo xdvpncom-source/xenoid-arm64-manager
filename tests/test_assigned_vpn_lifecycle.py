@@ -75,7 +75,7 @@ class RestoredLifecycleTests(unittest.TestCase):
         self.assertFalse(m.FOREGROUND_REPEAT_ROUNDS)
         self.assertFalse(m.BACKGROUND_VERIFIED_CONNECTIONS)
         self.assertEqual((m.RUN_SETTINGS['repeat_count'], m.RUN_SETTINGS['interval'], m.BUDGET, m.MAX_CONNECTS),
-                         (0, 10, 360, 3))
+                         (0, 10, 300, 3))
 
     def test_two_normal_cycles_close_once_then_reopen_without_home_or_disconnect(self):
         device = LifecycleAndroid(self.clock)

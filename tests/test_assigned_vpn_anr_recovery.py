@@ -33,6 +33,7 @@ class Device:
         self.closed += 1
         if self.error:
             raise self.error
+        return True
 
     def adb(self, args, timeout=None):
         assert args[0] == 'shell'
@@ -149,6 +150,23 @@ class AnrRecoveryTests(unittest.TestCase):
         self.assertIsNone(m._anr_focus(self.focus, PACKAGE))
         self.assertTrue(self.recover())
         self.assertEqual(self.device.closed, 1)
+
+    def test_observed_store_underlay_does_not_trap_startup_anr(self):
+        self.focus += ('\nmFocusedApp=ActivityRecord{259134719 u0 '
+                       'com.android.vending/com.google.android.finsky.unauthenticated.activity.UnauthenticatedMainActivity t1601}')
+        self.assertIsNone(m._anr_focus(self.focus, PACKAGE))
+        self.assertTrue(self.recover())
+        self.assertEqual(self.device.closed, 1)
+
+    def test_unknown_store_activity_or_user_cannot_authorize_anr_restart(self):
+        for owner in ('com.android.vending/.Unknown',
+                      'com.android.vending/com.google.android.finsky.unauthenticated.activity.UnauthenticatedMainActivity'):
+            for user in (10,0):
+                if user==0 and owner.endswith('UnauthenticatedMainActivity'):continue
+                self.focus = (f'mCurrentFocus=Window{{abc u0 Application Not Responding: {PACKAGE}}}\n'
+                              f'mFocusedApp=ActivityRecord{{123 u{user} {owner} t44}}')
+                self.assertFalse(self.recover())
+        self.assertEqual(self.device.closed,0)
 
     def test_crash_guard_routes_observed_owned_anr_to_recovery(self):
         self.focus += ('\nmFocusedApp=ActivityRecord{c123 u0 '

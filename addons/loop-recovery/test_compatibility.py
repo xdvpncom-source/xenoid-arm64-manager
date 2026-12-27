@@ -169,6 +169,8 @@ class PanelCompatibility(unittest.TestCase):
 
     def test_reviewed_real_api_variants_have_exact_expected_dependencies(self):
         expected = {
+            compat.OFFICIAL_START_API: compat.OFFICIAL_START_DEPENDENCIES,
+            compat.STOP_INTENT_API: compat.OFFICIAL_START_DEPENDENCIES,
             compat.BASE_API: {},
             compat.START_API: {
                 "panel_start_readiness_" + compat.START_MODULE + ".py": compat.START_MODULE},
@@ -210,6 +212,33 @@ class PanelCompatibility(unittest.TestCase):
                     patch.object(compat.hashlib, "sha256", side_effect=hashes), \
                     self.assertRaisesRegex(RuntimeError, reason):
                 self.validate()
+
+    def assigned_bridge(self, changes=None, missing=None):
+        pins = {'device_scripts.py': compat.STOP_INTENT_API, 'qa_ui_reader.py': self.original_reader,
+                **compat.ASSIGNED_BRIDGE_DEPENDENCIES, **(changes or {})}
+        def read(path, *, owner):
+            if path.name == missing:
+                raise FileNotFoundError(path)
+            return path.name.encode()
+        def digest(raw):
+            return Mock(hexdigest=Mock(return_value=pins.get(raw.decode(), '0' * 64)))
+        with patch.object(compat, 'TRUSTED_PANEL_APIS', self.original_api_variants), \
+                patch.object(compat, 'READER', self.original_reader), \
+                patch.object(compat, '_read', side_effect=read), \
+                patch.object(compat.hashlib, 'sha256', side_effect=digest):
+            return self.validate()
+
+    def test_exact_assigned_bridge_dependency_bundle_is_admitted(self):
+        self.assertEqual(self.assigned_bridge(), {
+            'controller': compat.STOP_INTENT_API,
+            'dependencies': {'qa_ui_reader.py': self.original_reader, **compat.ASSIGNED_BRIDGE_DEPENDENCIES}})
+
+    def test_assigned_bridge_rejects_mixed_missing_and_unreviewed_dependencies(self):
+        for changes, missing in (({'upstream_panel.py': compat.IN_PLACE_STOP_DEPENDENCIES['upstream_panel.py']}, None),
+                                 ({'device_profile_transport.py': '0' * 64}, None),
+                                 ({}, 'maintenance_tail.py')):
+            with self.subTest(changes=changes, missing=missing), self.assertRaisesRegex(RuntimeError, 'dependency_changed'):
+                self.assigned_bridge(changes, missing)
 
 
 if __name__ == "__main__":
