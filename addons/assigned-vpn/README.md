@@ -90,7 +90,14 @@ fallback, and unproven screen coordinates are never used.
 
 A unique, fully verified native Close can also be selected when the same ad
 contains additional Close text. All other controls remain in the occlusion
-checks. A fixed ad that has not progressed for 45 seconds permits one bounded
+checks. Native Close permits at most two freshly verified attempts per
+WindowManager token, independently of prior Back attempts. A consumed native
+offer is never replayed, and an unknown result also blocks the same Close target.
+Before escalating a 45-second stall, an eligible unused Continue or native Close
+gets at most two opportunities to complete its fresh checks. This preserves the
+original stall timer; consumed, expired or cooling-down targets do not defer
+recovery. There is no new limit across distinct ad windows.
+A fixed ad that has not progressed for 45 seconds permits one bounded
 Back request for its exact window. Android user and foreground are checked
 inside that request immediately before input. If the window survives the
 settling period, the script can restart the verified assigned app once within

@@ -57,12 +57,15 @@ class AssignedHistory(unittest.TestCase):
         self.assertIn(host.ASSIGNED_PRECONNECT_PREVIOUS_WORKFLOW, compatibility.WORKFLOWS)
         self.assertEqual(host.ASSIGNED_INITIAL_READER_PREVIOUS_WORKFLOW, compatibility.ASSIGNED_INITIAL_READER_PREVIOUS_WORKFLOW)
         self.assertIn(host.ASSIGNED_INITIAL_READER_PREVIOUS_WORKFLOW, compatibility.WORKFLOWS)
+        self.assertEqual(host.ASSIGNED_CONNECT_PREVIOUS_WORKFLOW, compatibility.ASSIGNED_CONNECT_PREVIOUS_WORKFLOW)
+        self.assertIn(host.ASSIGNED_CONNECT_PREVIOUS_WORKFLOW, compatibility.WORKFLOWS)
         self.assertEqual(self.original_profiles, {
             host.ASSIGNED_PREVIOUS_WORKFLOW: 'previous',
             host.ASSIGNED_BOUNDED_PREVIOUS_WORKFLOW: 'bounded300',
             host.ASSIGNED_READER_PREVIOUS_WORKFLOW: 'bounded300',
             host.ASSIGNED_PRECONNECT_PREVIOUS_WORKFLOW: 'bounded300',
             host.ASSIGNED_INITIAL_READER_PREVIOUS_WORKFLOW: 'bounded300',
+            host.ASSIGNED_CONNECT_PREVIOUS_WORKFLOW: 'bounded300',
             host.ASSIGNED_WORKFLOW: 'bounded300'})
         source = (Path(__file__).parents[1] / 'assigned-vpn' / 'assigned_vpn.py').read_bytes()
         self.assertEqual(hashlib.sha256(source).hexdigest(), host.ASSIGNED_WORKFLOW)
@@ -71,7 +74,9 @@ class AssignedHistory(unittest.TestCase):
         messages = ('UI inspection failed; checking the assigned advertisement without a hierarchy',
                     'Unreadable advertisement recovery not confirmed; no close replay',
                     'Unreadable assigned advertisement closed without clearing data',
-                    'Assigned app reopened after returned UI inspection failure')
+                    'Assigned app reopened after returned UI inspection failure',
+                    'Fresh verified ad exit prioritized before stalled recovery (1/2)',
+                    'Fresh verified ad exit prioritized before stalled recovery (2/2)')
         with patch.dict(host.ASSIGNED_WORKFLOWS, {self.pin: 'bounded300'}, clear=True):
             for message in messages:
                 with self.subTest(message=message):

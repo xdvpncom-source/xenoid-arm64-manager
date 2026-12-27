@@ -1094,6 +1094,8 @@ class Cycle:
         self.reopened = False
         self.dismissed_sheets = set()
         self.back_sent = {}
+        self.native_close_sent = {}
+        self.exit_priority_attempts = {}
         self.continue_sent = set()
         self.missing_ad_observation = None
         self.missing_ad_back_sent = set()
@@ -1846,7 +1848,7 @@ printf 'KEY_SENT\n'
             raise RuntimeError("Recovery Back result was not confirmed")
         return reply.strip()
 
-    def recover_stalled_ad(self, w, deadline):
+    def recover_stalled_ad(self, w, deadline, *, defer_for_exit=False):
         """Bound a fixed ad window even when its complete hierarchy has no usable X."""
         key = self.ad_focus_key(w)
         if key is None:
@@ -1859,6 +1861,16 @@ printf 'KEY_SENT\n'
             return False
         if now - previous[1] < AD_STALL_SECONDS:
             return False
+        if defer_for_exit:
+            attempts = getattr(self, "exit_priority_attempts", None)
+            if attempts is None:
+                attempts = self.exit_priority_attempts = {}
+            if attempts.get(key[0], 0) < 2:
+                # Preserve the original watch. A candidate whose later checks
+                # fail cannot defer an expired stall on every subsequent poll.
+                attempts[key[0]] = attempts.get(key[0], 0) + 1
+                self.log(f"Fresh verified ad exit prioritized before stalled recovery ({attempts[key[0]]}/2)")
+                return False
         sent = getattr(self, "stalled_ad_back_sent", None)
         if sent is None:
             sent = self.stalled_ad_back_sent = {}
@@ -2586,14 +2598,34 @@ printf 'KEY_SENT\n'
                 raise ResumeObservation() from None
             raise
 
+    def fresh_native_close_offer(self, w, marker, button, *, require_navigation=True):
+        if not button or not marker:
+            return False
+        token = w.get("native_navigation_observation")
+        valid_token = isinstance(token, str) and token.startswith("xenoid-native-navigation/v1:")
+        if require_navigation and not valid_token:
+            return False
+        attempts = getattr(self, "native_close_sent", {}).get(marker[0], ())
+        return (len(attempts) < 2
+                and (not valid_token or all(token not in attempt["observations"] for attempt in attempts))
+                and not any(attempt["marker"] == marker and not attempt["confirmed"]
+                            for attempt in attempts))
+
     def dismiss_overlay(self, w, deadline):
         self.screen("VPN app overlay")
-        if self.recover_stalled_ad(w, deadline):
+        marker = self.close_marker(w)
+        button = self.native_close(w, marker) if isinstance(self.device, PilotDevice) else None
+        continuation = self.continue_target(w) if marker is None else None
+        now = time.monotonic()
+        native_ready = (self.fresh_native_close_offer(w, marker, button, require_navigation=False)
+                        and now - self.last_action >= 1 and now + 10 < deadline)
+        continue_ready = (continuation is not None and continuation[0][0] not in self.continue_sent
+                          and now - self.last_action >= ACTION_COOLDOWN_SECONDS and now + 10 < deadline)
+        if self.recover_stalled_ad(w, deadline, defer_for_exit=native_ready or continue_ready):
             return
         if self.missing_ad_key(w) is None:
             self.missing_ad_observation = None
-        marker = self.close_marker(w)
-        if marker is None and self.continue_target(w) is not None:
+        if marker is None and continuation is not None:
             self.advance_overlay(w, deadline)
             return
         if marker is None and self.recover_missing_ad_hierarchy(w, deadline):
@@ -2612,11 +2644,14 @@ printf 'KEY_SENT\n'
         if marker is None:
             self.screen_hint("Awaiting a visible Close control")
             return
+        if button and not native_ready:
+            self.screen_hint("Waiting after the bounded native Close attempts")
+            return
         # A video and its end sheet can share one Activity and the same WM token.
         # Allow at most one more verified Back, only after a fresh observation.
         prev = self.back_sent.get(marker[0], [])
-        if len(prev) >= 2 or (prev and (w.get("native_navigation_observation") in prev[-1]
-                                    or time.monotonic() - self.last_action < 1)):
+        if not button and (len(prev) >= 2 or (prev and (w.get("native_navigation_observation") in prev[-1]
+                                                       or time.monotonic() - self.last_action < 1))):
             self.screen_hint("Waiting for the overlay to leave")
             return
         first = time.monotonic()
@@ -2628,7 +2663,6 @@ printf 'KEY_SENT\n'
         if time.monotonic() - first > 9.65:
             self.log("Close observation expired without input")
             return
-        button = self.native_close(w, marker) if isinstance(self.device, PilotDevice) else None
         # Use the first part of the wait for the UI reader, which often
         # needs several seconds. Keep the 5 s lower bound on dispatch.
         time.sleep(max(0, first + 3.0 - time.monotonic()))
@@ -2655,7 +2689,8 @@ printf 'KEY_SENT\n'
         if button:
             def stable_properties(control):
                 return {k:v for k,v in control.items() if k != "window_id"}
-            if (not current or current[1]!=button[1] or
+            if (not current or not self.fresh_native_close_offer(fresh, marker, current)
+                    or current[1]!=button[1] or
                     stable_properties(current[0]) != stable_properties(button[0])):
                 self.log("Close changed or disappeared during the wait")
                 return
@@ -2666,14 +2701,25 @@ printf 'KEY_SENT\n'
         if not 5 <= elapsed <= 10 or time.monotonic() >= deadline:
             self.log("Close observation expired without input")
             return
-        if prev and any(token in used for used in prev):
+        if not current and prev and any(token in used for used in prev):
             return
-        self.back_sent.setdefault(marker[0], []).append((w.get("native_navigation_observation"), token))
         method = "Android Back"
+        native_attempt = None
         if current:
             method = "Native Close"
-        self.send_overlay_input(current[1] if current else None, old_token=marker[0], deadline=deadline)
-        self.last_action = time.monotonic()
+            if not hasattr(self, "native_close_sent"):
+                self.native_close_sent = {}
+            native_attempt = {"marker": marker, "observations": (w.get("native_navigation_observation"), token),
+                              "confirmed": False}
+            self.native_close_sent.setdefault(marker[0], []).append(native_attempt)
+        else:
+            self.back_sent.setdefault(marker[0], []).append((w.get("native_navigation_observation"), token))
+        try:
+            self.send_overlay_input(current[1] if current else None, old_token=marker[0], deadline=deadline)
+            if native_attempt is not None:
+                native_attempt["confirmed"] = True
+        finally:
+            self.last_action = time.monotonic()
         self.pending_return = first
         self.log(f"{method} requested at {elapsed:.2f}s, acknowledged at {self.last_action-first:.2f}s after Close")
         if current or len(self.back_sent[marker[0]])!=1 or time.monotonic()-first>7.5:
