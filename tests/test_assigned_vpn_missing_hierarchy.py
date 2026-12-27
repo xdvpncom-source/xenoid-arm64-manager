@@ -52,6 +52,14 @@ class MissingHierarchyTests(unittest.TestCase):
         self.cycle.observe = lambda: copy.deepcopy(self.fresh)
         self.focus_ok = True
         self.cycle.has_focus = lambda *a, **kw: self.focus_ok
+        self.guarded_keys = []
+        self.guarded_answer = "KEY_SENT"
+        self.guarded_error = None
+        def guarded(key):
+            self.guarded_keys.append(key)
+            if self.guarded_error: raise self.guarded_error
+            return self.guarded_answer
+        self.cycle.guarded_recovery_back = guarded
 
     def window(self):
         return copy.deepcopy(WINDOW)
@@ -223,6 +231,8 @@ class MissingHierarchyTests(unittest.TestCase):
         self.cycle.recover_missing_ad_hierarchy(self.window(), 90)
         self.cycle.recover_missing_ad_hierarchy(self.window(), 90)
         self.assertEqual(len(self.device.navigation), 1)
+        self.assertEqual(len(self.guarded_keys), 1)
+        self.assertFalse(self.device.backs)
         self.assertIsNone(self.cycle.pending_return)
 
     def test_explicit_unsent_touch_routing_failure_uses_one_reverified_key_back(self):
@@ -230,32 +240,74 @@ class MissingHierarchyTests(unittest.TestCase):
         self.device.result.update(handled=False, input_sent=False, reason="navigation_routing_changed_or_unproven")
         self.cycle.recover_missing_ad_hierarchy(self.window(), 90)
         self.assertEqual(len(self.device.navigation), 1)
-        self.assertEqual(len(self.device.backs), 1)
+        self.assertEqual(len(self.guarded_keys), 1)
+        self.assertFalse(self.device.backs)
         self.assertFalse(self.device.taps)
         self.assertIsNone(self.cycle.pending_return)
         self.cycle.recover_missing_ad_hierarchy(self.window(), 90)
-        self.assertEqual(len(self.device.backs), 1)
+        self.assertEqual(len(self.guarded_keys), 1)
 
     def test_key_back_never_follows_changed_focus_or_other_rejection(self):
         self.prepare(); self.focus_ok = False
         self.device.result.update(handled=False, input_sent=False, reason="navigation_routing_changed_or_unproven")
         self.cycle.recover_missing_ad_hierarchy(self.window(), 90)
         self.assertFalse(self.device.backs)
+        self.assertFalse(self.guarded_keys)
         for reason in ("navigation_focus_changed", "navigation_native_mapping_changed", "unknown"):
             self.cycle.missing_ad_back_sent.clear(); self.cycle.last_action = float("-inf")
             self.focus_ok = True; self.device.result["reason"] = reason
             self.cycle.recover_missing_ad_hierarchy(self.window(), 90)
         self.assertFalse(self.device.backs)
+        self.assertFalse(self.guarded_keys)
 
     def test_uncertain_key_back_is_never_replayed(self):
         self.prepare()
         self.device.result.update(handled=False, input_sent=False, reason="navigation_routing_changed_or_unproven")
-        self.device.back_failure = "test key reply lost"
+        self.guarded_error = RuntimeError("test key reply lost")
         with self.assertRaises(RuntimeError):
             self.cycle.recover_missing_ad_hierarchy(self.window(), 90)
-        self.device.back_failure = None
+        self.guarded_error = None
         self.cycle.recover_missing_ad_hierarchy(self.window(), 90)
-        self.assertEqual(len(self.device.backs), 1)
+        self.assertEqual(len(self.guarded_keys), 1)
+        self.assertFalse(self.device.backs)
+
+    def test_explicit_node_change_uses_one_guarded_key_and_skipped_is_not_success(self):
+        self.prepare()
+        self.device.result.update(handled=False, input_sent=False, reason="navigation_back_node_changed_or_unproven")
+        self.guarded_answer = "KEY_SKIPPED"
+        self.cycle.recover_missing_ad_hierarchy(self.window(), 90)
+        self.cycle.recover_missing_ad_hierarchy(self.window(), 90)
+        self.assertEqual(len(self.guarded_keys), 1)
+        self.assertTrue(any("no input sent" in line for line in self.device.logs))
+        self.assertFalse(any("Verified Android Back requested" in line for line in self.device.logs))
+
+    def test_post_rejection_changed_window_or_geometry_sends_no_key(self):
+        for field, value in (("token", "changed"), ("geometry", [720, 1600, 0])):
+            self.cycle.missing_ad_observation = None; self.cycle.missing_ad_back_sent.clear()
+            self.cycle.last_action = float("-inf"); self.clock.now = 0
+            self.fresh = self.window(); self.prepare()
+            def reject(offer, action):
+                self.fresh["focus_observation"][field] = value
+                return {"handled":False,"input_sent":False,"action":"back","official_backend":"xenoid_native",
+                        "reason":"navigation_back_node_changed_or_unproven"}
+            self.device.click_window_action = reject
+            self.cycle.recover_missing_ad_hierarchy(self.window(), 90)
+            self.assertFalse(self.guarded_keys)
+
+    def test_fallback_requires_eight_seconds_after_all_fresh_reads(self):
+        self.prepare()
+        self.device.result.update(handled=False, input_sent=False, reason="navigation_back_node_changed_or_unproven")
+        original = self.cycle.has_focus
+        def slow(*args, **kwargs): self.clock.now = 83; return original(*args, **kwargs)
+        self.cycle.has_focus = slow
+        self.cycle.recover_missing_ad_hierarchy(self.window(), 90)
+        self.assertFalse(self.guarded_keys)
+
+    def test_malformed_no_input_response_never_reaches_fallback(self):
+        self.prepare()
+        self.device.result.update(handled=False, input_sent=True, reason="navigation_back_node_changed_or_unproven")
+        with self.assertRaises(RuntimeError): self.cycle.recover_missing_ad_hierarchy(self.window(), 90)
+        self.assertFalse(self.guarded_keys)
 
     def test_expired_deadline_sends_no_navigation(self):
         self.prepare()

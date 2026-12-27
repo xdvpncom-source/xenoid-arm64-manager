@@ -153,7 +153,7 @@ class ConnectionTests(unittest.TestCase):
     def run_cycle(self):
         cycle = vpn.Cycle(self.device)
         self.assertEqual((cycle.package, cycle.main), (PACKAGE, MAIN))
-        return cycle.run(30)
+        return cycle.run(90)
 
     def assert_blocked(self, exception=None):
         with self.assertRaises(exception or vpn.AttemptExpired):

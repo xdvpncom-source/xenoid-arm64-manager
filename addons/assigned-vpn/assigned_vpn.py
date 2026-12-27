@@ -2150,20 +2150,22 @@ printf 'KEY_SENT\n'
             raise RuntimeError("Native unreadable-ad navigation response was not verified")
         reason = result.get("reason", "")
         reason = reason if isinstance(reason, str) and re.fullmatch(r"[a-z_]{1,96}", reason) else "unclassified"
-        if not result["handled"] and reason == "navigation_routing_changed_or_unproven":
-            # Some Android builds expose a different touch-routing dump. The
-            # broker explicitly sent no input. Android Back is a key action,
-            # independent of that unproven screen point; bind it afresh to the
-            # same assigned ad and never repeat an uncertain acknowledgement.
+        if not result["handled"] and reason in {
+                "navigation_routing_changed_or_unproven", "navigation_back_node_changed_or_unproven"}:
+            # Only these explicit no-input replies allow one fresh, independently
+            # focused Android key action. The original offer remains consumed.
             self.verify_action_identity("missing-ad-key-back", deadline)
+            fresh = self.observe()
             checked_at = time.monotonic()
-            if (checked_at < deadline and self.has_focus(key[0], key[2], stage="missing-ad-key-back")
-                    and time.monotonic() - checked_at <= 5 and time.monotonic() < deadline):
+            if (self.ad_focus_key(fresh) == key and checked_at + 8 <= deadline
+                    and self.has_focus(key[0], key[2], stage="missing-ad-key-back")
+                    and time.monotonic() - checked_at <= 5 and time.monotonic() + 8 <= deadline):
                 try:
-                    self.send_overlay_input(old_token=key[0], deadline=deadline)
+                    answer = self.guarded_recovery_back(key)
                 finally:
                     self.last_action = time.monotonic()
-                self.log("Verified Android Back requested; awaiting fresh assigned app state")
+                self.log("Verified Android Back requested; awaiting fresh assigned app state" if answer == "KEY_SENT"
+                         else "Unreadable advertisement changed before Android Back; no input sent")
                 return True
         self.log("Verified native Back sent; awaiting fresh assigned app state" if result["handled"]
                  else "Native Back was not sent; unreadable-ad attempt consumed reason=" + reason)
@@ -3430,8 +3432,10 @@ printf 'ROUND_DISCONNECT_SENT\n'
         if retry and self.app_state(fresh_window) != "disconnected":
             return
         epoch = self.check._shell("date", "+%s%3N")
-        if not re.fullmatch("[0-9]{13}", epoch) or time.monotonic() + 2 >= deadline:
+        if not re.fullmatch("[0-9]{13}", epoch):
             return
+        if deadline - time.monotonic() < RETRY_RESERVE:
+            raise RuntimeError("Insufficient time remains to verify a new VPN connection")
         self.connect_count += 1
         self.check.previous = self.check.last_reason = None
         self.check.next_read = float("-inf")
@@ -4110,6 +4114,7 @@ def main():
                 raise AssignedAppRequired(text) from None
             if text not in {"Android reported an unresponsive or crashed application",
                         "Assigned app close result was not confirmed",
+                        "Insufficient time remains to verify a new VPN connection",
                         "Connect unavailable in the verified foreground",
                         "Recovery Back result was not confirmed",
                         "Advertisement remained after bounded Back recovery",

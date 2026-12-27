@@ -145,7 +145,7 @@ class RestoredLifecycleTests(unittest.TestCase):
         device = support.Android()
         device.routes = [support.networks(), support.networks(), support.networks(owner=support.UID + 1)]
         with self.assertRaises(m.AttemptExpired):
-            m.Cycle(device).run(30)
+            m.Cycle(device).run(90)
         self.assertEqual(device.closed, 0)
         self.assertNotIn('QA cycle completed successfully', device.logs)
 

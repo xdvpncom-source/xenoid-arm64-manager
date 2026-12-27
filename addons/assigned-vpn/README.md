@@ -10,6 +10,11 @@ bounded cleanup. Native worker, request and UI-reader teardown, plus scheduling
 the next invocation, happen outside this script-side budget and can add time
 before the next round starts.
 Each attempt permits at most three Connect requests.
+Immediately before any Connect dispatch, after the identity and fresh UI reads,
+at least 55 seconds must remain in the original app-work budget for verification.
+If that reserve is gone, the attempt uses its bounded failure-cleanup path
+instead of starting a connection that cannot be checked in time. This reserve
+does not extend the round or guarantee that an advertisement or network finishes.
 The normal cycle opens the assigned app, requests Connect, processes observed
 advertisements and dialogs, and verifies the new connection against Android's
 assigned UID route, the same process, and the app's visible state. It then closes
@@ -75,9 +80,13 @@ Back action through the native SDK. The SDK rechecks its one-shot navigation
 offer before input. A missing, changed or covered Back control is rejected;
 uncertain delivery is never replayed. Returning from this action still requires
 fresh application and VPN verification before the attempt can succeed.
-If the native broker explicitly rejects touch routing before sending any input,
-the script rechecks the assigned APK and exact focused ad, then can send one
-standard SDK Android Back key. It never uses the unproven screen coordinates.
+If the native broker explicitly reports that touch routing or the Back node
+changed before sending any input, the script rechecks the assigned APK, a fresh
+matching ad window and its exact focus. With at least eight seconds left, it can
+make one bounded Android Back request that rechecks user and focus at dispatch.
+The original navigation offer stays consumed, including when that key is skipped
+or its acknowledgement is unknown. Unclassified responses do not permit this
+fallback, and unproven screen coordinates are never used.
 
 A unique, fully verified native Close can also be selected when the same ad
 contains additional Close text. All other controls remain in the occlusion
