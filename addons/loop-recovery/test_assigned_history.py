@@ -53,10 +53,13 @@ class AssignedHistory(unittest.TestCase):
         self.assertEqual(self.original_profiles[host.ASSIGNED_WORKFLOW], 'bounded300')
         self.assertEqual(host.ASSIGNED_READER_PREVIOUS_WORKFLOW, compatibility.ASSIGNED_READER_PREVIOUS_WORKFLOW)
         self.assertIn(host.ASSIGNED_READER_PREVIOUS_WORKFLOW, compatibility.WORKFLOWS)
+        self.assertEqual(host.ASSIGNED_PRECONNECT_PREVIOUS_WORKFLOW, compatibility.ASSIGNED_PRECONNECT_PREVIOUS_WORKFLOW)
+        self.assertIn(host.ASSIGNED_PRECONNECT_PREVIOUS_WORKFLOW, compatibility.WORKFLOWS)
         self.assertEqual(self.original_profiles, {
             host.ASSIGNED_PREVIOUS_WORKFLOW: 'previous',
             host.ASSIGNED_BOUNDED_PREVIOUS_WORKFLOW: 'bounded300',
             host.ASSIGNED_READER_PREVIOUS_WORKFLOW: 'bounded300',
+            host.ASSIGNED_PRECONNECT_PREVIOUS_WORKFLOW: 'bounded300',
             host.ASSIGNED_WORKFLOW: 'bounded300'})
         source = (Path(__file__).parents[1] / 'assigned-vpn' / 'assigned_vpn.py').read_bytes()
         self.assertEqual(hashlib.sha256(source).hexdigest(), host.ASSIGNED_WORKFLOW)

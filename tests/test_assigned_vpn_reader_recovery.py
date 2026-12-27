@@ -83,18 +83,18 @@ class ReaderRecoveryTests(unittest.TestCase):
                    lambda d: setattr(d, 'after_first_proof', lambda obj: setattr(obj, 'focus', support.MAIN)))
         for change in changes:
             device = ReaderAndroid(); cycle = m.Cycle(device); cycle.deadline = 200; change(device)
-            with self.assertRaises(m.FocusReadFailed): cycle.observe()
+            self.assertIsNone(cycle.observe())
             self.assertFalse(device.close_commands)
-            self.assertEqual(cycle.cleanup_failed_attempt(200), 'unverified')
+            self.assertFalse(cycle.reader_recovery_blocked)
         self.cycle.deadline = 20
-        with self.assertRaises(m.FocusReadFailed): self.cycle.observe()
+        self.assertIsNone(self.cycle.observe())
         self.assertFalse(self.device.close_commands)
 
     def test_expiry_during_passive_checks_sends_no_close(self):
         self.device.after_first_proof = lambda d: setattr(self.clock, 'now', 45)
-        with self.assertRaises(m.FocusReadFailed): self.cycle.observe()
+        self.assertIsNone(self.cycle.observe())
         self.assertFalse(self.device.close_commands)
-        self.assertEqual(self.cycle.cleanup_failed_attempt(200), 'unverified')
+        self.assertFalse(self.cycle.reader_recovery_blocked)
 
     def test_license_is_not_closed_or_retried(self):
         self.device.focus = support.PACKAGE + '/' + m.PLAY_LICENSE_ACTIVITY
@@ -118,7 +118,7 @@ class ReaderRecoveryTests(unittest.TestCase):
             if args == ['shell','sha256sum',self.cycle.check.identity[0]]: raise RuntimeError('read unavailable')
             return original(args,timeout)
         self.device.adb = unavailable
-        with self.assertRaises(m.FocusReadFailed): self.cycle.observe()
+        self.assertIsNone(self.cycle.observe())
         self.assertFalse(self.device.close_commands)
 
     def test_normal_healthy_path_has_no_passive_recovery_or_extra_close(self):
@@ -126,6 +126,25 @@ class ReaderRecoveryTests(unittest.TestCase):
         self.assertEqual(self.cycle.run(200), 'connected')
         self.assertFalse(self.device.close_commands); self.assertEqual(self.device.proofs, 0)
         self.assertEqual((self.device.opened, self.device.closed, len(self.device.taps)), (1, 1, 1))
+
+    def test_initial_launcher_or_main_reader_error_preserves_app_open_and_normal_cycle(self):
+        for focus in ('com.android.launcher3/com.android.launcher3.uioverrides.QuickstepLauncher', support.MAIN):
+            device = ReaderAndroid(); device.focus = focus
+            original_open = device.app_open
+            def open_app():
+                original_open(); device.unreadable = False
+            device.app_open = open_app
+            cycle = m.Cycle(device)
+            with self.subTest(focus=focus): self.assertEqual(cycle.run(200), 'connected')
+            self.assertFalse(device.close_commands)
+            self.assertEqual((device.opened, device.closed, len(device.taps)), (1, 1, 1))
+            self.assertFalse(cycle.reader_recovery_blocked)
+
+    def test_known_prior_reopen_keeps_normal_waiting_without_another_close(self):
+        self.cycle.reopened = True
+        self.assertIsNone(self.cycle.observe())
+        self.assertFalse(self.device.close_commands); self.assertEqual(self.device.proofs, 0)
+        self.assertFalse(self.cycle.reader_recovery_blocked)
 
     def test_explicit_alternative_modes_keep_their_existing_reader_handling(self):
         for flag in ('BACKGROUND_VERIFIED_CONNECTIONS', 'FOREGROUND_REPEAT_ROUNDS'):

@@ -1342,8 +1342,8 @@ printf 'CLEANUP_CLOSED\n'
             if (not FOREGROUND_REPEAT_ROUNDS and not BACKGROUND_VERIFIED_CONNECTIONS
                     and not self.sent and self.connect_count == 0 and self.attempt is None
                     and str(exc).startswith("Android UI inspection failed: ")):
-                self.recover_unreadable_ad()
-                raise FocusReadFailed() from None
+                if self.recover_unreadable_ad():
+                    raise FocusReadFailed() from None
             self.screen("reader waiting")
             return None
         if not isinstance(w, dict):
@@ -1481,40 +1481,43 @@ printf 'AD_CLOSED\n'
                               checksum, pid, expected, network, str(until)])
         self.reopened = True
         self.close_unconfirmed = True
+        self.reader_recovery_blocked = True
         try:
             return self.device.adb(["shell", command], timeout=seconds).strip()
         except (RuntimeError, TimeoutError):
             return "AD_UNCONFIRMED"
 
     def recover_unreadable_ad(self):
-        """Recover only after an explicit server-side UI read failure returned."""
-        self.reader_recovery_blocked = True
-        if (self.reopened or self.close_unconfirmed or self.failure_cleanup_requested
+        """True means a consumed close is uncertain; False keeps normal waiting."""
+        if self.close_unconfirmed:
+            return True
+        if (self.reopened or self.failure_cleanup_requested
                 or self.connect_count >= MAX_CONNECTS
                 or time.monotonic() + RETRY_RESERVE + 25 >= self.deadline):
-            return
+            return False
         self.log("UI inspection failed; checking the assigned advertisement without a hierarchy")
         until = min(self.deadline - RETRY_RESERVE, time.monotonic() + 50)
         try:
             first = self.passive_ad_after_reader_error(until - 12)
             if first is None:
-                return
+                return False
             time.sleep(1)
             second = self.passive_ad_after_reader_error(until - 12)
             if second != first or time.monotonic() + 12 >= until:
-                return
+                return False
             answer = self.guarded_unreadable_ad_close(second, until)
         except (AssignedAppRequired, PlayLicenseRequired):
             raise
-        except (RuntimeError, TimeoutError):
-            return
+        except (RuntimeError, TimeoutError, FocusReadFailed):
+            return self.close_unconfirmed
         if answer == "AD_LICENSE":
             raise PlayLicenseRequired()
         if answer == "AD_CHANGED":
             raise AssignedAppRequired("Application identity changed before reader recovery close")
         if answer != "AD_CLOSED":
-            self.log("Unreadable advertisement recovery not confirmed; no close replay")
-            return
+            if self.close_unconfirmed:
+                self.log("Unreadable advertisement recovery not confirmed; no close replay")
+            return self.close_unconfirmed
         self.close_unconfirmed = False
         self.log("Unreadable assigned advertisement closed without clearing data")
         try:

@@ -48,10 +48,10 @@ A returned SDK UI-inspection failure before any Connect request has a separate
 recovery path before another UI read. Two passive Android observations must agree on the assigned ad activity,
 user, process, APK bytes and absence of a VPN. One bounded close then reopens the
 app inside the original round budget. Final dispatch rechecks the exact activity,
-process and complete network records. Unknown delivery is never replayed; a
-changed or unavailable guard ends the attempt without fabricating a UI snapshot
-or bypassing the rejected guard through ordinary failure cleanup. Successful
-normal cycles use the same flow as before.
+process and complete network records. Unknown delivery is never replayed and
+ends the attempt. When no close was dispatched, an unavailable or non-applicable
+guard preserves the original reader wait and initial app-open behavior, without
+fabricating a UI snapshot. Successful normal cycles use the same flow as before.
 
 An assigned-app ANR can appear over a known Play Store activity. Its exact ANR
 owner, user and assigned process are checked before the same bounded recovery;
