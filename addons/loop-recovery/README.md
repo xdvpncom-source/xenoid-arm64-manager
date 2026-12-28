@@ -50,3 +50,9 @@ The installer writes only the named controller/distribution/helper files, compan
 The separate [System ANR package](system-anr-close/README.md) adds an error-only pre-round handler for the reviewed official worker and assigned-app workflow. It can close only the verified assigned app when its ANR is paired with a System dialog, then on a later attempt use the source-verified System dialog Close action. It preserves app data, settings, assignments and the original scenario. It does not use Wait, kill System or restart Android.
 
 This feature has its own registry, disabled by default. Its portable builder produces the exact reviewed runtime package and complete companion profiles without replacing the existing optional worker-input generator. Follow its separate source-publication, worker-drain and fresh-cycle verification procedure before selecting any host. Existing worker-input installations and the ordinary companion installer retain their behavior.
+
+## Optional orphaned permission-task recovery
+
+The [permission-task recovery package](orphan-permission-task/README.md) extends the F88 worker's existing error boundary. It removes only a proved abandoned permission task belonging to the currently assigned APK, after checking that the requesting app has exited. It preserves the original application scenario and app data. A durable claim prevents repeating an uncertain operation, including when Android recreates only the window.
+
+Its source builder reproduces the reviewed controller, helper, boot-helper and companion files from exact operator-supplied F88 sources. Enrollment remains separate from building. Read the package's publication, worker-drain and verification requirements before enabling it; a returned command response alone does not establish recovery.
