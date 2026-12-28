@@ -47,6 +47,7 @@ class HelperCompatibility(unittest.TestCase):
             def __str__(self):
                 return "/fixture/helpers"
         with patch.object(host, "SCRIPTS", Sources()), \
+                patch.object(host, '_worker_input_source', side_effect=lambda value: host.hashlib.sha256(value.read_bytes()).hexdigest()), \
                 patch.object(sys, "path", list(sys.path)), \
                 patch.dict(sys.modules, script_host=self.h, identity_reservations=SimpleNamespace()), \
                 patch.object(host.os, "chdir", side_effect=ReachedNativeSetup):

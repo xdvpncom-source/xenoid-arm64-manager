@@ -460,7 +460,7 @@ def guarded_recover(h, db, folder, d, row, config, admission):
     return handler(h, db, folder, d, row, config, admission)
 
 
-def validate_helpers():
+def _validate_helpers_without_worker_input():
     actual = {}
     for name in PINS:
         path = SCRIPTS / name
@@ -475,6 +475,29 @@ def validate_helpers():
         require(not path.is_symlink() and path.stat().st_uid == 0 and not path.stat().st_mode & 0o022
                 and hashlib.sha256(path.read_bytes()).hexdigest() == OFFICIAL_PINS[name], "helper_changed")
     return "official"
+
+
+WORKER_INPUT_BUNDLES = [({'script_host.py': '6fa00885541754aa40808ba65b9901f90f3c2e9c2482921a2cb2edc8018ea43c', 'identity_reservations.py': 'dbb5349342a3a886bfe4528c565f1f210195815961f13b2d1a301bd8a95d3f8e', 'qa_ui_reader.py': 'e88c59ad3555aaadb28c061e2eb8d486c3ba3a4d5a108a3a4842eb5dba07354e', 'qa_resource_runtime.py': 'b00078798f85f54c9935bf0f9acc4be2a371e1e0f1285ed0a7e60c19d849f7b7', 'script_runtime.py': '81ff66240a912dfbaa65b295e4a2c99dfa4603764a2e8d6102f8e5127825099a', 'worker_input.py': 'f5c1c5d26c42f300ac49653e1a6befae93a043604fb8c15a9350fecca50804bd', 'waiting_input.py': 'be285dfccb0f265c0a49c862033b129dac9c7b4e009deaed5f70867f95fb0733'}, 'legacy'), ({'script_host.py': '7ce4bf23dc4e1d68d15123dbc2ca3d6d3881e32c12f1619bfaeb60e8b6eb7d9a', 'identity_reservations.py': 'b4b0944680183267e7568730c5f4feb755d538eddaf2ab37b60d56cc00ec2011', 'qa_ui_reader.py': '1e8637dc5cfdbff9d61fa6af96ad2843012d4a82b7fabf0314e71f209d0ed8c2', 'qa_resource_runtime.py': '46b04f40c06dbedaf138cb3593c7f1403fe506e5b291bb86aeb9e968f67bd5dd', 'script_runtime.py': '81ff66240a912dfbaa65b295e4a2c99dfa4603764a2e8d6102f8e5127825099a', 'worker_input.py': 'f5c1c5d26c42f300ac49653e1a6befae93a043604fb8c15a9350fecca50804bd', 'waiting_input.py': 'be285dfccb0f265c0a49c862033b129dac9c7b4e009deaed5f70867f95fb0733'}, 'official')]
+
+def _worker_input_source(path):
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    with os.fdopen(fd,'rb')as stream:
+        a=os.fstat(stream.fileno());raw=stream.read(5*1024*1024+1);b=os.fstat(stream.fileno())
+    key=lambda value:(value.st_dev,value.st_ino,value.st_mode,value.st_uid,value.st_nlink,value.st_size,value.st_mtime_ns,value.st_ctime_ns)
+    require(stat.S_ISREG(a.st_mode)and a.st_uid==0 and a.st_nlink==1 and not a.st_mode&0o022
+            and len(raw)==a.st_size<=5*1024*1024 and key(a)==key(b)==key(path.lstat()),'helper_changed')
+    return hashlib.sha256(raw).hexdigest()
+
+
+def validate_helpers():
+    current=_worker_input_source(SCRIPTS/'script_host.py')
+    for pins,kind in WORKER_INPUT_BUNDLES:
+        if current!=pins['script_host.py']:continue
+        for name,expected in pins.items():
+            require(_worker_input_source(SCRIPTS/name)==expected,'helper_changed')
+        return kind
+    return _validate_helpers_without_worker_input()
+
 
 
 def inspect_one(target, repair):
