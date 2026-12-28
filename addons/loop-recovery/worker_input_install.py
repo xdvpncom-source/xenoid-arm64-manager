@@ -26,6 +26,8 @@ UNITS=('xenoid-fleet-control.service','xenoid-qa-recovery.service','xenoid-qa-re
 OLD_COMPANION={'host.py':'20a8b6f9e92ad6437fd7800700731d2e772490006da40a55f332ea5d368e1a20',
                'compatibility.py':'0f1437578e5bad3ef1fe555baa9a0998e44f1449da2e017e1ae4bea5d0429f40'}
 
+PREVIOUS_COMPANION={'host.py':'1c4e8696c0fc23162460b28d1829e36957f7b1690e3dcb1310cacc186628cdf7','compatibility.py':'9367fcc994b61f06cd8173511c826fd3587b073d48354aa1b523067ce5bda5b4'}
+
 
 def need(value,reason):
     if not value:raise RuntimeError(reason)
@@ -151,7 +153,7 @@ def plan(panel,companion,hosts,*,owner=0):
     for path,wanted in desired.items():
         raw,meta=read(path,owner=owner,missing=True)
         if path.name in OLD_COMPANION:
-            need(raw is not None and sha(raw)in(OLD_COMPANION[path.name],sha(wanted)),'worker_install_companion_variant')
+            need(raw is not None and sha(raw)in(OLD_COMPANION[path.name],PREVIOUS_COMPANION[path.name],sha(wanted)),'worker_install_companion_variant')
         elif path.name==distribution.REGISTRY and raw is not None:
             validate_registry(raw)
         elif path.name!='device_scripts.py'and raw is not None:

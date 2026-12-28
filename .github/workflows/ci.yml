@@ -15,6 +15,7 @@ jobs:
       - run: python -m unittest discover -s tests -v
       - run: python -m unittest discover -s nativebundle/tests -v
       - run: python -m unittest discover -s addons/loop-recovery -v
+      - run: python -m unittest discover -s addons/loop-recovery/system-anr-close -v
       - run: cd addons/loop-recovery && sha256sum --check SHA256SUMS
       - run: python -m unittest discover -s addons/host-log-retention -v
       - run: cd addons/host-log-retention && sha256sum --check SHA256SUMS

@@ -191,6 +191,8 @@ class PanelCompatibility(unittest.TestCase):
     def test_reviewed_real_api_variants_have_exact_expected_dependencies(self):
         expected = {
             'fd2ef802733ce7fe3f6e88d10616228f653b3ec198d3b456c88f8e2281ce47c2': compat.WORKER_INPUT_BRIDGE_DEPENDENCIES,
+            'ca6f81f2df10272d15795f28a92b5475b7d2912b93cb0a4f9b6b440be86300c1': compat.STALE_SYSTEM_CLOSE_BRIDGE_DEPENDENCIES,
+            'dafe365e2c7392a92fc1949c2b61da1350a536b29a843de9904c776ce44a6696': compat.STALE_SYSTEM_CLOSE_COMPOSED_BRIDGE_DEPENDENCIES,
             compat.OFFICIAL_START_API: compat.OFFICIAL_START_DEPENDENCIES,
             compat.STOP_INTENT_API: compat.OFFICIAL_START_DEPENDENCIES,
             compat.BASE_API: {},

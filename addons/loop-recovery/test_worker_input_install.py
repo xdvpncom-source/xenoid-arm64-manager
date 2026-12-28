@@ -70,6 +70,18 @@ class Install(unittest.TestCase):
         self.assertEqual((self.panel/'device_scripts.py').read_text(),'old')
 
 
+    def test_previous_worker_input_companion_upgrades_without_enabling_generic(self):
+        markers={'host.py':('\n# Full SDK81ff/F5/be bundle plus the reviewed generic worker and helpers.\n','\ndef _worker_input_source(path):\n'),
+                 'compatibility.py':('\n# One complete new controller bundle; original variants remain unchanged.\n','\n\ndef need(condition, reason):\n')}
+        for name,(start,end)in markers.items():
+            value=(i.HERE/name).read_text();a=value.index(start);b=value.index(end,a);old=(value[:a]+value[b:]).encode()
+            self.assertEqual(i.sha(old),i.PREVIOUS_COMPANION[name]);(self.companion/name).write_bytes(old)
+        plan=self.plan(None)
+        self.assertEqual(json.loads(plan['desired'][plan['root']/i.distribution.REGISTRY])['hosts'],[])
+        self.assertNotIn(plan['root']/'.stale-system-close-config.json',plan['desired'])
+        for name in markers:self.assertEqual(plan['desired'][self.companion/name],(i.HERE/name).read_bytes())
+
+
 class Quiet(unittest.TestCase):
     @staticmethod
     def stopped(name):

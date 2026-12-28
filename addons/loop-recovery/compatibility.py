@@ -163,6 +163,14 @@ TRUSTED_PANEL_APIS = {
     NATIVE_OWNER_API: {"panel_start_readiness_" + START_MODULE + ".py": START_MODULE},
 }
 
+# One complete new controller bundle; original variants remain unchanged.
+STALE_SYSTEM_CLOSE_BRIDGE_DEPENDENCIES = {**WORKER_INPUT_BRIDGE_DEPENDENCIES, **{'worker_distribution.py': 'fa3cc8c18e74cc6f9bd61532d1bc4a4081e23b58734557dea11214f0fa60d2a8', 'system_anr_close.py': '0b95a3c7d4efa36a84853a5263c274edd25d6489818600191173388ce488dbc9', 'system_contract.py': '586b1b3d4935934144bcde376b941ea88c033056e301165ce78be237af492eb4'}}
+TRUSTED_PANEL_APIS['ca6f81f2df10272d15795f28a92b5475b7d2912b93cb0a4f9b6b440be86300c1'] = STALE_SYSTEM_CLOSE_BRIDGE_DEPENDENCIES
+
+# Exact composed boot-input/generic recovery bundle; previous variants retained.
+STALE_SYSTEM_CLOSE_COMPOSED_BRIDGE_DEPENDENCIES = {**STALE_SYSTEM_CLOSE_BRIDGE_DEPENDENCIES, **{'worker_distribution.py': 'e7a7b26131f46518f24fd3a45f326f33c6b2b804ed8adbb0158a1be4e6fdad79', 'system_worker_input.py': '4b88ca605e5d4e996ba08af343d915043873e2b1a9bdba8909e59dc63e65545f', 'system_anr_close.py': '0b95a3c7d4efa36a84853a5263c274edd25d6489818600191173388ce488dbc9', 'system_contract.py': '586b1b3d4935934144bcde376b941ea88c033056e301165ce78be237af492eb4'}}
+TRUSTED_PANEL_APIS['dafe365e2c7392a92fc1949c2b61da1350a536b29a843de9904c776ce44a6696'] = STALE_SYSTEM_CLOSE_COMPOSED_BRIDGE_DEPENDENCIES
+
 
 def need(condition, reason):
     if not condition:
