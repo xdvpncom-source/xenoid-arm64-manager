@@ -67,6 +67,27 @@ class AssignmentCompatibility(unittest.TestCase):
         self.assertEqual(self.assignment(compat.PREVIOUS_ADAPTIVE_WORKFLOW),
                          (self.revision, self.device))
 
+    def test_permission_source_requires_matching_revision_and_exact_bytes(self):
+        source = (Path(__file__).parent.parent / 'assigned-vpn' / 'assigned_vpn.py').read_bytes()
+        self.assertEqual(hashlib.sha256(source).hexdigest(), compat.ASSIGNED_PERMISSION_WORKFLOW)
+        self.row['version'] = self.revision['version'] = 111
+        self.panel.storage.vault.decrypt.return_value = source
+        self.assertEqual(c.assignment(self.db, self.panel, self.row), (self.revision, self.device))
+        self.panel._eligible_runtime.reset_mock()
+        self.row['version'] = 110
+        self.assertIsNone(c.assignment(self.db, self.panel, self.row))
+        self.panel._eligible_runtime.assert_not_called()
+        self.row['version'] = 111
+        self.panel.storage.vault.decrypt.return_value = source + b'\n'
+        self.assertIsNone(c.assignment(self.db, self.panel, self.row))
+        self.panel._eligible_runtime.assert_not_called()
+
+    def test_preceding_assigned_source_remains_admitted_during_rollout(self):
+        self.assertEqual(compat.ASSIGNED_WORKFLOW,
+                         'fd45292b7012e15063593aaf59aa887ca9876c7f1311a5012b92a8ecd7158b02')
+        self.row['version'] = self.revision['version'] = 110
+        self.assertEqual(self.assignment(compat.ASSIGNED_WORKFLOW), (self.revision, self.device))
+
     def test_unknown_workflow_is_not_admitted(self):
         self.assertIsNone(self.assignment("0" * 64))
         self.panel._eligible_runtime.assert_not_called()

@@ -47,6 +47,10 @@ class AssignedHistory(unittest.TestCase):
         self.assertIn(host.ASSIGNED_PREVIOUS_WORKFLOW, compatibility.WORKFLOWS)
         self.assertEqual(host.ASSIGNED_WORKFLOW, compatibility.ASSIGNED_WORKFLOW)
         self.assertIn(host.ASSIGNED_WORKFLOW, compatibility.WORKFLOWS)
+        self.assertEqual(host.ASSIGNED_WORKFLOW, 'fd45292b7012e15063593aaf59aa887ca9876c7f1311a5012b92a8ecd7158b02')
+        self.assertEqual(host.ASSIGNED_PERMISSION_WORKFLOW, compatibility.ASSIGNED_PERMISSION_WORKFLOW)
+        self.assertIn(host.ASSIGNED_PERMISSION_WORKFLOW, compatibility.WORKFLOWS)
+        self.assertEqual(host.ASSIGNED_PERMISSION_WORKFLOW, '27b08361c098a227d6abe2339aade5c9121dd2456869c35b5103c62e66a137cd')
         self.assertEqual(host.ASSIGNED_BOUNDED_PREVIOUS_WORKFLOW, compatibility.ASSIGNED_BOUNDED_PREVIOUS_WORKFLOW)
         self.assertIn(host.ASSIGNED_BOUNDED_PREVIOUS_WORKFLOW, compatibility.WORKFLOWS)
         self.assertEqual(self.original_profiles[host.ASSIGNED_BOUNDED_PREVIOUS_WORKFLOW], 'bounded300')
@@ -66,9 +70,22 @@ class AssignedHistory(unittest.TestCase):
             host.ASSIGNED_PRECONNECT_PREVIOUS_WORKFLOW: 'bounded300',
             host.ASSIGNED_INITIAL_READER_PREVIOUS_WORKFLOW: 'bounded300',
             host.ASSIGNED_CONNECT_PREVIOUS_WORKFLOW: 'bounded300',
-            host.ASSIGNED_WORKFLOW: 'bounded300'})
+            host.ASSIGNED_WORKFLOW: 'bounded300',
+            host.ASSIGNED_PERMISSION_WORKFLOW: 'bounded300'})
         source = (Path(__file__).parents[1] / 'assigned-vpn' / 'assigned_vpn.py').read_bytes()
-        self.assertEqual(hashlib.sha256(source).hexdigest(), host.ASSIGNED_WORKFLOW)
+        self.assertEqual(hashlib.sha256(source).hexdigest(), host.ASSIGNED_PERMISSION_WORKFLOW)
+
+    def test_permission_source_requires_exact_bytes_and_bounded_handoff(self):
+        source = (Path(__file__).parents[1] / 'assigned-vpn' / 'assigned_vpn.py').read_text()
+        with patch.dict(host.ASSIGNED_WORKFLOWS, self.original_profiles, clear=True):
+            self.config['source'] = source
+            self.assertEqual(host.workflow_mode(self.config), 'bounded300')
+            self.events(host.ASSIGNED_CLEANUP_STATUS[0], host.ASSIGNED_RETRY_READY, ('error', host.READER))
+            host.check_event(self.db, self.row(), host.READER)
+            self.config['source'] += '\n'
+            self.assertIsNone(host.workflow_mode(self.config))
+            with self.assertRaisesRegex(host.Blocked, 'not_retry_exit'):
+                host.check_event(self.db, self.row(), host.READER)
 
     def test_returned_reader_error_messages_do_not_replace_terminal_handoff(self):
         messages = ('UI inspection failed; checking the assigned advertisement without a hierarchy',
@@ -76,7 +93,11 @@ class AssignedHistory(unittest.TestCase):
                     'Unreadable assigned advertisement closed without clearing data',
                     'Assigned app reopened after returned UI inspection failure',
                     'Fresh verified ad exit prioritized before stalled recovery (1/2)',
-                    'Fresh verified ad exit prioritized before stalled recovery (2/2)')
+                    'Fresh verified ad exit prioritized before stalled recovery (2/2)',
+                    'UI reader unavailable on permission request; verifying the assigned requester',
+                    'Assigned permission requester closed without clearing data; no permission granted',
+                    'Assigned app reopened after unreadable permission request',
+                    'Permission requester recovery not confirmed; no close replay')
         with patch.dict(host.ASSIGNED_WORKFLOWS, {self.pin: 'bounded300'}, clear=True):
             for message in messages:
                 with self.subTest(message=message):

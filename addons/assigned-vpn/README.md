@@ -146,6 +146,21 @@ Agree button, one focused application window, and unobstructed native bounds.
 The script repeats the observation and identity checks before input. Each sheet
 permits one dismissal attempt; an uncertain result is never replayed.
 
+## Unreadable owned permission requests
+
+A returned UI-reader failure can leave Android's permission activity above the
+assigned app. The separate recovery path verifies the requester UID, package,
+process, task and result receiver, the exact focused window, APK bytes and
+absence of a VPN twice. A bounded guest command repeats those checks before
+closing only the assigned requester. This cancels the outstanding request;
+it grants no permission, clears no app data and changes no stored permission.
+The original app cycle then resumes with fresh connection verification.
+
+Foreign or ambiguous requests are left alone. A changed requester, task,
+window or process rejects dispatch, and an unknown result is never replayed.
+This path does not bypass a non-returning SDK request or extend the round
+deadline. Healthy app flow and the existing advertisement guards are unchanged.
+
 ## Targeted stuck-screen cleanup
 
 `stuck_cleanup.py` is a separate one-off helper for devices confirmed stuck by

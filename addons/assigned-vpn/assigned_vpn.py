@@ -643,6 +643,84 @@ def notice_request_matches(activities, component, package, uid):
             and re.findall(r"\buserId=(\d+)\b", launch[0][2]) == ["0"])
 
 
+def owned_unreadable_permission(focus, activities, package, main, uid, pid):
+    """Bind an unreadable permission window to its live, same-task requester.
+
+    This proves ownership only.  It never infers the requested permissions or
+    authorizes granting them.  The returned digest covers stable activity
+    fields that the final guest command must observe again before app close.
+    """
+    if (not isinstance(focus, str) or not isinstance(activities, str)
+            or not isinstance(package, str) or not APP_ID.fullmatch(package)
+            or not isinstance(main, str) or type(uid) is not int or not 10000 <= uid <= 19999
+            or not isinstance(pid, str) or not re.fullmatch(r"[1-9][0-9]{0,8}", pid)):
+        return None
+    windows = re.findall(r"(?m)^[ \t]*mCurrentFocus=(.+?)\s*$", focus)
+    apps = re.findall(r"(?m)^[ \t]*mFocusedApp=(.+?)\s*$", focus)
+    if len(windows) != 1 or len(apps) != 1:
+        return None
+    win = re.fullmatch(r"Window\{([a-fA-F0-9]{1,32}) u0 " + re.escape(NOTICE_WINDOW) + r"\}", windows[0])
+    app = re.fullmatch(r"ActivityRecord\{[a-fA-F0-9]+ u0 " + re.escape(NOTICE_ACTIVITY)
+                       + r" t([0-9]+)\}", apps[0])
+    if not win or not app:
+        return None
+    displays = re.split(r"(?m)^Display #([0-9]+) \(activities from top to bottom\):[ \t]*$", activities)
+    if len(displays) != 3 or displays[1] != "0":
+        return None
+    body = displays[2]
+    if re.findall(r"(?m)^[ \t]*topResumedActivity=(.+)$", body) != apps:
+        return None
+    entries = re.split(r"(?m)^[ \t]*\* Hist +#[0-9]+: +", body)[1:]
+    if len(entries) < 2 or not entries[0] or entries[0].splitlines()[0] != apps[0]:
+        return None
+    values = [line.strip() for line in entries[0].splitlines()]
+    launch = [line for line in values if line.startswith("launchedFromUid=")]
+    result = [line for line in values if line.startswith("resultTo=")]
+    intents = [line for line in values if line.startswith("Intent {")]
+
+    def requester(line):
+        return (line.startswith(f"launchedFromUid={uid} launchedFromPackage={package} ")
+                and re.findall(r"(?:^|\s)launchedFromUid=(\S+)", line) == [str(uid)]
+                and re.findall(r"(?:^|\s)launchedFromPackage=(\S+)", line) == [package]
+                and re.findall(r"(?:^|\s)userId=(\S+)", line) == ["0"])
+
+    if (len(launch) != 1 or not requester(launch[0]) or len(result) != 1
+            or len(intents) != 1
+            or not intents[0].startswith("Intent { act=android.content.pm.action.REQUEST_PERMISSIONS ")
+            or re.findall(r"\bact=([^\s}]+)", intents[0]) != ["android.content.pm.action.REQUEST_PERMISSIONS"]
+            or re.findall(r"\bpkg=([^\s}]+)", intents[0]) != [NOTICE_PACKAGE]
+            or [Cycle.canonical_component(x) for x in re.findall(r"\bcmp=([^\s}]+)", intents[0])] != [NOTICE_WINDOW]):
+        return None
+    receiver = re.fullmatch(r"resultTo=(ActivityRecord\{[a-fA-F0-9]+ u0 ([\w.$]+/[\w.$]+) t"
+                            + app[1] + r"\}) resultWho=@android:requestPermissions: resultCode=[0-9]+", result[0])
+    if not receiver or Cycle.canonical_component(receiver[2]) != main:
+        return None
+    caller = receiver[1]
+    count = 2
+    if entries[1].splitlines()[0] != caller:
+        if (len(entries) < 3 or not re.fullmatch(r"ActivityRecord\{[a-fA-F0-9]+ u0 " + re.escape(package)
+                + r"/com\.google\.android\.gms\.ads\.AdActivity t" + app[1] + r"\}", entries[1].splitlines()[0])
+                or entries[2].splitlines()[0] != caller):
+            return None
+        owners = [line.strip() for line in entries[1].splitlines() if line.strip().startswith("launchedFromUid=")]
+        if len(owners) != 1 or not requester(owners[0]):
+            return None
+        count = 3
+    process = re.compile(r"app=ProcessRecord\{[a-fA-F0-9]+ " + re.escape(pid) + ":"
+                         + re.escape(package) + r"/u0a" + str(uid - 10000) + r"\}")
+    for entry in entries[1:count]:
+        processes = [line.strip() for line in entry.splitlines() if line.strip().startswith("app=")]
+        if len(processes) != 1 or not process.fullmatch(processes[0]):
+            return None
+    stable = ["topResumedActivity=" + apps[0]]
+    for entry in entries[:count]:
+        lines = [line.strip() for line in entry.splitlines()]
+        stable.append(lines[0])
+        stable.extend(line for line in lines[1:] if line.startswith(("launchedFromUid=", "Intent {", "resultTo=", "app=")))
+    digest = hashlib.sha256(("\n".join(stable) + "\n").encode()).hexdigest()
+    return win[1], apps[0], digest, count
+
+
 def service_exit(lines, pid, after_ms, package):
     """Match both system events. Android logs PID and user in opposite orders."""
     header = r"\s*(\d{10})\.(\d{3})\s+(\d+)\s+\d+\s+I\s+"
@@ -1346,6 +1424,8 @@ printf 'CLEANUP_CLOSED\n'
                     and str(exc).startswith("Android UI inspection failed: ")):
                 if self.recover_unreadable_ad():
                     raise FocusReadFailed() from None
+                if self.recover_unreadable_permission():
+                    raise FocusReadFailed() from None
             self.screen("reader waiting")
             return None
         if not isinstance(w, dict):
@@ -1528,6 +1608,209 @@ printf 'AD_CLOSED\n'
             self.reader_recovery_blocked = True
             raise
         self.log("Assigned app reopened after returned UI inspection failure")
+        raise ResumeObservation()
+
+    def passive_permission_after_reader_error(self, deadline):
+        """Verify the requesting app without relying on permission-dialog UI."""
+        expected = getattr(self.check, "cleanup_identity", None)
+        if not expected:
+            return None
+        if expected[:3] != self.check.identity:
+            raise AssignedAppRequired("Application identity changed during permission recovery")
+        path, uid, version, checksum = expected
+
+        def shell(*args):
+            left = min(6, int(deadline - time.monotonic()))
+            if left < 1:
+                raise FocusReadFailed()
+            return self.device.adb(["shell", *args], timeout=left).strip()
+
+        user = shell("am", "get-current-user")
+        if not re.fullmatch(r"[0-9]+", user):
+            return None
+        if user != "0":
+            raise AssignedAppRequired("Android user changed during permission recovery")
+        installed = shell("cmd", "package", "path", "--user", "0", self.package)
+        if not re.fullmatch(r"package:/data/app/[-a-zA-Z0-9._+=~/]+/base\.apk", installed):
+            return None
+        if installed != "package:" + path:
+            raise AssignedAppRequired("Application path changed during permission recovery")
+        listing = shell("cmd", "package", "list", "packages", "-U", "--show-versioncode", "--user", "0", self.package)
+        rows = [line.strip() for line in listing.splitlines() if line.split()[:1] == ["package:" + self.package]]
+        if len(rows) != 1 or not re.fullmatch(re.escape("package:" + self.package) + r" versionCode:[0-9]+ uid:[0-9]+", rows[0]):
+            return None
+        if rows != [f"package:{self.package} versionCode:{version} uid:{uid}"]:
+            raise AssignedAppRequired("Application UID or version changed during permission recovery")
+        actual = shell("sha256sum", path).split()
+        if len(actual) != 2 or not re.fullmatch(r"[a-f0-9]{64}", actual[0]) or actual[1] != path:
+            return None
+        if actual[0] != checksum:
+            raise AssignedAppRequired("Application bytes changed during permission recovery")
+        pid = shell("pidof", self.package)
+        if not re.fullmatch(r"[1-9][0-9]{0,8}", pid) or self.attempt and self.attempt[0] != pid:
+            return None
+        network = no_vpn_evidence(shell("dumpsys", "connectivity"))
+        if network is None:
+            return None
+        activities = shell("dumpsys", "activity", "-a", "activities")
+        focus = shell("dumpsys", "window", "displays")
+        if license_in_focus(focus):
+            raise PlayLicenseRequired()
+        request = owned_unreadable_permission(focus, activities, self.package, self.main, uid, pid)
+        if request is None:
+            return None
+        token, focused, digest, count = request
+        return token, pid, network, focused, digest, count
+
+    def guarded_unreadable_permission_close(self, proof, deadline):
+        """Cancel only the verified requester's app; never grant a permission."""
+        token, pid, network, focused, activity_digest, record_count = proof
+        path, uid, version, checksum = self.check.cleanup_identity
+        expected = f"Window{{{token} u0 {NOTICE_WINDOW}}}"
+        seconds = min(12, int(deadline - time.monotonic()) - 2)
+        if seconds < 4:
+            return "PERMISSION_SKIPPED"
+        uptime = self.device.adb(["shell", "cat", "/proc/uptime"], timeout=2).split()
+        if len(uptime) != 2 or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", uptime[0]):
+            return "PERMISSION_SKIPPED"
+        until = int(float(uptime[0])) + int(deadline - time.monotonic()) - 2
+        seconds = min(seconds, int(deadline - time.monotonic()) - 2)
+        if seconds < 4:
+            return "PERMISSION_SKIPPED"
+        body = r'''set -f
+skip() { printf 'PERMISSION_SKIPPED\n'; exit 0; }
+changed() { printf 'PERMISSION_CHANGED\n'; exit 0; }
+alive() { read uptime rest < /proc/uptime || return 1; [ "${uptime%%.*}" -lt "${12}" ]; }
+identity() {
+ user=$(am get-current-user) || return 2
+ case "$user" in ''|*[!0-9]*) return 2;; esac
+ [ "$user" = 0 ] || return 1
+ path=$(cmd package path --user 0 "$1") || return 2
+ case "$path" in package:/*) ;; *) return 2;; esac
+ case "$path" in *'
+'*) return 2;; esac
+ [ "$path" = "package:$2" ] || return 1
+ listing=$(cmd package list packages -U --show-versioncode --user 0 "$1") || return 2
+ row=$(printf '%s\n' "$listing" | awk -v p="package:$1" '$1==p {print}') || return 2
+ valid=$(printf '%s\n' "$row" | awk -v p="package:$1" '$1==p && NF==3 && $2~/^versionCode:[0-9]+$/ && $3~/^uid:[0-9]+$/ {print "VALID"}') || return 2
+ [ "$valid" = VALID ] || return 2
+ [ "$row" = "package:$1 versionCode:$4 uid:$3" ] || return 1
+ actual=$(sha256sum "$2") || return 2
+ actual_hash=${actual%% *}; actual_name=${actual#* }; actual_name=${actual_name# }
+ case "$actual_hash" in ''|*[!0-9a-f]*) return 2;; esac
+ [ "${#actual_hash}" -eq 64 ] && [ "$actual_name" = "$2" ] || return 2
+ [ "$actual_hash" = "$5" ] || return 1
+ return 0
+}
+check_identity() {
+ identity "$@"; state=$?
+ case "$state" in 0) ;; 1) changed;; *) skip;; esac
+}
+same_network() {
+ dump=$(dumpsys connectivity) || return 1
+ records=$(printf '%s\n' "$dump" | awk '
+ /^Current Networks:[ \t]*\r?$/ {sections++; current=1; next}
+ current && /^[^ \t]/ {if ($0 !~ /^[^:{}]+:([ \t].*)?$/) bad=1; ended=1; current=0}
+ current && /^[ \t]*NetworkAgentInfo/ {sub(/^[ \t]+/, ""); sub(/[ \t\r]+$/, ""); print; count++}
+ END {if (sections!=1 || !ended || !count || bad) exit 1}') || return 1
+ digest=$(printf '%s\n' "$records" | sha256sum) || return 1
+ [ "${digest%% *}" = "$9" ]
+}
+same_request() {
+ activities=$(dumpsys activity -a activities) || return 1
+ records=$(printf '%s\n' "$activities" | awk -v limit="${11}" '
+ {line=$0; sub(/^[ \t]+/, "", line); sub(/[ \t\r]+$/, "", line)}
+ line ~ /^Display #[0-9]+ \(activities from top to bottom\):$/ {active=(line=="Display #0 (activities from top to bottom):"); next}
+ !active {next}
+ line ~ /^topResumedActivity=/ {print line; next}
+ line ~ /^\* Hist +#[0-9]+: +/ {count++; sub(/^\* Hist +#[0-9]+: +/, "", line); if (count<=limit) print line; next}
+ count>0 && count<=limit && line ~ /^(launchedFromUid=|Intent \{|resultTo=|app=)/ {print line}') || return 1
+ digest=$(printf '%s\n' "$records" | sha256sum) || return 1
+ [ "${digest%% *}" = "${10}" ]
+}
+same_focus() {
+ focus=$(dumpsys window displays) || return 1
+ case "$focus" in *com.pairip.licensecheck.LicenseActivity*) printf 'PERMISSION_LICENSE\n'; exit 0;; esac
+ current=$(printf '%s\n' "$focus" | sed -n 's/^[[:space:]]*mCurrentFocus=//p' | sed 's/[[:space:]]*$//') || return 1
+ app=$(printf '%s\n' "$focus" | sed -n 's/^[[:space:]]*mFocusedApp=//p' | sed 's/[[:space:]]*$//') || return 1
+ [ "$current" = "$7" ] && [ "$app" = "$8" ]
+}
+alive "$@" || skip
+check_identity "$@"
+[ "$(pidof "$1")" = "$6" ] || skip
+same_network "$@" || skip
+same_request "$@" || skip
+same_focus "$@" || skip
+check_identity "$@"
+[ "$(pidof "$1")" = "$6" ] || skip
+same_network "$@" || skip
+same_request "$@" || skip
+same_focus "$@" || skip
+alive "$@" || skip
+am force-stop --user 0 "$1" || { printf 'PERMISSION_UNCONFIRMED\n'; exit 0; }
+p=$(pidof "$1" 2>&1); status=$?
+[ "$status" -eq 1 ] && [ -z "$p" ] || { printf 'PERMISSION_UNCONFIRMED\n'; exit 0; }
+printf 'PERMISSION_CLOSED\n'
+'''
+        command = shlex.join(["timeout", "-s", "KILL", str(seconds - 2), "sh", "-c", body,
+                              "xenoid-unreadable-permission-close", self.package, path, str(uid), str(version),
+                              checksum, pid, expected, focused, network, activity_digest, str(record_count), str(until)])
+        self.reopened = True
+        self.close_unconfirmed = True
+        self.reader_recovery_blocked = True
+        try:
+            result = self.device.adb(["shell", command], timeout=seconds)
+            return result.strip() if isinstance(result, str) else "PERMISSION_UNCONFIRMED"
+        except (RuntimeError, TimeoutError):
+            return "PERMISSION_UNCONFIRMED"
+
+    def recover_unreadable_permission(self):
+        """One owned-request cancellation, then the unchanged normal app cycle."""
+        if self.close_unconfirmed:
+            return True
+        if (self.reopened or self.failure_cleanup_requested or self.connect_count
+                or self.sent or self.attempt is not None
+                or time.monotonic() + RETRY_RESERVE + 25 >= self.deadline):
+            return False
+        until = min(self.deadline - RETRY_RESERVE, time.monotonic() + 50)
+        try:
+            # Normal Main/Launcher failures retain their original app-open path.
+            focus = self.device.adb(["shell", "dumpsys", "window", "displays"], timeout=3)
+            if license_in_focus(focus):
+                raise PlayLicenseRequired()
+            windows = re.findall(r"(?m)^\s*mCurrentFocus=Window\{([a-fA-F0-9]{1,32}) u0 "
+                                 + re.escape(NOTICE_WINDOW) + r"\}\s*$", focus)
+            if len(windows) != 1:
+                return False
+            self.log("UI reader unavailable on permission request; verifying the assigned requester")
+            first = self.passive_permission_after_reader_error(until - 12)
+            if first is None:
+                return False
+            time.sleep(1)
+            second = self.passive_permission_after_reader_error(until - 12)
+            if second != first or time.monotonic() + 12 >= until:
+                return False
+            answer = self.guarded_unreadable_permission_close(second, until)
+        except (AssignedAppRequired, PlayLicenseRequired):
+            raise
+        except (RuntimeError, TimeoutError, FocusReadFailed):
+            return self.close_unconfirmed
+        if answer == "PERMISSION_LICENSE":
+            raise PlayLicenseRequired()
+        if answer == "PERMISSION_CHANGED":
+            raise AssignedAppRequired("Application identity changed before permission recovery close")
+        if answer != "PERMISSION_CLOSED":
+            if self.close_unconfirmed:
+                self.log("Permission requester recovery not confirmed; no close replay")
+            return self.close_unconfirmed
+        self.close_unconfirmed = False
+        self.log("Assigned permission requester closed without clearing data; no permission granted")
+        try:
+            self.reopen(self.deadline)
+        except BaseException:
+            self.reader_recovery_blocked = True
+            raise
+        self.log("Assigned app reopened after unreadable permission request")
         raise ResumeObservation()
 
     def tap(self, control, reason):
