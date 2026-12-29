@@ -56,3 +56,7 @@ This feature has its own registry, disabled by default. Its portable builder pro
 The [permission-task recovery package](orphan-permission-task/README.md) extends the F88 worker's existing error boundary. It removes only a proved abandoned permission task belonging to the currently assigned APK, after checking that the requesting app has exited. It preserves the original application scenario and app data. A durable claim prevents repeating an uncertain operation, including when Android recreates only the window.
 
 Its source builder reproduces the reviewed controller, helper, boot-helper and companion files from exact operator-supplied F88 sources. Enrollment remains separate from building. Read the package's publication, worker-drain and verification requirements before enabling it; a returned command response alone does not establish recovery.
+
+## Optional failed-round application recovery
+
+The [failed-round close package](failed-round-close/README.md) adds a worker-owned cleanup boundary after two completed failed rounds. It closes only the verified assigned app's current process lifetime, retains the original scenario and app data, and prevents replay after an uncertain result. It also corrects the process observer's shell escaping. Its source-only builder, guarded publisher, separate native drain and canary requirements preserve the existing SDK and all previous recovery profiles.

@@ -17,6 +17,7 @@ jobs:
       - run: python -m unittest discover -s addons/loop-recovery -v
       - run: python -m unittest discover -s addons/loop-recovery/system-anr-close -v
       - run: python -W error -m unittest discover -s addons/loop-recovery/orphan-permission-task -v
+      - run: python -B -W error -m unittest discover -s addons/loop-recovery/failed-round-close -v
       - run: cd addons/loop-recovery && sha256sum --check SHA256SUMS
       - run: python -m unittest discover -s addons/host-log-retention -v
       - run: cd addons/host-log-retention && sha256sum --check SHA256SUMS
